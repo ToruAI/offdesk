@@ -1,0 +1,7 @@
+{
+  "status": "legacy_pointer",
+  "source_of_truth": "../ontology/core.yaml",
+  "path_base": "directory containing this pointer",
+  "read_with": "python3 fde.py ontology",
+  "notes": "No executable relation rules remain here. The ontology owns English snake_case relations with one stored direction: process uses system/service; person has_role_in company; service concerns_company company. Legacy Polish aliases warn; supports/obsługuje is rejected with process-side migration guidance. Generated views are projections, not validation sources."
+}

@@ -1,0 +1,29 @@
+{
+  "implementation_status": "projekt",
+  "schema_status": "projekt ręczny, nie JSON Schema; silnik nie ładuje rekordu",
+  "id": null,
+  "card_id": null,
+  "lane": "proba",
+  "missing_fact": null,
+  "question": null,
+  "expected_source": null,
+  "status": "otwarte",
+  "answer_mode": null,
+  "answer_source_id": null,
+  "answer_selector": null,
+  "answer_summary": null,
+  "coverage": "brak",
+  "remaining_gap": null,
+  "affected_claim_ids": [],
+  "model_change": {
+    "before": null,
+    "after": null,
+    "unchanged_fields": []
+  },
+  "review": {
+    "verdict": "otwarte",
+    "scope": null,
+    "report_path": null
+  },
+  "next_action": null
+}

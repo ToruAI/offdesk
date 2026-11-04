@@ -1,0 +1,47 @@
+{
+  "implementation_status": "projekt",
+  "record_id": "DO_UZUPELNIENIA",
+  "schema_version": "projekt-1",
+  "client_id": null,
+  "revision": 1,
+  "purpose": {"goal": null, "scope": null, "source_ref": null},
+  "presentation": {"language": "pl", "timezone": null},
+  "access": {
+    "authority_ref": null,
+    "read_roots": [],
+    "write_roots": [],
+    "network_allowed": false,
+    "production_execution_allowed": false,
+    "contact_allowed": false,
+    "raw_personal_data_copy_allowed": false
+  },
+  "source_bindings": [],
+  "concept_bindings": [],
+  "review_triggers": ["source-content", "source-selector", "source-location", "metric-definition", "access-scope"],
+  "last_review_ref": null,
+  "path_base": null,
+  "entries": [
+    {
+      "id": "DO_UZUPELNIENIA",
+      "local_path": null,
+      "discovery_scope": null,
+      "discovery_method": null,
+      "located_at": null,
+      "read_state": "nieodczytane",
+      "read_at": null,
+      "selector": null,
+      "source_kind": null,
+      "source_date": null,
+      "period_label": null,
+      "period_year": null,
+      "sending_state": "nieustalone",
+      "sending_source": null,
+      "acceptance_state": "nieustalone",
+      "acceptance_source": null,
+      "current_applicability": "nieustalone",
+      "evidence_source_id": null,
+      "limitations": null,
+      "next_question": null
+    }
+  ]
+}
