@@ -1,0 +1,8 @@
+{
+  "client": "<client-slug>",
+  "name": "<Company name>",
+  "language": "pl",
+  "fde": "<FDE first name>",
+  "started": "YYYY-MM-DD",
+  "framework_version": "0.2.0"
+}

@@ -1,24 +1,2 @@
-# Client models and all generated/private working material live outside this repo.
-clients/
-examples/*
-!examples/README.md
-view.html
-widok.html
 __pycache__/
-*.py[cod]
-.env
-.env.*
-*.pem
-*.key
-# Local compatibility symlinks and legacy artifacts. Never publish these.
-/przykłady
-/symulacje
-/simulations
-/reviews
-/screenshots
-/zrzuty
-/MAPA.html
-/refresh_mapa.py
-/import_*.py
-*.patch
-*.orig
+.DS_Store

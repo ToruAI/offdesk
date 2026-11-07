@@ -1,0 +1,10 @@
+# Raw data never goes to git
+raw/
+*.m4a
+*.mp3
+*.wav
+*.mp4
+*.sqlite
+*.db
+*.xlsx
+*.csv

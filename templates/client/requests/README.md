@@ -1,0 +1,1 @@
+Heavy work for the ThinkPad agents (data analysis, verification). One file per request: `YYYY-MM-DD-<slug>.md` with `status: new | in_progress | done`, the question, the data location, and what result is expected. The worker writes the result into the same file and sets `done`. See guidelines/requests.md.

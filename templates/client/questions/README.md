@@ -1,0 +1,1 @@
+One file per visit: `YYYY-MM-DD-<who>.md`. Each question: the question, the gap it closes (node or field), why it matters for money, and the technique (see guidelines/questions.md). After the visit, mark each question answered / partly / not asked.
