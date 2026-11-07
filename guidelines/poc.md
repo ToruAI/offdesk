@@ -23,6 +23,8 @@ Rank ready problems by lower bound of annual loss, then prefer the one where: th
    - `baseline_value` — the metric now, from data, with the query or document,
    - `threshold` — what result counts as success, agreed before the trial,
    - `deadline`, `accepted_by` (a person at the client who decides), `status` (planned / running / passed / failed).
-3. Set the problem `stage` to `in_trial`. After the trial: result with evidence; passed → `solved` (or mitigated for persistent ones), failed → back to `diagnosed` with what we learned.
+3. Keep the problem `diagnosed` and the trial `status: planned` until the person in `accepted_by` agreed to the metric and the threshold (the FDE confirms it); then set the problem to `in_trial`. `deadline` is the date the result is read.
+   Compare honestly: if the trial runs only in part of the company, use the other part as control in the same period, choose the trial part so it is not already the best, and note seasonality and what could leak between groups.
+4. After the trial: result with evidence; passed → `solved` (or mitigated for persistent ones), failed → back to `diagnosed` with what we learned.
 
 The client sees the trial only through the FDE; nothing is promised in the model that the FDE did not agree with the client.

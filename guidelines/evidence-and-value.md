@@ -8,7 +8,7 @@ Each number in a problem's value block has:
 - `low`, `high`, `unit` — always a range; one value means low = high,
 - `basis` — where it comes from: `stated` (someone said it), `document` (a document shows it), `data` (computed from data), `estimate` (your own estimate — allowed, always visible as such, never confirmed),
 - `verdict` — `unverified` (default), `confirmed` (checked against a document or data by someone other than the author, see verification.md), `artifact` (the number comes from how data is defined or collected, not from the business),
-- `evidence` — list of `{source, quote}` or `{query, result}`.
+- `evidence` — list of `{source, quote}` or `{query, result}`; a request file can be a source (`requests/<date>-<slug>`). An evidence entry can carry its own `"verdict": "artifact"` with a one-line reason when only that piece is an artifact; the number then rests on the remaining entries.
 
 ## The problem model
 

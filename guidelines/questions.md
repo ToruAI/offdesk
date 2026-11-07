@@ -9,7 +9,7 @@ The biggest risk is fixation: drilling one problem the first person mentioned wh
 - **Deepen** (about two thirds): the problems with the most money at stake — baseline, frequency, cost of one occurrence, who owns it, which document shows it.
 - **Widen** (at least 2–3 questions): `WIDEN` gaps from `render.py --check` — departments where nobody asked what goes wrong, steps of the order path we have not walked, services without a known process, where the money comes from and goes.
 
-At the first visit widen dominates (guidelines/first-visit.md). If the last two visits were only about one department, say so to the FDE and put widen first.
+At the first visit widen dominates (guidelines/first-visit.md). If the last two visits were only about one department, tell the FDE in your message (not only in the file) and put widen among the first three questions.
 
 ## From gaps to questions
 
@@ -48,7 +48,7 @@ Put the three questions that matter most first; a visit often ends early.
 - **Who counts it.** "Where do you see that number? Who could show it to us?" A person who counts is a source; a person who guesses is a lead.
 - **Who decides, who suffers, who blocks.** Influence is a field on the person; ask it indirectly ("who has to agree if we change this?").
 - **Ask for a document.** A document moves a number from stated to document.
-- **Do not suggest the answer and do not pitch a solution** during diagnosis. "Is it about 20%?" is a suggestion; "what share?" is a question.
+- **Do not suggest the answer and do not pitch a solution** during diagnosis. "Is it about 20%?", "I heard that…", "you, Danuta or the owner?" are suggestions; "what share?", "who decides?" are questions. Check every question you write against this before saving.
 - **Check identity.** When someone names a person, system or report, ask enough to be sure it is the same one we already have ("the Excel Paweł keeps — is that the returns sheet?"). Two names for one thing is a common error in the model.
 
 For more techniques and phrasings: grep `internal/knowledge/challenger/` for the situation (e.g. "dlaczego teraz", "wątpliwość", "decydent", "pytania otwarte"). Name the technique in the question file so the FDE learns it.

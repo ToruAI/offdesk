@@ -134,7 +134,10 @@ def validate(nodes):
                 warnings.append(f'{nid}: no "sources" — every node needs at least one source with a quote')
             for s in srcs:
                 ref = s.get('source') if isinstance(s, dict) else s
-                if not resolve(nodes, ref or ''):
+                root = Path(n['_path'].split('/model/')[0])
+                is_request = str(ref or '').startswith('requests/') and \
+                    ((root / ref).exists() or (root / (str(ref).removesuffix('.md') + '.md')).exists())
+                if not resolve(nodes, ref or '') and not is_request:
                     errors.append(f'{nid}: source {ref!r} does not exist')
                 if isinstance(s, dict) and not s.get('quote'):
                     warnings.append(f'{nid}: source {ref!r} has no "quote"')

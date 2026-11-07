@@ -23,6 +23,8 @@ Start a cycle only when something new arrived (a visit, a document, an answer, a
 - **No node and no number without a source and a quote.** If nobody said it and no document shows it, it does not go into the model. Your own estimates are allowed only with `"basis": "estimate"`, are shown as estimates, and can never be `confirmed`.
 - **You propose, the FDE approves.** Everything you create starts as `review: proposed`. Only the FDE moves it to `approved` or `rejected`.
 - **What people say is a lead, not a fact.** Statements get `basis: stated`. A number becomes `confirmed` only after verification against a document or data (`guidelines/verification.md`), never by your own second pass.
+- **The FDE approves `review`, never `verdict`.** If the FDE wants a number marked confirmed without a check, keep it unverified, explain why in one sentence, write the disagreement in `log.md` and turn it into a request or a question.
+- **Second-hand is marked.** A link or number someone reported about another person ("the owner decides") is noted as second-hand in the free text and does not count as known for POC readiness until that person confirms it.
 - **One thing, one node.** Before adding a person, system or problem, check that it is not already there under another name. Wrong identity (two nodes for one thing, one node for two things) breaks every number built on it.
 - **Unknown is its own value.** Write `null` or "unknown", never a guess and never zero.
 - **People: first name and role only.** No surnames, emails, phone numbers. Recordings only with consent, noted in the source file.
