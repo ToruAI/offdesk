@@ -44,22 +44,22 @@ VERDICT = {'unverified', 'confirmed', 'artifact'}
 VALUE_KEYS = ['frequency', 'cost_per_occurrence', 'annual_loss', 'annual_gain']
 
 LABELS = {
-    'pl': {'title': 'Mapa firmy', 'work': 'widok roboczy FDE', 'client': 'widok dla klienta',
+    'pl': {'lane_problems': 'Problemy', 'lane_steps': 'Kroki', 'lane_people': 'Kto prowadzi', 'lane_systems': 'Systemy', 'no_steps': 'Brak procesów: dodaj kroki, żeby narysować mapę.', 'title': 'Mapa firmy', 'work': 'widok roboczy FDE', 'client': 'widok dla klienta',
            'problems': 'Problemy i ich wartość', 'graph': 'Mapa firmy', 'gaps': 'Luki: o to warto zapytać',
            'nodes': 'węzłów', 'links': 'powiązań', 'sources': 'źródeł', 'none': 'brak wyceny',
            'pending': 'w trakcie weryfikacji', 'annual_loss': 'Roczna strata', 'annual_gain': 'Możliwy zysk rocznie',
            'frequency': 'Częstość', 'cost_per_occurrence': 'Koszt jednego wystąpienia', 'baseline': 'Punkt odniesienia',
            'unit_of_occurrence': 'Jedno wystąpienie to', 'stage': 'etap', 'symptom': 'Objaw słowami klienta',
            'evidence': 'Dowody', 'select': 'Kliknij węzeł na mapie, żeby zobaczyć szczegóły.', 'no_problems': 'Brak problemów.',
-           'generated': 'Wygenerowano', 'legend': 'Kółko pełne: zatwierdzone przez FDE. Kółko przerywane: propozycja agenta.'},
-    'en': {'title': 'Company map', 'work': 'FDE work view', 'client': 'client view',
+           'generated': 'Wygenerowano', 'legend': 'Ramka ciągła: zatwierdzone przez FDE. Ramka przerywana: propozycja agenta. Wielkość koła: roczna strata.'},
+    'en': {'lane_problems': 'Problems', 'lane_steps': 'Steps', 'lane_people': 'Who runs it', 'lane_systems': 'Systems', 'no_steps': 'No processes yet: add steps to draw the map.', 'title': 'Company map', 'work': 'FDE work view', 'client': 'client view',
            'problems': 'Problems and value', 'graph': 'Company map', 'gaps': 'Gaps: worth asking about',
            'nodes': 'nodes', 'links': 'links', 'sources': 'sources', 'none': 'no estimate',
            'pending': 'being verified', 'annual_loss': 'Annual loss', 'annual_gain': 'Possible annual gain',
            'frequency': 'Frequency', 'cost_per_occurrence': 'Cost per occurrence', 'baseline': 'Baseline',
            'unit_of_occurrence': 'One occurrence is', 'stage': 'stage', 'symptom': 'Symptom in client words',
            'evidence': 'Evidence', 'select': 'Click a node on the map to see details.', 'no_problems': 'No problems yet.',
-           'generated': 'Generated', 'legend': 'Solid circle: approved by the FDE. Dashed circle: agent proposal.'},
+           'generated': 'Generated', 'legend': 'Solid frame: approved by the FDE. Dashed frame: agent proposal. Circle size: annual loss.'},
 }
 COLORS = {'company': '#111827', 'department': '#2563eb', 'person': '#7c3aed', 'process': '#0891b2',
           'system': '#64748b', 'service': '#059669', 'metric': '#ca8a04', 'money_flow': '#16a34a',
@@ -189,7 +189,7 @@ def gaps(nodes, edges):
         n, v = nodes[p], nodes[p].get('value') or {}
         if not v.get('annual_loss') and not v.get('annual_gain'):
             out.append(f'{n["title"]}: problem without a value estimate.')
-        if not v.get('baseline'):
+        if not v.get('baseline') or str(v.get('baseline')).lower().startswith(('unknown', 'nieznan', '?')):
             out.append(f'{n["title"]}: no baseline (what it would be without the problem).')
         if not v.get('unit_of_occurrence'):
             out.append(f'{n["title"]}: what counts as one occurrence is not defined.')
@@ -221,6 +221,76 @@ def fmt(e, mode, L):
     val = num(lo) if lo == hi else f'{num(lo)}–{num(hi)}'
     tag = '' if mode == 'client' else f' <span class="tag {html.escape(str(e.get("verdict", "unverified")))}">{html.escape(str(e.get("basis", "?")))} · {html.escape(str(e.get("verdict", "unverified")))}</span>'
     return f'{html.escape(val)} {html.escape(str(e.get("unit", "")))}{tag}'
+
+
+def blueprint(shown, edges, mode, L):
+    """Service-blueprint map: problems above the process steps, people and systems in lanes below."""
+    esc = lambda s: html.escape(str(s), quote=True)
+    procs = [i for i, n in shown.items() if n['type'] == 'process']
+    procs.sort(key=lambda i: (shown[i].get('journey_step') is None, shown[i].get('journey_step') or 0, shown[i]['title']))
+    if not procs:
+        return f'<p class="muted">{L["no_steps"]}</p>'
+    col, cw, ch, x0 = 230, 200, 64, 110
+    ly = {'problem': 70, 'step': 210, 'person': 380, 'system': 520}
+    pos = {p: x0 + k * col for k, p in enumerate(procs)}
+    def placed(kind, rel, reverse):
+        order = []
+        for p in procs:
+            for a, r, b in edges:
+                other = a if reverse else b
+                if r == rel and (b if reverse else a) == p and other in shown and shown[other]['type'] == kind and other not in order:
+                    order.append(other)
+        return order
+    people, systems = placed('person', 'owns', True), placed('system', 'uses', False)
+    problems = [a for a in shown if shown[a]['type'] == 'problem']
+    width = x0 + max(len(procs), len(people), len(systems), 1) * col + 20
+    svg = [f'<svg class="bp" viewBox="0 0 {width} 620" width="{width}" height="620" role="img">',
+           '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f2937"/></marker></defs>']
+    for key, label in (('problem', L['lane_problems']), ('step', L['lane_steps']), ('person', L['lane_people']), ('system', L['lane_systems'])):
+        svg.append(f'<text x="8" y="{ly[key] + 36}" class="lane">{esc(label)}</text>')
+    def box(i, x, y, sub):
+        n = shown[i]; dash = ' prop' if n.get('review') == 'proposed' and mode == 'work' else ''
+        t = n['title'] if len(n['title']) <= 28 else n['title'][:27] + '…'
+        return (f'<g class="node{dash}" data-id="{esc(i)}"><rect x="{x}" y="{y}" width="{cw}" height="{ch}" rx="10"/>'
+                f'<text x="{x + cw / 2}" y="{y + 27}" class="t">{esc(t)}</text><text x="{x + cw / 2}" y="{y + 46}" class="s">{esc((sub or "")[:34])}</text></g>')
+    def curve(x1, y1, x2, y2, cls='ln'):
+        m = (y1 + y2) / 2
+        return f'<path class="{cls}" d="M{x1},{y1} C{x1},{m} {x2},{m} {x2},{y2}"/>'
+    ppos = {p: x0 + k * col for k, p in enumerate(people)}
+    spos = {s: x0 + k * col for k, s in enumerate(systems)}
+    for a, r, b in edges:
+        if r == 'owns' and a in ppos and b in pos:
+            svg.append(curve(pos[b] + cw / 2, ly['step'] + ch, ppos[a] + cw / 2, ly['person']))
+        if r == 'uses' and a in pos and b in spos:
+            svg.append(curve(pos[a] + cw / 2, ly['step'] + ch, spos[b] + cw / 2, ly['system']))
+    for k in range(len(procs) - 1):
+        xa, y = pos[procs[k]] + cw, ly['step'] + ch / 2
+        svg.append(f'<path class="arrow" d="M{xa + 6},{y} L{xa + col - cw - 8},{y}" marker-end="url(#ah)"/>')
+    for p in procs:
+        svg.append(box(p, pos[p], ly['step'], shown[p].get('summary', '')))
+    for i in people:
+        svg.append(box(i, ppos[i], ly['person'], shown[i].get('role', '')))
+    for i in systems:
+        svg.append(box(i, spos[i], ly['system'], shown[i].get('summary', '')))
+    lows = [((shown[i].get('value') or {}).get('annual_loss') or {}).get('low') for i in problems]
+    top = max([v for v in lows if number(v)] or [1])
+    slot = {}
+    for i in problems:
+        tgt = next((b for a, r, b in edges if a == i and r == 'affects' and b in pos), None)
+        if tgt is None:
+            continue
+        e = (shown[i].get('value') or {}).get('annual_loss') or {}
+        known = number(e.get('low')) and not (mode == 'client' and e.get('verdict') != 'confirmed')
+        rad = 10 + 22 * math.sqrt(max(e['low'], 0) / top) if known else 14
+        k = slot.get(tgt, 0); slot[tgt] = k + 1
+        cx, cy = pos[tgt] + cw / 2 + k * 70, ly['problem'] + 40
+        amount = re.sub('<[^>]+>', '', fmt(e, mode, L)).split(' stated')[0].split(' data')[0].split(' document')[0].split(' estimate')[0] if known else L['none']
+        svg.append(curve(cx, cy + rad, pos[tgt] + cw / 2, ly['step'], 'pl'))
+        svg.append(f'<g class="bub{"" if known else " unk"}" data-id="{esc(i)}"><circle cx="{cx}" cy="{cy}" r="{rad:.1f}"/>'
+                   f'<text x="{cx}" y="{cy - rad - 22}" class="pt">{esc(shown[i]["title"][:30])}</text>'
+                   f'<text x="{cx}" y="{cy - rad - 7}" class="pa">{esc(amount)}</text></g>')
+    svg.append('</svg>')
+    return ''.join(svg)
 
 
 def render(client, nodes, edges, mode, lang):
@@ -286,7 +356,13 @@ dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8p
 .card p{{margin:6px 0 0;font-size:14px}}.muted{{color:var(--muted);font-weight:400}}
 .tag{{display:inline-block;font-size:11px;font-weight:500;padding:1px 6px;border-radius:6px;background:#f3f4f6;color:#374151}}
 .tag.confirmed,.tag.approved{{background:#dcfce7;color:#166534}}.tag.artifact,.tag.rejected{{background:#fee2e2;color:#991b1b}}.tag.proposed,.tag.unverified{{background:#fef3c7;color:#92400e}}
-.mapwrap{{display:grid;grid-template-columns:1fr 320px;gap:12px}}@media(max-width:820px){{.mapwrap{{grid-template-columns:1fr}}}}
+.mapwrap{{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px}}@media(max-width:820px){{.mapwrap{{grid-template-columns:1fr}}}}
+.bpwrap{{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:#fff}}svg.bp{{display:block}}
+.bp .lane{{font-size:12px;fill:#6b7280}}.bp .node rect{{fill:#fff;stroke:#cbd5e1;stroke-width:1.2}}.bp .node.prop rect{{stroke-dasharray:4 3}}
+.bp .node:hover rect,.bp .sel rect{{stroke:#111827;stroke-width:2}}.bp .t{{font-size:14px;font-weight:600;text-anchor:middle;fill:#111827}}
+.bp .s{{font-size:11px;text-anchor:middle;fill:#6b7280}}.bp .ln{{fill:none;stroke:#d1d5db;stroke-width:1.2}}.bp .pl{{fill:none;stroke:#dc2626;stroke-width:1.4}}
+.bp .arrow{{stroke:#1f2937;stroke-width:1.4}}.bp .bub circle{{fill:#dc2626;opacity:.85}}.bp .bub.unk circle{{fill:#fee2e2;stroke:#dc2626;stroke-dasharray:3 2;opacity:1}}
+.bp .pt{{font-size:12px;text-anchor:middle;fill:#111827}}.bp .pa{{font-size:13px;font-weight:700;text-anchor:middle;fill:#dc2626}}.bp g{{cursor:pointer}}.bp .sel circle{{stroke:#111827;stroke-width:3}}
 svg#map{{width:100%;height:560px;border:1px solid var(--line);border-radius:10px;background:#fff;touch-action:none}}
 #detail{{border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px;max-height:560px;overflow:auto}}#detail h3{{margin:0 0 6px}}
 #detail blockquote{{margin:6px 0;padding-left:8px;border-left:3px solid var(--line);color:#374151}}
@@ -296,30 +372,18 @@ footer{{color:var(--muted);font-size:12px;text-align:center;padding:16px}}ul{{ma
 <header>{logo}<h1>{esc(company)}</h1><span class="mode">{L["title"]} · {L[mode]}</span></header><main>
 <section><div class="stats"><div><b>{len(graph["nodes"])}</b>{L["nodes"]}</div><div><b>{len(graph["edges"])}</b>{L["links"]}</div><div><b>{len(problems)}</b>{L["problems"].split()[0].lower()}</div><div><b>{n_sources}</b>{L["sources"]}</div></div></section>
 <section><h2>{L["problems"]}</h2>{"".join(cards) or f"<p class=muted>{L['no_problems']}</p>"}</section>
-<section><h2>{L["graph"]}</h2><div class="mapwrap"><svg id="map"></svg><div id="detail"><p class="muted">{L["select"]}</p></div></div>
-<div class="legend">{legend}</div><p class="muted" style="font-size:12px">{L["legend"] if mode == "work" else ""}</p></section>
+<section><h2>{L["graph"]}</h2><div class="mapwrap"><div class="bpwrap">{blueprint(shown, edges, mode, L)}</div><div id="detail"><p class="muted">{L["select"]}</p></div></div>
+<p class="muted" style="font-size:12px">{L["legend"] if mode == "work" else ""}</p></section>
 {gap_html}</main><footer>FDE Framework · ToruAI · {L["generated"]} {date.today().isoformat()}</footer>
 <script id="data" type="application/json">{payload}</script>
 <script>
-const D=JSON.parse(document.getElementById('data').textContent),svg=document.getElementById('map'),NS='http://www.w3.org/2000/svg';
-const W=()=>svg.clientWidth||900,H=()=>svg.clientHeight||560,byId=new Map(D.nodes.map(n=>[n.id,n]));
-D.nodes.forEach((n,i)=>{{const a=i/D.nodes.length*Math.PI*2;n.x=W()/2+Math.cos(a)*200;n.y=H()/2+Math.sin(a)*200;n.vx=0;n.vy=0}});
-const E=D.edges.map(e=>({{...e,a:byId.get(e.s),b:byId.get(e.t)}})).filter(e=>e.a&&e.b);
-for(let k=0;k<300;k++){{for(const a of D.nodes){{for(const b of D.nodes){{if(a===b)continue;let dx=a.x-b.x,dy=a.y-b.y,d=Math.max(Math.hypot(dx,dy),1),f=2200/(d*d);a.vx+=dx/d*f;a.vy+=dy/d*f}}a.vx+=(W()/2-a.x)*0.004;a.vy+=(H()/2-a.y)*0.004}}
-for(const e of E){{let dx=e.b.x-e.a.x,dy=e.b.y-e.a.y,d=Math.max(Math.hypot(dx,dy),1),f=(d-110)*0.02;e.a.vx+=dx/d*f;e.a.vy+=dy/d*f;e.b.vx-=dx/d*f;e.b.vy-=dy/d*f}}
-for(const n of D.nodes){{n.x+=n.vx*0.5;n.y+=n.vy*0.5;n.vx*=0.6;n.vy*=0.6;n.x=Math.max(30,Math.min(W()-30,n.x));n.y=Math.max(20,Math.min(H()-20,n.y))}}}}
-const el=(t,a)=>{{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e}};
-const gE=el('g',{{}}),gN=el('g',{{}});svg.append(gE,gN);
-const lines=E.map(e=>{{const l=el('line',{{x1:e.a.x,y1:e.a.y,x2:e.b.x,y2:e.b.y,stroke:'#cbd5e1','stroke-width':e.r==='source'?0.7:1.2,'stroke-dasharray':e.r==='source'?'2 3':''}});const t=el('title',{{}});t.textContent=e.a.title+' — '+e.r+' → '+e.b.title;l.append(t);gE.append(l);return l}});
+const D=JSON.parse(document.getElementById('data').textContent),byId=new Map(D.nodes.map(n=>[n.id,n]));
 function esc(s){{return String(s??'').replace(/[&<>"]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}})[c])}}
-function show(n){{const out=E.filter(e=>e.a===n).map(e=>'<li>'+esc(e.r)+' → '+esc(e.b.title)+'</li>').join(''),inc=E.filter(e=>e.b===n).map(e=>'<li>'+esc(e.a.title)+' — '+esc(e.r)+'</li>').join('');
-const src=(n.sources||[]).map(s=>'<blockquote>'+esc(s[1]||'')+'<br><small>'+esc(s[0])+'</small></blockquote>').join('');
-document.getElementById('detail').innerHTML='<h3>'+esc(n.title)+'</h3><p class=muted>'+esc(n.type)+(n.review?' · '+esc(n.review):'')+'</p><p>'+esc(n.summary)+'</p>'+(out||inc?'<ul>'+out+inc+'</ul>':'')+src+'<p style="white-space:pre-wrap">'+esc(n.body)+'</p>';
-circles.forEach(c=>c.setAttribute('stroke-width',c.__n===n?4:1.5));lines.forEach((l,i)=>l.setAttribute('stroke',E[i].a===n||E[i].b===n?'#111827':'#cbd5e1'))}}
-const circles=D.nodes.map(n=>{{const g=el('g',{{transform:'translate('+n.x+','+n.y+')',style:'cursor:pointer'}});const r=n.type==='company'?14:n.type==='problem'?11:8;
-const c=el('circle',{{r,fill:n.review==='proposed'?'#fff':n.color,stroke:n.color,'stroke-width':1.5,'stroke-dasharray':n.review==='proposed'?'3 2':''}});c.__n=n;
-const t=el('text',{{x:r+4,y:4,'font-size':11,fill:'#111827'}});t.textContent=n.title.length>34?n.title.slice(0,33)+'…':n.title;g.append(c,t);g.onclick=()=>show(n);gN.append(g);return c}});
-document.querySelectorAll('.card').forEach(c=>c.onclick=()=>{{const n=byId.get(c.dataset.id);if(n){{show(n);svg.scrollIntoView({{behavior:'smooth'}})}}}});
+function show(id){{const n=byId.get(id);if(!n)return;const rel=D.edges.filter(e=>(e.s===id||e.t===id)&&e.r!=='source').map(e=>'<li>'+(e.s===id?esc(e.r)+' → '+esc((byId.get(e.t)||{{}}).title):esc((byId.get(e.s)||{{}}).title)+' — '+esc(e.r))+'</li>').join('');
+const src=(n.sources||[]).map(s=>'<blockquote>„'+esc(s[1]||'')+'”<br><small>'+esc(s[0])+'</small></blockquote>').join('');
+document.getElementById('detail').innerHTML='<h3>'+esc(n.title)+'</h3><p class=muted>'+esc(n.type)+(n.review?' · '+esc(n.review):'')+'</p><p>'+esc(n.summary)+'</p>'+(rel?'<ul>'+rel+'</ul>':'')+src+(n.body?'<p style="white-space:pre-wrap">'+esc(n.body)+'</p>':'');
+document.querySelectorAll('[data-id]').forEach(x=>x.classList.toggle('sel',x.dataset.id===id))}}
+document.querySelectorAll('[data-id]').forEach(x=>x.addEventListener('click',()=>show(x.dataset.id)));
 </script></body></html>'''
 
 

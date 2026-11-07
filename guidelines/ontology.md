@@ -9,7 +9,7 @@ One Markdown file per node. The top of the file is a JSON block between two `---
 | company | model/company | the client (and related companies) | registry: krs, nip, revenue by year |
 | department | model/departments | a part of the organisation | |
 | person | model/people | first name and role only | role, influence: decider / user / blocker / informant |
-| process | model/processes | something people do repeatedly | steps in the text |
+| process | model/processes | something people do repeatedly | journey_step (order on the map), steps in the text |
 | system | model/systems | software, spreadsheet, tool | kind, access (how we can read it, never credentials) |
 | service | model/services | what the client sells | |
 | metric | model/metrics | a number the client tracks or should | definition (numerator / denominator / period) |
