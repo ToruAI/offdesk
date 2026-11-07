@@ -19,7 +19,7 @@ Open `view/index.html` in the client folder to see the map, the problems and the
 ## What is where
 
 - `AGENTS.md` — instructions for the agent: the cycle and the rules.
-- `guidelines/` — one page per step: start, ontology, evidence and value, questions, after the visit, requests to the ThinkPad, verification of numbers.
+- `guidelines/` — one page per step: start, first visit, questions, after the visit, evidence and value, verification of numbers, requests to the ThinkPad, POC, ontology.
 - `templates/client/` — the empty client folder. `templates/nodes/` — one example file per node type.
 - `examples/sample-client/` — a fictional company to look at first.
 - `tools/render.py` — builds the map from the client folder. Python 3, no dependencies.

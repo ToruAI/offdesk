@@ -9,19 +9,21 @@ Each client is its own repository, created from `templates/client/`. Folder and 
 ## The cycle
 
 0. **Start** (once): `guidelines/start.md`.
-1. **Gaps → questions**: run `python3 <framework>/tools/render.py <client> --check`, read the gaps, write `questions/<date>-<who>.md` following `guidelines/questions.md`.
-2. **Visit**: the FDE asks and records. Afterwards they give you the recording or notes.
+1. **Gaps → questions**: run `python3 <framework>/tools/render.py <client> --check`, read the gaps, write `questions/<date>-<who>.md` following `guidelines/questions.md` — always both parts: deepen the most valuable problems and widen to what we have not seen (`WIDEN` gaps). First visit: `guidelines/first-visit.md`.
+2. **Visit**: the FDE asks (the question file is their cheat sheet, with follow-ups) and records. Afterwards they give you the recording or notes.
 3. **After the visit**: `guidelines/after-visit.md` — transcript and notes into `evidence/`, proposals into `model/` with `review: proposed`, then a session with the FDE: go through each proposal, they approve, correct or reject.
 4. **Value and verify**: problems get value blocks per `guidelines/evidence-and-value.md`. Numbers that need data analysis go to `requests/` (`guidelines/requests.md`).
 5. **Refresh**: run `render.py` (work view), write the `log.md` entry, commit and push. Tell the FDE in three sentences what changed and what to ask next.
+6. **POC** (when problems are valued and verified, usually month two or three): `guidelines/poc.md`.
 
-Start a cycle only when something new arrived (a visit, a document, an answer, a request result). If two cycles in a row did not change the problem list, say so and ask the FDE what to look at instead.
+Start a cycle only when something new arrived (a visit, a document, an answer, a request result). If two cycles in a row did not change the problem list, or all questions went to one department, say so and ask the FDE what to look at instead.
 
 ## Rules that do not bend
 
 - **No node and no number without a source and a quote.** If nobody said it and no document shows it, it does not go into the model. Your own estimates are allowed only with `"basis": "estimate"`, are shown as estimates, and can never be `confirmed`.
 - **You propose, the FDE approves.** Everything you create starts as `review: proposed`. Only the FDE moves it to `approved` or `rejected`.
 - **What people say is a lead, not a fact.** Statements get `basis: stated`. A number becomes `confirmed` only after verification against a document or data (`guidelines/verification.md`), never by your own second pass.
+- **One thing, one node.** Before adding a person, system or problem, check that it is not already there under another name. Wrong identity (two nodes for one thing, one node for two things) breaks every number built on it.
 - **Unknown is its own value.** Write `null` or "unknown", never a guess and never zero.
 - **People: first name and role only.** No surnames, emails, phone numbers. Recordings only with consent, noted in the source file.
 - **Raw data stays out of git.** Exports, database copies and audio go to `raw/` (ignored) or wherever `CONTEXT.md` says. Only aggregates and quotes are committed.

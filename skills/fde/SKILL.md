@@ -13,7 +13,8 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
 
 - **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Look at `<root>/examples/sample-client/` if unsure how a filled folder looks.
 - **fde after-visit** → `<root>/guidelines/after-visit.md` (transcription: the `transcribe` skill).
-- **fde questions** → `<root>/guidelines/questions.md`.
+- **fde questions** → `<root>/guidelines/questions.md` (first visit: `<root>/guidelines/first-visit.md`).
+- **fde poc** → `<root>/guidelines/poc.md`.
 - **show the map** → `python3 <root>/tools/render.py <client>` and open `<client>/view/index.html`. Client version: `--mode client` → `view/client.html`.
 
 Always end a session with: render, `log.md` entry, commit (and push if the client folder has a remote), and three sentences to the FDE: what changed, what the map shows now, what to ask next.

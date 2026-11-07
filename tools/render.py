@@ -204,6 +204,21 @@ def gaps(nodes, edges):
     for i in by_type('person'):
         if not nodes[i].get('influence'):
             out.append(f'{nodes[i]["title"]}: unknown influence on decisions (decider / user / blocker / informant).')
+    # Breadth: what we have not looked at yet (against fixation on one thread).
+    steps = [p for p in by_type('process') if nodes[p].get('journey_step') is not None]
+    if by_type('company') and len(steps) < 3:
+        out.append('WIDEN: the order path is not mapped (inquiry → offer → order → delivery → invoice → payment); walk through it step by step (guidelines/first-visit.md).')
+    for d in by_type('department'):
+        if not any(nodes[e[0]]['type'] == 'problem' and e[1] == 'affects' and e[2] == d for e in edges) and \
+           not any(nodes[e[0]]['type'] == 'problem' and e[1] == 'affects' and any(x[0] == e[2] and x[1] == 'part_of' and x[2] == d for x in edges) for e in edges):
+            out.append(f'WIDEN: {nodes[d]["title"]}: nobody asked yet what goes wrong here.')
+    for s in by_type('service'):
+        if not any(e[1] == 'delivers' and e[2] == s for e in edges):
+            out.append(f'WIDEN: {nodes[s]["title"]}: we do not know who delivers this service and how.')
+    if by_type('company') and not by_type('money_flow'):
+        out.append('WIDEN: no money flows: where does the money come from (main services, channels) and where does it go (largest costs)?')
+    if by_type('problem') and len({e[2] for e in edges if e[1] == 'affects' and nodes[e[0]]['type'] == 'problem'}) <= 1:
+        out.append('WIDEN: all problems sit in one place; ask about other departments before going deeper.')
     return out
 
 
