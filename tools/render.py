@@ -23,7 +23,7 @@ MODEL_DIRS = ['model', 'evidence']
 TYPES = ['company', 'department', 'person', 'process', 'system', 'service', 'metric',
          'money_flow', 'problem', 'solution', 'trial', 'source']
 RELATIONS = {
-    'part_of': ({'department', 'process', 'service', 'system'}, {'company', 'department', 'process'}),
+    'part_of': ({'company', 'department', 'process', 'service', 'system'}, {'company', 'department', 'process'}),
     'works_in': ({'person'}, {'department', 'company'}),
     'owns': ({'person'}, {'process', 'system', 'problem', 'service', 'metric', 'trial'}),
     'decides_on': ({'person'}, {'process', 'system', 'problem', 'solution', 'trial', 'money_flow'}),

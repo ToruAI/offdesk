@@ -4,7 +4,7 @@ Goal: after the first visit we know how an order moves through the company (step
 
 ## The questions for visit one
 
-Prepare `questions/<date>-<who>.md` in the usual format (questions.md) with this core, adapted to the company:
+Prepare `questions/<date>-<who>.md` in the usual format (questions.md; if the date is not set yet, use the planned date and fix it later). Start the file with a short "Na start" block: consent to recording, and anything about the company identity to confirm. Then this core, adapted to the company:
 
 1. **Opening from the registry** (one question): the number that stands out ("przychód płaski, wynik spadł o jedną czwartą — co się wydarzyło?"). Listen; it often names the first problem.
 2. **The order path.** "Przeprowadź mnie przez jedno zamówienie, od pierwszego kontaktu klienta do pieniędzy na koncie." Then, at every step:

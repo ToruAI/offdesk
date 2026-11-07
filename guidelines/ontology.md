@@ -25,7 +25,7 @@ Common fields on every non-source node: `type`, `title`, `review` (proposed / ap
 
 | rel | from → to | meaning |
 |---|---|---|
-| part_of | department/process/service/system → company/department/process | belongs to |
+| part_of | company/department/process/service/system → company/department/process | belongs to (a company → its group or parent company) |
 | works_in | person → department/company | |
 | owns | person → process/system/problem/service/metric/trial | responsible for |
 | decides_on | person → process/system/problem/solution/trial/money_flow | has the final word |
