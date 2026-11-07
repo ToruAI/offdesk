@@ -38,7 +38,7 @@ Goal of this visit: <one sentence: what we want to know after it>
 - <which report / export / invoice would turn a stated number into a document number>
 ```
 
-Put the three questions that matter most first; a visit often ends early. If the owner brushed a topic aside ("to nie jest problem"), do not drop it: ask the person who does that work, at their desk.
+Put the three questions that matter most first; a visit often ends early. If someone brushed a topic aside ("to nie jest problem"), do not drop it: ask the person who does that work, and put it among the first three. Every "next time ask" from the debrief and every missing baseline (what it was like before the problem) becomes a question in the next list. One question asks about one thing.
 
 ## How to ask (from the sales knowledge)
 
