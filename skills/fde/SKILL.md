@@ -7,7 +7,7 @@ description: Forward deployed engineer work at a client company — start a new 
 
 The framework root is two folders above this file (resolve the symlink: `readlink -f` on this skill's directory, then `../..`). Read `<root>/AGENTS.md` first and follow it; it holds the cycle and the rules. Open a guideline only when its step comes.
 
-Find the client folder: the current directory if it has `fde.json`; otherwise ask the FDE which client, and look in `~/ToruAI/clients/`.
+Find the client folder: the current directory if it has `fde.json`; otherwise ask the FDE which client, and look in `<root>/clients/`, where `<root>` is `root` in `~/.config/toru/config.json` (default `~/ToruAI`).
 
 ## Commands
 
