@@ -35,7 +35,7 @@ Common fields on every non-source node: `type`, `title`, `review` (proposed / ap
 | measures | metric → process/service/problem/department/money_flow/trial | |
 | from / to | money_flow → company/service/department/process/system | where money comes from and goes |
 | affects | problem → process/department/service/system/money_flow/person/company | where it hurts |
-| caused_by | problem → problem/process/system | a cause, as a hypothesis unless confirmed |
+| caused_by | problem → problem/process/system | a cause someone at the client named (with a quote); still a hypothesis unless confirmed. Your own guesses go to the free text and to questions, not to links |
 | addresses | solution → problem | |
 | tests | trial → solution | |
 

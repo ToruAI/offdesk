@@ -5,6 +5,8 @@
 - Questions in two parts: deepen the most valuable problems and widen to what is still unseen; `--check` reports `WIDEN` gaps (unmapped order path, departments nobody asked about, services without a process, no money flows, all problems in one place). Every question carries a follow-up and "closes when", so the file works as the FDE's cheat sheet.
 - New `guidelines/first-visit.md`: walk one order from inquiry to payment, at each step who / in what / what goes wrong; steps become processes with `journey_step`.
 - After the visit: identity check before adding nodes, contradictions kept as separate quotes, speaker labels checked, short debrief of how the FDE asked (with quotes and techniques), works without a prior start.
+- `render.py --check` fails when a quote is not found in its source file (catches quotes copied from raw input, e.g. surnames from the registry); request files can be sources.
+- Rules from two end-to-end tests: the FDE approves `review`, never `verdict`; a finished request gets a review before its result is used; artifact can mark a single evidence entry; computed loss takes the basis of its weakest part; `caused_by` only for causes the client named; unanswered proposals stay proposed; POC trial starts only after the client accepts metric and threshold, with an honest control group.
 - Start: identity check (NIP, KRS, name, address vs. website). New `guidelines/poc.md` and the `fde poc` command.
 
 ## [0.2.0] — 2026-11-07

@@ -2,7 +2,7 @@
 
 ## Every node and every number has evidence
 
-`sources` on a node: `[{"source": "<id of a file in evidence/>", "quote": "<exact words>"}]`. The quote is what the person said or the document shows, verbatim, in the original language. No quote — no node.
+`sources` on a node: `[{"source": "<id of a file in evidence/>", "quote": "<exact words>"}]`. The quote is what the person said or the document shows, verbatim, in the original language, copied from that file in `evidence/` (never from raw input or memory). `render.py --check` fails when a quote is not in its source file. No quote — no node.
 
 Each number in a problem's value block has:
 - `low`, `high`, `unit` — always a range; one value means low = high,
@@ -28,6 +28,7 @@ Plus links: `affects` (where it hurts), `owns` from a person at the client (who 
 
 - **Annual loss = frequency × cost per occurrence**, ranges multiplied low×low and high×high. Write the arithmetic in the evidence.
 - **Without a baseline there is no loss**, only a cost. Ask for the baseline before you rank.
+- **Basis of a computed number is its weakest part.** Annual loss built from one case, from the largest case, or with a baseline you assumed (e.g. zero) is `estimate`, not `stated`, and you say so when you mention it. If you cannot defend the range, leave `annual_loss` null and ask. Never give the FDE a single headline number that rests on one case.
 - **Spending is not loss.** A cost is a loss only against a baseline that shows it could be lower.
 - **Persistent and external problems** (law, market) cannot be "solved"; they can be mitigated.
 - Contradictions between people stay visible: keep both quotes and add a question.

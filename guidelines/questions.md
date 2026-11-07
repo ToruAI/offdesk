@@ -7,7 +7,7 @@ Goal: the FDE goes to a visit with 6–12 questions that close the most valuable
 The biggest risk is fixation: drilling one problem the first person mentioned while the rest of the company stays dark. Every list has both parts:
 
 - **Deepen** (about two thirds): the problems with the most money at stake — baseline, frequency, cost of one occurrence, who owns it, which document shows it.
-- **Widen** (at least 2–3 questions): `WIDEN` gaps from `render.py --check` — departments where nobody asked what goes wrong, steps of the order path we have not walked, services without a known process, where the money comes from and goes.
+- **Widen** (at least 2–3 questions, and at least one of them among the first three): `WIDEN` gaps from `render.py --check` — departments where nobody asked what goes wrong, steps of the order path we have not walked, services without a known process, where the money comes from and goes.
 
 At the first visit widen dominates (guidelines/first-visit.md). If the last two visits were only about one department, tell the FDE in your message (not only in the file) and put widen among the first three questions.
 
@@ -38,7 +38,7 @@ Goal of this visit: <one sentence: what we want to know after it>
 - <which report / export / invoice would turn a stated number into a document number>
 ```
 
-Put the three questions that matter most first; a visit often ends early.
+Put the three questions that matter most first; a visit often ends early. If the owner brushed a topic aside ("to nie jest problem"), do not drop it: ask the person who does that work, at their desk.
 
 ## How to ask (from the sales knowledge)
 

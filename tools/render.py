@@ -120,6 +120,21 @@ def resolve(nodes, ref):
     return None
 
 
+def _norm(t):
+    t = re.sub(r'[„”“"«»]', '"', str(t)).replace('’', "'").replace('–', '-').replace('—', '-').replace('|', ' ')
+    return re.sub(r'\s+', ' ', t).strip().lower()
+
+
+def quote_found(nodes, ref, quote):
+    """True if every fragment of the quote (split on ...) appears in the source file text."""
+    sid = resolve(nodes, ref or '')
+    if not sid or nodes[sid]['type'] != 'source' or not quote:
+        return True
+    text = _norm(Path(nodes[sid]['_path']).read_text(encoding='utf-8'))
+    parts = [x.strip(' ."') for x in re.split(r'\.\.\.|…|\[\.\.\.\]| / ', _norm(quote))]
+    return all(x in text for x in parts if len(x) > 3)
+
+
 def validate(nodes):
     errors, warnings, edges = [], [], []
     for nid, n in nodes.items():
@@ -141,6 +156,8 @@ def validate(nodes):
                     errors.append(f'{nid}: source {ref!r} does not exist')
                 if isinstance(s, dict) and not s.get('quote'):
                     warnings.append(f'{nid}: source {ref!r} has no "quote"')
+                elif isinstance(s, dict) and not quote_found(nodes, ref, s.get('quote')):
+                    errors.append(f'{nid}: quote not found in {ref}: {str(s.get("quote"))[:60]!r} — copy quotes only from the source file')
         for link in n.get('links') or []:
             rel, target = (link.get('rel'), link.get('to')) if isinstance(link, dict) else (None, None)
             if rel not in RELATIONS:
@@ -169,6 +186,9 @@ def validate(nodes):
                     errors.append(f'{nid}: value.{key}.verdict must be one of {sorted(VERDICT)}')
                 if e.get('basis') == 'estimate' and e.get('verdict') == 'confirmed':
                     errors.append(f'{nid}: value.{key} is an agent estimate and cannot be confirmed')
+                for ev in e.get('evidence') or []:
+                    if isinstance(ev, dict) and ev.get('source') and ev.get('quote') and not quote_found(nodes, ev['source'], ev['quote']):
+                        errors.append(f'{nid}: value.{key}: quote not found in {ev["source"]}: {str(ev["quote"])[:60]!r}')
                 if e.get('basis') != 'estimate' and not e.get('evidence'):
                     warnings.append(f'{nid}: value.{key} has no "evidence" (source + quote or query)')
     return errors, warnings, edges
