@@ -12,7 +12,8 @@
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(git pull:*)",
-      "Bash(git push)"
+      "Bash(git push)",
+      "Bash(uv run --with playwright python internal/skills/krs/scripts/:*)"
     ]
   }
 }
