@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- `.claude/settings.json` allows the framework's own commands (render, live screen, transcription, registry, git without push), so "zaczynamy" starts the screen without a permission prompt.
 - Live screen for visits (`tools/live/`, "zaczynamy"): one local page with the FDE's own Claude Code chat, live transcription to `raw/live/` with a consent gate, question cards from live analysis every 3 minutes, the company map and tabs the agent writes to `view/tabs/`; `render.py --stage` tells where the work stands and what comes next, `render.py --json` gives the whole model in one read.
 - Every copy works right after cloning: the `fde`, `transcribe` and `krs` skills are linked in `.claude/skills/` (Claude Code loads them by itself). `krs` is bundled, so an FDE still gets the registry and financial statements.
 - Client repositories: each client is a copy of this framework (on the team's git server, not a fork) with the client folder in `clients/<slug>/`; framework updates come in with `git pull framework main`.
