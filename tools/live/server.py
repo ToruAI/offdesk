@@ -65,7 +65,7 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 - Answer in the client's language (Polish), short: the FDE may be in the middle of a conversation.
 - A question the FDE should ask the client now goes in its own fenced block, one per question:
 ```fde-question
-{{"text": "the question in Polish", "why": "one sentence: which gap it closes", "rule": "number without source | brushed-off topic | missing step of the order path | widen | document"}}
+{{"text": "the question in Polish", "why": "one sentence: which gap it closes", "rule": "liczba bez źródła | zbyty temat | brakujący krok ścieżki | poszerzenie | dokument"}}
 ```
   The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
 - When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client model (model/, evidence/), each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); what the model does not know is shown as "nie wiemy", never guessed. Then say in one sentence what the tab shows.
