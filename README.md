@@ -6,7 +6,11 @@ The agent knows the structure, proposes what to add after every visit, and tells
 
 ## Install (once)
 
-Through your team's setup script: it clones this repository and links its skills. Then put the transcription key in place when the setup asks for it.
+Each client has its own repository in a private repository on your team's git server (for example `acme`): a copy of this framework, not a fork, with the client folder in `clients/<slug>/`. Clone it and start Claude Code in its root; the skills in `.claude/skills/` load by themselves. You need Claude Code, Python 3.10+, `uv`, `ffmpeg` and Chrome (for registry financial statements), and `ELEVENLABS_API_KEY=...` in `~/.claude/.env` (mode 600) for transcription.
+
+Commit and push after every session: the client repository is the source of truth that ToruAI processes. Framework updates: `git remote add framework <url of FDE/framework>` once, then `git pull framework main`.
+
+Team members can also use their own team setup script.
 
 ## Use: three commands to your agent
 
