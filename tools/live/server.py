@@ -1,0 +1,941 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""FDE live screen: one local page for a client visit.
+
+  uv run --script tools/live/server.py clients/<slug> [--port 8470] [--open] [--background]
+
+Chat with the FDE's own Claude Code (headless, one session per day, cwd = the client
+repository), live transcription (ElevenLabs realtime, single-use token from here, the key
+never leaves this process), live analysis of the new part of the transcript, the company map
+and tabs the agent writes to view/tabs/. Listens on 127.0.0.1 only. Standard library only.
+"""
+import argparse
+import json
+import os
+import queue
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+import webbrowser
+from datetime import date, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+HERE = Path(__file__).resolve().parent
+FRAMEWORK = HERE.parent.parent
+STATIC = HERE / 'static'
+sys.path.insert(0, str(FRAMEWORK / 'tools'))
+import render  # noqa: E402  (framework's render.py: stage, gaps)
+
+UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
+STAMP_RE = re.compile(r'^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$')
+TAB_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,60}\.html$')
+CARD_STATES = {'open', 'asked', 'later', 'skipped'}
+
+# Tools the headless chat may use without asking. acceptEdits auto-accepts file edits inside
+# the repository (cwd); Bash runs only what is listed; anything else is denied, never prompted.
+ALLOWED_TOOLS = [
+    'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebFetch',
+    'Bash(python3 tools/render.py *)', 'Bash(python3 */tools/render.py *)',
+    'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
+    'Bash(python3 .claude/skills/krs/scripts/*)', 'Bash(python3 */krs/scripts/*)',
+    'Bash(curl -s https://wl-api.mf.gov.pl/*)', 'Bash(curl -s https://api-krs.ms.gov.pl/*)',
+    'Bash(git status*)', 'Bash(git diff*)', 'Bash(git log*)', 'Bash(git add *)', 'Bash(git commit *)', 'Bash(git push)',
+    'Bash(ls *)', 'Bash(date*)',
+]
+DENIED_TOOLS = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(rm -rf*)', 'Bash(git reset --hard*)']
+
+LIVE_PROMPT = """You are the FDE's agent behind the local live screen (tools/live in the FDE framework). The FDE types here before, during and after client visits; the same client folder is also used from the terminal, so always read the files, never assume.
+
+Client folder: {client} (relative to the working directory). Follow AGENTS.md and the fde skill.
+
+- Each message starts with a line [ekran: ...] with the current stage (render.py --stage), whether recording is on, and the live transcript file. Use the stage: start -> the interview from guidelines/start.md, one short question per message; before-visit or a visit in progress -> questions per guidelines/first-visit.md (visit 1: walk one order from inquiry to payment) or guidelines/questions.md (later visits: missing numbers, documents, widen); after-visit -> guidelines/after-visit.md.
+- Answer in the client's language (Polish), short: the FDE may be in the middle of a conversation.
+- A question the FDE should ask the client now goes in its own fenced block, one per question:
+```fde-question
+{{"text": "the question in Polish", "why": "one sentence: which gap it closes", "rule": "number without source | brushed-off topic | missing step of the order path | widen | document"}}
+```
+  The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
+- When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client model (model/, evidence/), each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); what the model does not know is shown as "nie wiemy", never guessed. Then say in one sentence what the tab shows.
+- To read the whole model at once run `python3 tools/render.py {client} --json` (one call instead of many reads). Do not loop over files in the shell; such commands are blocked here. Do not try to test a tab with scripts: the screen shows it to the FDE, who will tell you if something is off.
+- The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
+- Keep it light: no long analyses here; heavy work goes to requests/.
+"""
+
+ANALYSIS_PROMPT = """You assist a forward deployed engineer (FDE) during a live conversation at a client company. You get the stage of the work, open questions, gaps of the company model, the rules for asking, and the NEW part of the live transcript since the last analysis (no speaker labels; the FDE asks, the client answers).
+
+Return at most {max_cards} short cards, in Polish:
+- kind "question": a question the FDE can ask right now. One question, one thing. Never suggest the answer ("czy to około 20%?" is forbidden; "jaki to odsetek?" is fine). No pitching of solutions.
+- kind "note": a short remark for the FDE (e.g. a number was said without a source; a topic was brushed aside; a step of the order path is missing).
+Each card: "why" = one sentence pointing to the transcript moment; "rule" = which framework rule it comes from: "liczba bez źródła", "zbyty temat", "brakujący krok ścieżki", "poszerzenie", "dokument", "przypadek zamiast opinii". Skip what is already among the open questions. If nothing in the new fragment deserves a card, return an empty list."""
+
+CARD_SCHEMA = {
+    'type': 'object', 'required': ['cards'],
+    'properties': {'cards': {'type': 'array', 'items': {
+        'type': 'object', 'required': ['kind', 'text', 'why', 'rule'],
+        'properties': {'kind': {'type': 'string', 'enum': ['question', 'note']}, 'text': {'type': 'string'},
+                       'why': {'type': 'string'}, 'rule': {'type': 'string'}}}}},
+}
+
+
+def now_iso():
+    return datetime.now().astimezone().isoformat(timespec='seconds')
+
+
+def mmss(ms):
+    s = int((ms or 0) / 1000)
+    return f'{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}' if s >= 3600 else f'{s // 60:02d}:{s % 60:02d}'
+
+
+def find_repo(client):
+    for p in [client, *client.parents]:
+        if (p / '.claude').is_dir() or (p / '.git').exists():
+            return p
+    return client
+
+
+def find_client(arg):
+    if arg:
+        return Path(arg).resolve()
+    cwd = Path.cwd()
+    if (cwd / 'fde.json').exists():
+        return cwd
+    found = [p.parent for p in (cwd / 'clients').glob('*/fde.json')]
+    if len(found) == 1:
+        return found[0].resolve()
+    sys.exit('Give the client folder: uv run --script tools/live/server.py clients/<slug>')
+
+
+def load_key():
+    """ELEVENLABS_API_KEY from the environment or ~/.claude/.env. Never printed or logged."""
+    key = os.environ.get('ELEVENLABS_API_KEY', '').strip()
+    if key:
+        return key
+    env = Path.home() / '.claude' / '.env'
+    try:
+        for line in env.read_text(encoding='utf-8').splitlines():
+            if line.strip().startswith('ELEVENLABS_API_KEY='):
+                return line.split('=', 1)[1].strip().strip('"\'') or None
+    except OSError:
+        pass
+    return None
+
+
+def child_env():
+    """Environment for claude children: without the variables of a parent Claude Code session."""
+    return {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE')}
+
+
+class Hub:
+    """Server-sent events to every open page."""
+
+    def __init__(self):
+        self.subs, self.lock = [], threading.Lock()
+
+    def add(self):
+        q = queue.Queue(maxsize=1000)
+        with self.lock:
+            self.subs.append(q)
+        return q
+
+    def remove(self, q):
+        with self.lock:
+            if q in self.subs:
+                self.subs.remove(q)
+
+    def send(self, event, data):
+        msg = f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n'
+        with self.lock:
+            for q in self.subs:
+                try:
+                    q.put_nowait(msg)
+                except queue.Full:
+                    pass
+
+
+class Live:
+    def __init__(self, client, port):
+        self.client, self.port = client, port
+        self.repo = find_repo(client)
+        self.live = client / 'raw' / 'live'
+        self.live.mkdir(parents=True, exist_ok=True)
+        self.tabs_dir = client / 'view' / 'tabs'
+        self.cfg = json.loads((client / 'fde.json').read_text(encoding='utf-8')) if (client / 'fde.json').exists() else {}
+        self.lang = self.cfg.get('language', 'pl')
+        self.secret = secrets.token_urlsafe(18)
+        self.hub = Hub()
+        self.lock = threading.RLock()
+        self.chat_proc = None
+        self.analysing = False
+        self.recording = None  # {'stamp', 'started'}
+        self.claude = shutil.which('claude')
+        self.claude_help = ''
+        if self.claude:
+            try:
+                self.claude_help = subprocess.run([self.claude, '--help'], capture_output=True, text=True, timeout=30, env=child_env()).stdout
+            except (OSError, subprocess.SubprocessError):
+                pass
+        self.analysis_model = os.environ.get('FDE_LIVE_ANALYSIS_MODEL', 'sonnet')
+
+    # ---------- files ----------
+    def rel(self, p):
+        try:
+            return str(Path(p).relative_to(self.repo))
+        except ValueError:
+            return str(p)
+
+    def client_rel(self):
+        return self.rel(self.client)
+
+    def day(self):
+        return date.today().isoformat()
+
+    def read_jsonl(self, path):
+        out = []
+        if path.exists():
+            for line in path.read_text(encoding='utf-8').splitlines():
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        return out
+
+    def append_jsonl(self, path, obj):
+        with self.lock, path.open('a', encoding='utf-8') as f:
+            f.write(json.dumps(obj, ensure_ascii=False) + '\n')
+
+    def cards_path(self):
+        return self.live / f'{self.day()}-cards.json'
+
+    def cards(self):
+        p = self.cards_path()
+        try:
+            return json.loads(p.read_text(encoding='utf-8')) if p.exists() else []
+        except json.JSONDecodeError:
+            return []
+
+    def add_cards(self, items, source, t=None):
+        with self.lock:
+            cards = self.cards()
+            new = []
+            for c in items:
+                text = str(c.get('text', '')).strip()
+                if not text or any(x['text'] == text for x in cards):
+                    continue
+                card = {'id': uuid.uuid4().hex[:10], 'kind': c.get('kind') if c.get('kind') in ('question', 'note') else 'question',
+                        'text': text, 'why': str(c.get('why', '')).strip(), 'rule': str(c.get('rule', '')).strip(),
+                        'source': source, 'at': now_iso(), 't': t, 'state': 'open'}
+                cards.append(card)
+                new.append(card)
+            self.cards_path().write_text(json.dumps(cards, ensure_ascii=False, indent=1), encoding='utf-8')
+        for card in new:
+            self.hub.send('card', card)
+        return new
+
+    def set_card(self, cid, state):
+        with self.lock:
+            cards = self.cards()
+            for c in cards:
+                if c['id'] == cid:
+                    c['state'], c['changed'] = state, now_iso()
+                    self.cards_path().write_text(json.dumps(cards, ensure_ascii=False, indent=1), encoding='utf-8')
+                    self.hub.send('card', c)
+                    return c
+        return None
+
+    def tabs(self):
+        out = []
+        if self.tabs_dir.is_dir():
+            for f in sorted(self.tabs_dir.glob('*.html'), key=lambda p: p.stat().st_mtime):
+                if not TAB_RE.match(f.name):
+                    continue
+                head = f.read_text(encoding='utf-8', errors='replace')[:4000]
+                m = re.search(r'<title>(.*?)</title>', head, re.S | re.I)
+                title = re.sub(r'\s+', ' ', m.group(1)).strip() if m else f.stem.replace('-', ' ')
+                out.append({'name': f.name, 'title': title[:60], 'mtime': int(f.stat().st_mtime)})
+        return out
+
+    def stage(self):
+        try:
+            return render.stage(self.client, self.lang)
+        except Exception as exc:  # a broken model file must not stop the screen
+            return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None}
+
+    def render_map(self):
+        out = subprocess.run([sys.executable, str(FRAMEWORK / 'tools' / 'render.py'), str(self.client)],
+                             capture_output=True, text=True, timeout=60)
+        return out.returncode == 0 or (self.client / 'view' / 'index.html').exists()
+
+    # ---------- transcript ----------
+    def transcript_file(self, stamp=None):
+        if stamp:
+            return self.live / f'{stamp}.jsonl'
+        if self.recording:
+            return self.live / f'{self.recording["stamp"]}.jsonl'
+        files = sorted(f for f in self.live.glob('*.jsonl') if STAMP_RE.match(f.stem))
+        return files[-1] if files else None
+
+    def spans(self, path):
+        return [x for x in self.read_jsonl(path) if x.get('type') == 'span'] if path else []
+
+    def start_recording(self, consent, who):
+        if not consent:
+            raise ValueError('Bez zgody rozmówców nagrywanie się nie zaczyna.')
+        with self.lock:
+            stamp = datetime.now().strftime('%Y-%m-%d-%H%M')
+            n = 2
+            base = stamp
+            while (self.live / f'{stamp}.jsonl').exists():
+                stamp, n = f'{base}-{n}', n + 1
+            at = now_iso()
+            self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'consent', 'at': at, 'who': who or None,
+                                                              'text': 'rozmówcy zgodzili się na nagranie'})
+            (self.live / f'{stamp}.md').write_text(
+                f'# Transkrypcja na żywo {stamp}\n\nZgoda na nagranie: tak, zaznaczona {at[11:19]}'
+                f'{" (" + who + ")" if who else ""}.\nNagranie: raw/{stamp}.webm. Bez podziału na mówców: '
+                f'pełną transkrypcję robi skill transcribe po spotkaniu.\n\n', encoding='utf-8')
+            self.recording = {'stamp': stamp, 'started': at}
+        self.hub.send('recording', self.recording)
+        return self.recording
+
+    def add_spans(self, stamp, spans):
+        path = self.transcript_file(stamp)
+        if not path.exists():
+            raise ValueError('nieznane nagranie')
+        out = []
+        with self.lock:
+            md = (self.live / f'{stamp}.md').open('a', encoding='utf-8')
+            for s in spans:
+                text = str(s.get('text', '')).strip()
+                if not text:
+                    continue
+                item = {'type': 'span', 't0': int(s.get('t0') or 0), 't1': int(s.get('t1') or 0), 'text': text[:4000], 'at': now_iso()}
+                self.append_jsonl(path, item)
+                md.write(f'[{mmss(item["t0"])}] {text}\n')
+                out.append(item)
+            md.close()
+        if out:
+            self.hub.send('transcript', {'stamp': stamp, 'spans': out})
+        return len(out)
+
+    def stop_recording(self, stamp):
+        with self.lock:
+            if self.recording and self.recording['stamp'] == stamp:
+                self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'stop', 'at': now_iso()})
+                self.recording = None
+        threading.Thread(target=self.remux, args=(stamp,), daemon=True).start()
+        self.hub.send('recording', None)
+        self.hub.send('stage', self.stage())
+
+    def remux(self, stamp):
+        """MediaRecorder writes WebM without a duration; a copy through ffmpeg (if present) adds it."""
+        src = self.client / 'raw' / f'{stamp}.webm'
+        ff = shutil.which('ffmpeg')
+        if not ff or not src.exists():
+            return
+        tmp = src.with_suffix('.tmp.webm')
+        r = subprocess.run([ff, '-y', '-loglevel', 'error', '-i', str(src), '-c', 'copy', str(tmp)], capture_output=True, timeout=600)
+        if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
+            tmp.replace(src)
+        else:
+            tmp.unlink(missing_ok=True)
+
+    # ---------- chat ----------
+    def chat_log(self):
+        return self.read_jsonl(self.live / f'{self.day()}-chat.jsonl')
+
+    def session(self):
+        p = self.live / f'{self.day()}-session.json'
+        if p.exists():
+            return json.loads(p.read_text(encoding='utf-8'))
+        s = {'session_id': str(uuid.uuid4()), 'started': False}
+        p.write_text(json.dumps(s), encoding='utf-8')
+        return s
+
+    def save_session(self, s):
+        (self.live / f'{self.day()}-session.json').write_text(json.dumps(s), encoding='utf-8')
+
+    def supports(self, flag):
+        return flag in self.claude_help
+
+    def chat_cmd(self, sess):
+        cmd = [self.claude, '-p', '--output-format', 'stream-json', '--verbose',
+               '--permission-mode', 'acceptEdits', '--allowedTools', *ALLOWED_TOOLS, '--disallowedTools', *DENIED_TOOLS,
+               '--append-system-prompt', LIVE_PROMPT.format(client=self.client_rel())]
+        if os.environ.get('FDE_LIVE_MODEL'):
+            cmd += ['--model', os.environ['FDE_LIVE_MODEL']]
+        if self.supports('--include-partial-messages'):
+            cmd.append('--include-partial-messages')
+        if self.supports('--permission-prompts'):
+            cmd += ['--permission-prompts', 'none']
+        cmd += ['--resume', sess['session_id']] if sess['started'] else ['--session-id', sess['session_id']]
+        return cmd
+
+    def context_line(self):
+        st = self.stage()
+        tf = self.transcript_file()
+        rec = f'nagrywanie trwa od {self.recording["started"][11:16]}' if self.recording else 'nagrywanie wyłączone'
+        tr = f'transkrypt na żywo: {self.rel(tf.with_suffix(".md"))}' if tf else 'brak transkryptu na żywo'
+        return f'[ekran: {st.get("sentence", "")} · {rec} · {tr}]'
+
+    def start_chat(self, text, auto=False):
+        if not self.claude:
+            raise RuntimeError('Nie znaleziono polecenia claude w PATH.')
+        with self.lock:
+            if self.chat_proc:
+                raise BlockingIOError('Agent jeszcze odpowiada. Poczekaj albo zatrzymaj odpowiedź.')
+            if auto and self.chat_log():
+                return False
+            self.chat_proc = 'starting'
+        entry = {'role': 'user', 'text': text, 'at': now_iso()}
+        self.append_jsonl(self.live / f'{self.day()}-chat.jsonl', entry)
+        self.hub.send('chat_user', entry)
+        threading.Thread(target=self._run_chat, args=(text,), daemon=True).start()
+        return True
+
+    def _run_chat(self, text):
+        prompt = self.context_line() + '\n\n' + text
+        reply, cost, error = '', None, None
+        try:
+            for attempt in range(2):
+                sess = self.session()
+                proc = subprocess.Popen(self.chat_cmd(sess), cwd=self.repo, env=child_env(), stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+                with self.lock:
+                    self.chat_proc = proc
+                proc.stdin.write(prompt)
+                proc.stdin.close()
+                reply, cost, error, got_text = '', None, None, False
+                for line in proc.stdout:
+                    try:
+                        m = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    t = m.get('type')
+                    if t == 'system' and m.get('subtype') == 'init' and not sess['started']:
+                        sess['started'] = True
+                        self.save_session(sess)
+                    elif t == 'stream_event':
+                        ev = m.get('event') or {}
+                        if ev.get('type') == 'content_block_start' and (ev.get('content_block') or {}).get('type') == 'text' and reply:
+                            reply += '\n\n'
+                            self.hub.send('chat_delta', {'text': '\n\n'})
+                        elif ev.get('type') == 'content_block_delta' and (ev.get('delta') or {}).get('type') == 'text_delta':
+                            d = ev['delta'].get('text', '')
+                            reply += d
+                            got_text = True
+                            self.hub.send('chat_delta', {'text': d})
+                    elif t == 'assistant':
+                        for block in (m.get('message') or {}).get('content') or []:
+                            if block.get('type') == 'tool_use':
+                                self.hub.send('chat_tool', {'name': block.get('name'), 'detail': tool_detail(block)})
+                            elif block.get('type') == 'text' and not got_text:  # no partial messages support
+                                reply += ('\n\n' if reply else '') + block.get('text', '')
+                                self.hub.send('chat_delta', {'text': block.get('text', '')})
+                    elif t == 'result':
+                        cost = m.get('total_cost_usd')
+                        if m.get('is_error'):
+                            error = str(m.get('result') or m.get('subtype') or 'błąd')[:300]
+                        elif not reply.strip():
+                            reply = m.get('result') or ''
+                err = proc.stderr.read()
+                proc.wait()
+                if proc.returncode != 0 and not error:
+                    error = (err.strip().splitlines() or [f'claude zakończył się kodem {proc.returncode}'])[-1][:300]
+                # a session id that already exists (state file lost) or a resume of a session that is gone
+                if error and attempt == 0 and not reply.strip():
+                    low = (error + err).lower()
+                    if 'already in use' in low or 'already exists' in low:
+                        sess['started'] = True
+                        self.save_session(sess)
+                        continue
+                    if 'no conversation found' in low:
+                        self.save_session({'session_id': str(uuid.uuid4()), 'started': False})
+                        continue
+                break
+        except Exception as exc:
+            error = str(exc)[:300]
+        finally:
+            with self.lock:
+                stopped = self.chat_proc == 'stopped'
+                self.chat_proc = None
+        text_out, found = split_questions(reply)
+        cards = self.add_cards(found, 'chat') if found else []
+        entry = {'role': 'assistant', 'text': text_out, 'at': now_iso(), 'cost': cost,
+                 'error': 'zatrzymane' if stopped else error, 'cards': [c['id'] for c in cards]}
+        self.append_jsonl(self.live / f'{self.day()}-chat.jsonl', entry)
+        self.hub.send('chat_done', entry)
+
+    def stop_chat(self):
+        with self.lock:
+            p = self.chat_proc
+            if isinstance(p, subprocess.Popen):
+                self.chat_proc = 'stopped'
+                p.terminate()
+
+    # ---------- analysis ----------
+    def analyse(self, manual):
+        with self.lock:
+            if self.analysing:
+                return {'ok': False, 'message': 'Analiza już trwa.'}
+            self.analysing = True
+        self.hub.send('analysis', {'running': True})
+        try:
+            return self._analyse(manual)
+        finally:
+            with self.lock:
+                self.analysing = False
+            self.hub.send('analysis', {'running': False})
+
+    def _analyse(self, manual):
+        tf = self.transcript_file()
+        spans = self.spans(tf)
+        mark_path = tf.with_suffix('.analysis.json') if tf else None
+        done = json.loads(mark_path.read_text(encoding='utf-8')).get('spans', 0) if mark_path and mark_path.exists() else 0
+        new = spans[done:]
+        text = '\n'.join(f'[{mmss(s["t0"])}] {s["text"]}' for s in new)
+        if len(text) < 40:
+            return {'ok': True, 'cards': [], 'message': 'Brak nowego fragmentu transkrypcji od ostatniej analizy.'}
+        if not self.claude:
+            return {'ok': False, 'message': 'Nie znaleziono polecenia claude w PATH.'}
+        st = self.stage()
+        before = '\n'.join(f'[{mmss(s["t0"])}] {s["text"]}' for s in spans[max(0, done - 4):done])
+        open_q = [c['text'] for c in self.cards() if c['state'] in ('open', 'later') and c['kind'] == 'question'][-12:]
+        if st.get('pending_questions'):
+            qf = self.client / st['pending_questions']
+            if qf.exists():
+                open_q += [re.sub(r'^###\s*\d*\.?\s*', '', l).strip() for l in qf.read_text(encoding='utf-8').splitlines() if l.startswith('### ')][:12]
+        try:
+            nodes, _ = render.load(self.client) if (self.client / 'model').is_dir() else ({}, [])
+            _, _, edges = render.validate(nodes)
+            gap_list = render.gaps(nodes, edges)[:12]
+        except Exception:
+            gap_list = []
+        rules = guideline_excerpt(st.get('visit') == 1)
+        prompt = (f'STAGE: {st.get("sentence")}\n\nOPEN QUESTIONS (do not repeat):\n' + ('\n'.join(f'- {q}' for q in open_q) or '- none') +
+                  '\n\nGAPS OF THE MODEL:\n' + ('\n'.join(f'- {g}' for g in gap_list) or '- none') +
+                  f'\n\nRULES FOR ASKING (framework):\n{rules}\n\nCONTEXT (already analysed):\n{before or "-"}\n\nNEW TRANSCRIPT:\n{text}\n')
+        cmd = [self.claude, '-p', '--output-format', 'json', '--tools', '', '--no-session-persistence',
+               '--model', self.analysis_model, '--system-prompt', ANALYSIS_PROMPT.format(max_cards=3)]
+        for flag, extra in (('--json-schema', [json.dumps(CARD_SCHEMA)]), ('--strict-mcp-config', []),
+                            ('--disable-slash-commands', []), ('--safe-mode', []), ('--effort', ['low'])):
+            if self.supports(flag):
+                cmd += [flag, *extra]
+        t0 = time.time()
+        try:
+            out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=180, cwd=self.live, env=child_env())
+            res = json.loads(out.stdout or '{}')
+        except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
+            return {'ok': False, 'message': f'Analiza nie powiodła się: {str(exc)[:200]}'}
+        if res.get('is_error') or out.returncode != 0:
+            return {'ok': False, 'message': f'Analiza nie powiodła się: {str(res.get("result") or out.stderr)[:200]}'}
+        data = res.get('structured_output')
+        if not isinstance(data, dict):
+            m = re.search(r'\{.*\}', str(res.get('result') or ''), re.S)
+            try:
+                data = json.loads(m.group(0)) if m else {}
+            except json.JSONDecodeError:
+                data = {}
+        cards = self.add_cards((data.get('cards') or [])[:3], 'analysis', mmss(new[-1]['t1'] or new[-1]['t0']))
+        mark_path.write_text(json.dumps({'spans': len(spans), 'at': now_iso(), 'cost_usd': res.get('total_cost_usd'),
+                                         'seconds': round(time.time() - t0, 1)}), encoding='utf-8')
+        log = {'at': now_iso(), 'transcript': tf.name, 'new_spans': len(new), 'chars': len(text), 'cards': len(cards),
+               'cost_usd': res.get('total_cost_usd'), 'usage': {k: (res.get('usage') or {}).get(k) for k in
+               ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')}}
+        self.append_jsonl(self.live / f'{self.day()}-analysis.jsonl', log)
+        return {'ok': True, 'cards': cards, 'cost_usd': res.get('total_cost_usd'),
+                'message': f'Analiza: {len(cards)} kart z {len(new)} nowych wypowiedzi.'}
+
+    # ---------- watcher ----------
+    def signature(self, dirs, pattern='*'):
+        sig = []
+        for d in dirs:
+            if d.is_dir():
+                for f in d.rglob(pattern):
+                    if f.is_file():
+                        st = f.stat()
+                        sig.append((str(f), st.st_mtime_ns, st.st_size))
+        return tuple(sorted(sig))
+
+    def watch(self):
+        model = lambda: self.signature([self.client / 'model', self.client / 'evidence'], '*.md')
+        tabs = lambda: self.signature([self.tabs_dir], '*.html')
+        other = lambda: self.signature([self.client / 'questions'], '*.md')
+        view = self.client / 'view' / 'index.html'
+        vstamp = lambda: view.stat().st_mtime_ns if view.exists() else 0
+        last = {'model': model(), 'tabs': tabs(), 'other': other(), 'view': vstamp()}
+        while True:
+            time.sleep(1.5)
+            try:
+                m, t, o = model(), tabs(), other()
+                if m != last['model']:
+                    time.sleep(1.0)  # let a batch of edits land
+                    m = model()
+                    self.render_map()
+                    last['model'], last['view'] = m, vstamp()
+                    self.hub.send('map', {'at': now_iso()})
+                    self.hub.send('stage', self.stage())
+                elif vstamp() != last['view']:
+                    last['view'] = vstamp()
+                    self.hub.send('map', {'at': now_iso()})
+                if t != last['tabs']:
+                    last['tabs'] = t
+                    self.hub.send('tabs', self.tabs())
+                if o != last['other']:
+                    last['other'] = o
+                    self.hub.send('stage', self.stage())
+            except Exception as exc:  # keep watching
+                print('watch:', exc, file=sys.stderr)
+
+    def state(self):
+        tf = self.transcript_file()
+        return {'client': self.cfg.get('name') or self.client.name, 'slug': self.client.name, 'folder': self.client_rel(),
+                'stage': self.stage(), 'tabs': self.tabs(), 'chat': self.chat_log(), 'cards': self.cards(),
+                'recording': self.recording, 'transcript': {'stamp': tf.stem if tf else None, 'spans': self.spans(tf)},
+                'busy': bool(self.chat_proc), 'analysing': self.analysing, 'claude': bool(self.claude),
+                'stt': bool(load_key()), 'map': (self.client / 'view' / 'index.html').exists()}
+
+
+def tool_detail(block):
+    i = block.get('input') or {}
+    for k in ('file_path', 'path', 'pattern', 'url', 'command'):
+        if i.get(k):
+            return str(i[k])[:120]
+    return ''
+
+
+def split_questions(text):
+    """Cut ```fde-question blocks out of the reply; return (clean text, cards)."""
+    cards = []
+
+    def take(m):
+        try:
+            obj = json.loads(m.group(1))
+            for o in (obj if isinstance(obj, list) else [obj]):
+                if isinstance(o, dict) and o.get('text'):
+                    cards.append({'kind': 'question', **o})
+        except json.JSONDecodeError:
+            return m.group(0)
+        return ''
+    clean = re.sub(r'```fde-question\s*\n(.*?)\n?```', take, text or '', flags=re.S)
+    return re.sub(r'\n{3,}', '\n\n', clean).strip(), cards
+
+
+def guideline_excerpt(first_visit):
+    """The asking rules the analysis gets, taken from the framework's own guidelines."""
+    gl = FRAMEWORK / 'guidelines'
+    parts = []
+    if first_visit:
+        t = (gl / 'first-visit.md').read_text(encoding='utf-8')
+        parts.append(t.split('## The questions for visit one', 1)[-1].split('## After visit one', 1)[0].strip())
+    t = (gl / 'questions.md').read_text(encoding='utf-8')
+    parts.append(t.split('## How to ask (from the sales knowledge)', 1)[-1].split('For more techniques', 1)[0].strip())
+    if not first_visit:
+        parts.append(t.split('## Two parts in every list: deepen and widen', 1)[-1].split('## From gaps to questions', 1)[0].strip())
+    return '\n\n'.join(parts)[:6000]
+
+
+def token_from_elevenlabs(key):
+    req = urllib.request.Request('https://api.elevenlabs.io/v1/single-use-token/realtime_scribe', method='POST',
+                                 headers={'xi-api-key': key, 'User-Agent': UA})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            tok = json.loads(r.read()).get('token')
+    except urllib.error.HTTPError as e:
+        body = e.read()[:200].decode('utf-8', 'replace')
+        raise RuntimeError(f'ElevenLabs HTTP {e.code}: {re.sub(r"sk_[A-Za-z0-9]+", "sk_…", body)}') from None
+    except (urllib.error.URLError, OSError) as e:
+        raise RuntimeError(f'ElevenLabs niedostępny: {e}') from None
+    if not tok:
+        raise RuntimeError('ElevenLabs: pusta odpowiedź')
+    return tok
+
+
+def make_handler(app):
+    statics = {'app.js': 'text/javascript', 'stt.js': 'text/javascript', 'app.css': 'text/css'}
+
+    class H(BaseHTTPRequestHandler):
+        server_version = 'fde-live'
+        protocol_version = 'HTTP/1.1'
+
+        def log_message(self, fmt, *args):  # no request lines in the log (paths can carry nothing secret, but keep it quiet)
+            pass
+
+        def host_ok(self):
+            return self.headers.get('Host') in (f'127.0.0.1:{app.port}', f'localhost:{app.port}')
+
+        def send(self, code, body, ctype='application/json; charset=utf-8', extra=None):
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body, ensure_ascii=False)
+            if isinstance(body, str):
+                body = body.encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', ctype)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def read_body(self):
+            """Always read the whole body first: on a kept-alive connection unread bytes would
+            become the start of the next request."""
+            n = int(self.headers.get('Content-Length') or 0)
+            if n > 50_000_000:
+                self.close_connection = True
+                self.raw = b''
+                return False
+            self.raw = self.rfile.read(n) if n else b''
+            return True
+
+        def body(self):
+            return self.raw
+
+        def json_body(self):
+            try:
+                return json.loads(self.raw) if self.raw else {}
+            except json.JSONDecodeError:
+                raise ValueError('niepoprawny JSON') from None
+
+        def do_GET(self):
+            if not self.host_ok():
+                return self.send(403, {'error': 'host'})
+            path = urlparse(self.path).path
+            if path == '/':
+                html = (STATIC / 'index.html').read_text(encoding='utf-8').replace('{{TOKEN}}', app.secret)
+                return self.send(200, html, 'text/html; charset=utf-8',
+                                 {'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+                                  "connect-src 'self' wss://api.elevenlabs.io; frame-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src blob:; script-src 'self' blob:"})
+            if path == '/favicon.ico':
+                return self.send(204, b'', 'image/x-icon')
+            if path.startswith('/static/') and path[8:] in statics:
+                return self.send(200, (STATIC / path[8:]).read_bytes(), statics[path[8:]] + '; charset=utf-8')
+            if path == '/api/state':
+                return self.send(200, app.state())
+            if path == '/api/events':
+                return self.events()
+            if path == '/view/index.html':
+                f = app.client / 'view' / 'index.html'
+                if not f.exists():
+                    app.render_map()
+                if f.exists():
+                    return self.send(200, f.read_bytes(), 'text/html; charset=utf-8', {'Content-Security-Policy': 'sandbox allow-scripts'})
+                return self.send(404, '<p>Brak mapy: model jest pusty.</p>', 'text/html; charset=utf-8')
+            if path.startswith('/view/tabs/'):
+                name = path.rsplit('/', 1)[-1]
+                f = app.tabs_dir / name
+                if TAB_RE.match(name) and f.is_file():
+                    return self.send(200, f.read_bytes(), 'text/html; charset=utf-8', {'Content-Security-Policy': 'sandbox allow-scripts'})
+                return self.send(404, {'error': 'brak zakładki'})
+            return self.send(404, {'error': 'not found'})
+
+        def events(self):
+            q = app.hub.add()
+            try:
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Connection', 'keep-alive')
+                self.end_headers()
+                self.wfile.write(b': hello\n\n')
+                self.wfile.flush()
+                while True:
+                    try:
+                        msg = q.get(timeout=15)
+                    except queue.Empty:
+                        msg = ': keepalive\n\n'
+                    self.wfile.write(msg.encode('utf-8'))
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                app.hub.remove(q)
+                self.close_connection = True
+
+        def authorised(self):
+            return self.host_ok() and secrets.compare_digest(self.headers.get('X-FDE-Token', ''), app.secret)
+
+        def do_DELETE(self):
+            if not self.read_body() or not self.authorised():
+                return self.send(403, {'error': 'forbidden'})
+            path = urlparse(self.path).path
+            if path.startswith('/api/tabs/'):
+                name = path.rsplit('/', 1)[-1]
+                f = app.tabs_dir / name
+                if TAB_RE.match(name) and f.is_file():
+                    f.unlink()
+                    app.hub.send('tabs', app.tabs())
+                    return self.send(200, {'ok': True})
+            return self.send(404, {'error': 'not found'})
+
+        def do_POST(self):
+            if not self.read_body():
+                return self.send(413, {'error': 'za duże'})
+            if not self.authorised():
+                return self.send(403, {'error': 'forbidden'})
+            u = urlparse(self.path)
+            path, qs = u.path, dict(p.split('=', 1) for p in u.query.split('&') if '=' in p)
+            try:
+                if path == '/api/chat':
+                    b = self.json_body()
+                    text = str(b.get('text', '')).strip()
+                    if not text:
+                        return self.send(400, {'error': 'pusta wiadomość'})
+                    started = app.start_chat(text[:20000], bool(b.get('auto')))
+                    return self.send(202, {'ok': True, 'started': started})
+                if path == '/api/chat/stop':
+                    app.stop_chat()
+                    return self.send(200, {'ok': True})
+                if path == '/api/analyze':
+                    b = self.json_body()
+                    return self.send(200, app.analyse(not b.get('auto')))
+                if path.startswith('/api/cards/'):
+                    state = self.json_body().get('state')
+                    if state not in CARD_STATES:
+                        return self.send(400, {'error': 'state'})
+                    c = app.set_card(path.rsplit('/', 1)[-1], state)
+                    return self.send(200 if c else 404, c or {'error': 'brak karty'})
+                if path == '/api/stt-token':
+                    key = load_key()
+                    if not key:
+                        return self.send(503, {'error': 'Brak ELEVENLABS_API_KEY w środowisku ani w ~/.claude/.env.'})
+                    return self.send(200, {'token': token_from_elevenlabs(key)})
+                if path == '/api/recording/start':
+                    b = self.json_body()
+                    return self.send(200, app.start_recording(b.get('consent') is True, str(b.get('who') or '')[:120]))
+                if path == '/api/recording/audio':
+                    stamp = qs.get('stamp', '')
+                    if not STAMP_RE.match(stamp):
+                        return self.send(400, {'error': 'stamp'})
+                    data = self.body()
+                    with (app.client / 'raw' / f'{stamp}.webm').open('ab') as f:
+                        f.write(data)
+                    return self.send(200, {'ok': True, 'bytes': len(data)})
+                if path == '/api/recording/transcript':
+                    b = self.json_body()
+                    stamp = str(b.get('stamp', ''))
+                    if not STAMP_RE.match(stamp):
+                        return self.send(400, {'error': 'stamp'})
+                    return self.send(200, {'ok': True, 'added': app.add_spans(stamp, b.get('spans') or [])})
+                if path == '/api/recording/stop':
+                    stamp = str(self.json_body().get('stamp', ''))
+                    app.stop_recording(stamp)
+                    return self.send(200, {'ok': True})
+            except BlockingIOError as e:
+                return self.send(409, {'error': str(e)})
+            except (ValueError, RuntimeError) as e:
+                return self.send(400, {'error': str(e)})
+            return self.send(404, {'error': 'not found'})
+
+    return H
+
+
+def free_server(start):
+    """First free port from `start` (so the link stays familiar), else any free port."""
+    for port in list(range(start, start + 30)) + [0]:
+        try:
+            return ThreadingHTTPServer(('127.0.0.1', port), BaseHTTPRequestHandler)
+        except OSError:
+            continue
+    sys.exit('No free port.')
+
+
+def running(client):
+    """The url of a live screen already serving this client, or None."""
+    info = client / 'raw' / 'live' / 'server.json'
+    try:
+        d = json.loads(info.read_text(encoding='utf-8'))
+        os.kill(d['pid'], 0)
+        with urllib.request.urlopen(f'http://127.0.0.1:{d["port"]}/api/state', timeout=3) as r:
+            return d['url'] if r.status == 200 else None
+    except (OSError, ValueError, KeyError, urllib.error.URLError):
+        return None
+
+
+def background(client, args):
+    url = running(client)
+    if not url:
+        live = client / 'raw' / 'live'
+        live.mkdir(parents=True, exist_ok=True)
+        (live / 'server.json').unlink(missing_ok=True)
+        with (live / 'server.log').open('a', encoding='utf-8') as log:
+            subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(client), '--port', str(args.port)],
+                             stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(60):
+            time.sleep(0.25)
+            url = running(client)
+            if url:
+                break
+        if not url:
+            sys.exit(f'The live screen did not start; see {live / "server.log"}')
+    print(f'FDE na żywo: {url}', flush=True)
+    print(render.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
+                       if (client / 'fde.json').exists() else 'pl').get('sentence', ''), flush=True)
+    if args.open:
+        webbrowser.open(url)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('client', nargs='?', help='client folder (has fde.json), e.g. clients/acme')
+    ap.add_argument('--port', type=int, default=8470, help='first port to try (default 8470; next free one is used)')
+    ap.add_argument('--open', action='store_true', help='open the page in the browser')
+    ap.add_argument('--background', action='store_true',
+                    help='start detached (log in raw/live/server.log), print the link and return; reuse a running screen')
+    args = ap.parse_args()
+    client = find_client(args.client)
+    if not (client / 'fde.json').exists() and not (client / 'model').is_dir():
+        sys.exit(f'{client} is not a client folder (no fde.json, no model/).')
+    if args.background:
+        return background(client, args)
+    srv = free_server(args.port)
+    srv.daemon_threads = True
+    port = srv.server_address[1]
+    app = Live(client, port)
+    srv.RequestHandlerClass = make_handler(app)
+    view = client / 'view' / 'index.html'
+    newest = max((f.stat().st_mtime for d in ('model', 'evidence') for f in (client / d).rglob('*.md')), default=0)
+    if not view.exists() or view.stat().st_mtime < newest:
+        app.render_map()
+    threading.Thread(target=app.watch, daemon=True).start()
+    url = f'http://localhost:{port}'
+    info = app.live / 'server.json'
+    info.write_text(json.dumps({'url': url, 'port': port, 'pid': os.getpid(), 'started': now_iso()}), encoding='utf-8')
+
+    def bye(*_):
+        try:
+            if json.loads(info.read_text(encoding='utf-8')).get('pid') == os.getpid():
+                info.unlink()
+        except (OSError, json.JSONDecodeError):
+            pass
+        os._exit(0)
+    signal.signal(signal.SIGTERM, bye)
+    signal.signal(signal.SIGINT, bye)
+    st = app.stage()
+    print(f'FDE na żywo: {url}  (klient: {app.client_rel()})', flush=True)
+    print(st.get('sentence', ''), flush=True)
+    if not app.claude:
+        print('Uwaga: brak polecenia claude w PATH — czat i analiza nie zadziałają.', flush=True)
+    if not load_key():
+        print('Uwaga: brak ELEVENLABS_API_KEY (env albo ~/.claude/.env) — transkrypcja na żywo nie zadziała.', flush=True)
+    if args.open:
+        webbrowser.open(url)
+    srv.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

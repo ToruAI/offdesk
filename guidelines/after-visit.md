@@ -2,6 +2,7 @@
 
 Input: a recording and/or the FDE's notes. If there is no client folder yet (no `fde.json`), do the short version of start.md first: interview the FDE, create the folder, registry check; then continue here.
 
+0. **From the live screen** (if the visit was recorded there): audio `raw/<date>-<hhmm>.webm`, live transcript `raw/live/<date>-<hhmm>.md` (no speakers, only a draft), consent in the first line of `raw/live/<date>-<hhmm>.jsonl`, question cards with their states (asked / later / skipped) in `raw/live/<date>-cards.json`. Transcribe the audio (step 1); use the cards in step 6.
 1. **Transcript**: use the `transcribe` skill on the recording (Polish by default, speakers separated). Save as `evidence/interviews/<date>-<role>.md` with the source front block (kind interview, date, speakers as first name + role, consent). Keep the audio in `raw/` (not committed). Check speaker labels against the content (who introduced themselves, who answered about what); fix them before quoting.
 2. **FDE notes**: save as `evidence/notes/<date>-fde.md` (kind fde_note, reliability analyst). Ask the FDE for two minutes of impressions if there are none: what surprised them, what they do not believe, what they would ask next. Save the FDE's words verbatim (fix only typos); your comments go below under "Agent". Notes give leads and questions; they never confirm a number.
 3. **Proposals**: read the transcript and notes. For each new or changed thing, create or update a node with `review: proposed` and a quote. Numbers go into problem value blocks with `basis: stated`.

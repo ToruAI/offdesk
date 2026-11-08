@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="fde-token" content="{{TOKEN}}">
+<title>FDE na żywo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <span class="eyebrow">FDE · na żywo</span>
+      <h1 id="client">…</h1>
+    </div>
+    <span class="stage" id="stage" title="">…</span>
+    <div class="recbox">
+      <label class="consent" id="consentBox"><input type="checkbox" id="consent"> <span class="long">rozmówcy zgodzili się na nagranie</span><span class="short">zgoda na nagranie</span></label>
+      <button class="rec off" id="rec" type="button" disabled aria-pressed="false"><i></i><span id="clock">00:00:00</span><span id="recLabel">nagrywaj</span></button>
+    </div>
+    <div class="spacer"></div>
+    <div class="analysis">
+      <label class="toggle"><input type="checkbox" id="auto" checked> <span class="long">analiza na żywo co</span><span class="short">analiza co</span>
+        <select id="interval" aria-label="co ile minut"><option>2</option><option selected>3</option><option>5</option><option>10</option></select> min</label>
+      <button class="btn" id="analyze" type="button">Analizuj teraz</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <section class="work">
+      <nav class="tabs" id="tabs" role="tablist">
+        <button class="tab" role="tab" data-p="chat" aria-selected="true">Czat z agentem</button>
+        <button class="tab only-phone" role="tab" data-p="trans" aria-selected="false">Transkrypcja</button>
+        <button class="tab" role="tab" data-p="map" aria-selected="false">Mapa firmy</button>
+        <span id="agentTabs" class="agent-tabs"></span>
+        <button class="tab add" role="tab" data-p="new" aria-selected="false">+ Nowa zakładka</button>
+      </nav>
+
+      <div class="pane" data-pane="chat">
+        <div class="chat" id="chat">
+          <div class="welcome" id="welcome">
+            <p class="eyebrow">Etap pracy</p>
+            <p id="welcomeStage" class="welcome-stage"></p>
+            <p class="muted">Pisz tutaj albo dalej w terminalu: obie drogi pracują na tym samym folderze klienta.</p>
+            <div class="sugg" id="welcomeSugg"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="trans" hidden><div class="lines" id="linesPhone"></div></div>
+
+      <div class="pane pane-frame" data-pane="map" hidden>
+        <div class="framehead"><h3>Mapa firmy</h3><span class="meta" id="mapMeta">z modelu w folderze klienta</span></div>
+        <iframe id="mapFrame" title="Mapa firmy" sandbox="allow-scripts" src="about:blank"></iframe>
+      </div>
+
+      <div id="agentPanes"></div>
+
+      <div class="pane" data-pane="new" hidden>
+        <div class="newtab">
+          <h3>Nowa zakładka</h3>
+          <p>Napisz w czacie, co chcesz zobaczyć. Agent zrobi z tego zakładkę z danych w modelu firmy i zapisze ją w folderze klienta (<code>view/tabs/</code>), więc zobaczy ją też ToruAI. Każda liczba ma cytat i oznaczenie: powiedziane albo dokument.</p>
+          <div class="sugg" id="newSugg">
+            <button type="button">Pokaż ścieżkę zamówienia</button>
+            <button type="button">Porównaj trzy największe problemy</button>
+            <button type="button">Pokaż, kto decyduje o czym</button>
+            <button type="button">Pokaż, czego jeszcze nie wiemy</button>
+          </div>
+        </div>
+      </div>
+
+      <form class="composer" id="form">
+        <label for="msg" class="sr-only">Wiadomość do agenta</label>
+        <textarea id="msg" rows="2" placeholder="Napisz do agenta, wklej notatkę albo poproś o zakładkę („pokaż …”)" autocomplete="off"></textarea>
+        <div class="composer-row">
+          <span class="hint" id="hint">Enter wysyła, Shift+Enter nowa linia</span>
+          <button class="btn" id="stop" type="button" hidden>Zatrzymaj</button>
+          <button class="btn primary" id="send" type="submit">Wyślij</button>
+        </div>
+      </form>
+    </section>
+
+    <aside class="live" id="live">
+      <h2>Transkrypcja na żywo <small id="sttStatus">gotowa</small></h2>
+      <div class="lines" id="lines"></div>
+      <div class="foot" id="liveFoot">Zapis idzie do <code>raw/live/</code> w folderze klienta. Podział na osoby zrobi skill transcribe po spotkaniu z pełnego nagrania.</div>
+    </aside>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

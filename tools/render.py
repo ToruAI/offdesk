@@ -5,6 +5,8 @@ Usage:
   python3 tools/render.py <client-dir>                 # work view (FDE): everything, with statuses
   python3 tools/render.py <client-dir> --mode client   # client view: approved nodes, confirmed numbers only
   python3 tools/render.py <client-dir> --check         # only print problems and gaps, write nothing
+  python3 tools/render.py <client-dir> --stage         # where the work stands: one JSON line, then one sentence
+  python3 tools/render.py <client-dir> --json          # the whole model as compact JSON (one read instead of many)
 
 Standard library only. Every node is a Markdown file whose first block is JSON
 between two lines containing only '---'. See guidelines/ontology.md.
@@ -245,6 +247,137 @@ def gaps(nodes, edges):
     return out
 
 
+AUDIO = {'.m4a', '.mp3', '.wav', '.webm', '.ogg', '.opus', '.mp4', '.aac', '.flac', '.aiff'}
+DATE_RE = re.compile(r'(\d{4}-\d{2}-\d{2})')
+STAGE_TEXT = {
+    'pl': {
+        'start': ('Etap: start. Nowy klient: krótki wywiad (guidelines/start.md) — nazwa firmy, KRS lub NIP, strona, kto nas zaprosił i po co.', 'fde start'),
+        'after-visit': ('Etap: po wizycie {visit}. Jest nagranie bez transkrypcji ({files}): następny krok to transkrypcja, propozycje do modelu i sesja z FDE.', 'fde after-visit'),
+        'before-visit': ('Etap: przed wizytą {visit} ({date}). Pytania czekają w {file}; {focus}', 'fde questions'),
+        'poc': ('Etap: POC. Problem „{title}” spełnia warunki z guidelines/poc.md: następny krok to opis próby, którą klient przyjmie albo odrzuci na liczbach.', 'fde poc'),
+        'questions': ('Etap: między wizytami. Nie ma pytań na następną wizytę: następny krok to lista pytań (pogłębić i poszerzyć).', 'fde questions'),
+        'focus1': 'na pierwszej wizycie najważniejsza jest ścieżka jednego zamówienia (guidelines/first-visit.md).',
+        'focusN': 'dopytaj o brakujące liczby i dokumenty, poszerz o działy, o które nikt nie pytał (guidelines/questions.md).',
+    },
+    'en': {
+        'start': ('Stage: start. New client: short interview (guidelines/start.md) — company name, registry number, website, who invited us and why.', 'fde start'),
+        'after-visit': ('Stage: after visit {visit}. A recording has no transcript yet ({files}): next is the transcript, model proposals and the session with the FDE.', 'fde after-visit'),
+        'before-visit': ('Stage: before visit {visit} ({date}). Questions wait in {file}; {focus}', 'fde questions'),
+        'poc': ('Stage: POC. Problem "{title}" meets guidelines/poc.md: next is a trial the client can accept or reject on numbers.', 'fde poc'),
+        'questions': ('Stage: between visits. No questions for the next visit yet: next is the question list (deepen and widen).', 'fde questions'),
+        'focus1': 'at the first visit the path of one order matters most (guidelines/first-visit.md).',
+        'focusN': 'ask for missing numbers and documents, widen to departments nobody asked about (guidelines/questions.md).',
+    },
+}
+
+
+def _node_date(n):
+    d = n.get('date') or ''
+    m = DATE_RE.search(str(d)) or DATE_RE.search(Path(n['_path']).name)
+    return m.group(1) if m else None
+
+
+def poc_readiness(nodes, edges):
+    """Per open problem: which conditions from guidelines/poc.md are still missing."""
+    out = []
+    for pid, p in nodes.items():
+        if p['type'] != 'problem' or p.get('review') == 'rejected' or p.get('stage') in ('in_trial', 'solved', 'rejected'):
+            continue
+        v, missing = p.get('value') or {}, []
+        loss = v.get('annual_loss') or {}
+        if not (isinstance(loss, dict) and number(loss.get('low')) and number(loss.get('high'))):
+            missing.append('value range')
+        base = str(v.get('baseline') or '')
+        if not base or base.lower().startswith(('unknown', 'nieznan', '?')):
+            missing.append('baseline')
+        f, c = v.get('frequency') or {}, v.get('cost_per_occurrence') or {}
+        if not (isinstance(f, dict) and f.get('low') is not None and isinstance(c, dict) and c.get('low') is not None):
+            missing.append('frequency and cost per occurrence')
+        elif not (f.get('verdict') == 'confirmed' or c.get('verdict') == 'confirmed'):
+            missing.append('frequency or cost confirmed')
+        if not any(r == 'owns' and b == pid and nodes[a]['type'] == 'person' for a, r, b in edges):
+            missing.append('owner')
+        if not any(r == 'decides_on' and b == pid and nodes[a]['type'] == 'person' for a, r, b in edges):
+            missing.append('decider')
+        touched = {b for a, r, b in edges if a == pid and r == 'affects'}
+        systems = {t for t in touched if nodes[t]['type'] == 'system'} | \
+                  {b for a, r, b in edges if a in touched and r == 'uses' and nodes[b]['type'] == 'system'}
+        if not any(nodes[s].get('access') for s in systems):
+            missing.append('data access (system with access)')
+        if p.get('kind') not in ('one_off', 'persistent'):
+            missing.append('kind one_off or persistent')
+        out.append({'id': pid, 'title': p.get('title', pid), 'missing': missing})
+    return out
+
+
+def stage(client, lang='pl'):
+    """Where the work with this client stands and what comes next. Reads files only, writes nothing.
+
+    Order: start (no company node) > after-visit (a recording or live transcript in raw/ with no
+    interview transcript of that date) > before-visit (a question file with no visit on or after its
+    date) > poc (a problem meets guidelines/poc.md) > questions (nothing pending: prepare the next list).
+    """
+    T = STAGE_TEXT.get(lang, STAGE_TEXT['en'])
+    nodes, errors = load(client) if (client / 'model').is_dir() else ({}, [])
+    _, _, edges = validate(nodes)
+    company = [n for n in nodes.values() if n['type'] == 'company' and n.get('review') != 'rejected']
+    sources = [n for n in nodes.values() if n['type'] == 'source']
+    interview_dates = {d for n in sources if n.get('kind') == 'interview' and (d := _node_date(n))}
+    visit_dates = sorted({d for n in sources if n.get('kind') in ('interview', 'fde_note') and (d := _node_date(n))})
+    recordings = []
+    raw = client / 'raw'
+    if raw.is_dir():
+        files = [f for f in sorted(raw.rglob('*')) if f.is_file()]
+        audio_stems = {f.stem for f in files if f.suffix.lower() in AUDIO}
+        for f in files:
+            # live transcripts of the screen (tools/live): raw/live/<date>-<hhmm>.jsonl, unless its audio is there
+            live = f.parent.name == 'live' and re.fullmatch(r'\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?\.jsonl', f.name) and f.stem not in audio_stems
+            if f.suffix.lower() in AUDIO or live:
+                m = DATE_RE.search(f.name)
+                d = m.group(1) if m else date.fromtimestamp(f.stat().st_mtime).isoformat()
+                if d not in interview_dates:
+                    recordings.append((d, str(f.relative_to(client))))
+    qfiles = []
+    if (client / 'questions').is_dir():
+        for f in sorted((client / 'questions').glob('*.md')):
+            m = re.match(r'(\d{4}-\d{2}-\d{2})', f.name)
+            if m:
+                qfiles.append((m.group(1), str(f.relative_to(client))))
+    pending = [(d, f) for d, f in qfiles if not any(v >= d for v in visit_dates)]
+    poc = poc_readiness(nodes, edges)
+    ready = [p for p in poc if not p['missing']]
+    out = {'stage': None, 'visit': len(visit_dates) + 1, 'visits_done': len(visit_dates),
+           'company': company[0].get('title') if company else None, 'recordings_without_transcript': [f for _, f in recordings],
+           'pending_questions': pending[-1][1] if pending else None, 'poc_ready': [p['title'] for p in ready],
+           'poc_closest': sorted((p for p in poc if p['missing']), key=lambda p: len(p['missing']))[:3],
+           'model_errors': len(errors)}
+    if not company:
+        out['stage'] = 'start'
+        out['visit'] = 1
+        sentence, cmd = T['start']
+    elif recordings:
+        d = recordings[0][0]
+        out['stage'] = 'after-visit'
+        out['visit'] = len([v for v in visit_dates if v < d]) + 1
+        sentence, cmd = T['after-visit']
+        sentence = sentence.format(visit=out['visit'], files=', '.join(f for _, f in recordings[:3]))
+    elif pending:
+        d, f = pending[-1]
+        out['stage'] = 'before-visit'
+        out['visit'] = len([v for v in visit_dates if v < d]) + 1
+        sentence, cmd = T['before-visit']
+        sentence = sentence.format(visit=out['visit'], date=d, file=f, focus=T['focus1'] if out['visit'] == 1 else T['focusN'])
+    elif ready:
+        out['stage'] = 'poc'
+        sentence, cmd = T['poc']
+        sentence = sentence.format(title=ready[0]['title'])
+    else:
+        out['stage'] = 'questions'
+        sentence, cmd = T['questions']
+    out['command'], out['sentence'] = cmd, sentence
+    return out
+
+
 def visible(n, mode):
     return mode == 'work' or (n.get('review') == 'approved' or n['type'] == 'source')
 
@@ -430,9 +563,22 @@ def main():
     ap.add_argument('client', type=Path)
     ap.add_argument('--mode', choices=['work', 'client'], default='work')
     ap.add_argument('--check', action='store_true', help='print errors, warnings and gaps only')
+    ap.add_argument('--json', action='store_true', help='print the model (nodes with sources, values and links) as JSON, write nothing')
+    ap.add_argument('--stage', action='store_true', help='print the work stage and next step (JSON line + sentence), write nothing')
     ap.add_argument('--out', type=Path)
     args = ap.parse_args()
     client = args.client.resolve()
+    if args.json:
+        nodes, _ = load(client) if (client / 'model').is_dir() else ({}, [])
+        keep = lambda n: {k: v for k, v in n.items() if k != '_path' and v not in (None, '', [], {})}
+        print(json.dumps([keep({**n, '_body': n['_body'][:600]}) for n in nodes.values()], ensure_ascii=False))
+        sys.exit(0)
+    if args.stage:
+        cfg = json.loads((client / 'fde.json').read_text(encoding='utf-8')) if (client / 'fde.json').exists() else {}
+        st = stage(client, cfg.get('language', 'pl'))
+        print(json.dumps(st, ensure_ascii=False))
+        print(st['sentence'])
+        sys.exit(0)
     if not (client / 'model').is_dir():
         sys.exit(f'{client} has no model/ folder. Create the client folder from templates/client first.')
     cfg = {}

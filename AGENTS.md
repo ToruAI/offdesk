@@ -18,6 +18,13 @@ Each client is its own repository, created from `templates/client/`. Folder and 
 
 Start a cycle only when something new arrived (a visit, a document, an answer, a request result). If two cycles in a row did not change the problem list, or all questions went to one department, say so and ask the FDE what to look at instead.
 
+## Stage and the live screen
+
+- `python3 tools/render.py <client> --stage` says where the work stands (start / before-visit N / after-visit N / poc / questions) and the next step. Use it when the FDE says "zaczynamy" or when you are not sure what comes next.
+- `tools/live/` is a local page for visits: chat with you (headless Claude Code, same client folder), live transcript, question cards, the map and tabs you write. The skill starts it on "zaczynamy"; README "Live screen".
+- **A tab is a view of the model, not a new fact.** A tab (`view/tabs/<name>.html`, committed) shows numbers only from the client model, each with its quote, source and basis (powiedziane / dokument / dane / szacunek agenta); what the model does not know is shown as "nie wiemy". No numbers from your head, from the live transcript or from the web.
+- The live transcript and cards (`raw/live/`) are raw: they enter the model only through after-visit.md, with a real transcript.
+
 ## Rules that do not bend
 
 - **No node and no number without a source and a quote.** If nobody said it and no document shows it, it does not go into the model. Your own estimates are allowed only with `"basis": "estimate"`, are shown as estimates, and can never be `confirmed`.
