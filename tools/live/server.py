@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = []
+# dependencies = ["certifi"]
 # ///
 """FDE live screen: one local page for a client visit.
 
@@ -38,6 +38,7 @@ FRAMEWORK = HERE.parent.parent
 STATIC = HERE / 'static'
 sys.path.insert(0, str(FRAMEWORK / 'tools'))
 import render  # noqa: E402  (framework's render.py: stage, gaps)
+import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
 STAMP_RE = re.compile(r'^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$')
@@ -188,6 +189,8 @@ class Live:
             except (OSError, subprocess.SubprocessError):
                 pass
         self.analysis_model = os.environ.get('FDE_LIVE_ANALYSIS_MODEL', 'sonnet')
+        self.setup = []  # failed setup checks (tools/doctor.py), shown as a banner on the page
+        threading.Thread(target=self.check_setup, daemon=True).start()
 
     # ---------- files ----------
     def rel(self, p):
@@ -599,13 +602,20 @@ class Live:
             except Exception as exc:  # keep watching
                 print('watch:', exc, file=sys.stderr)
 
+    def check_setup(self):
+        try:
+            self.setup = [r for r in doctor.run_checks(self.repo) if not r['ok']]
+        except Exception as exc:  # never block the screen on the check itself
+            self.setup = [{'id': 'doctor', 'ok': False, 'level': 'warn', 'label': 'Sprawdzenie instalacji', 'fix': str(exc)[:200]}]
+        self.hub.send('setup', self.setup)
+
     def state(self):
         tf = self.transcript_file()
         return {'client': self.cfg.get('name') or self.client.name, 'slug': self.client.name, 'folder': self.client_rel(),
                 'stage': self.stage(), 'tabs': self.tabs(), 'chat': self.chat_log(), 'cards': self.cards(),
                 'recording': self.recording, 'transcript': {'stamp': tf.stem if tf else None, 'spans': self.spans(tf)},
                 'busy': bool(self.chat_proc), 'analysing': self.analysing, 'claude': bool(self.claude),
-                'stt': bool(load_key()), 'map': (self.client / 'view' / 'index.html').exists()}
+                'stt': bool(load_key()), 'map': (self.client / 'view' / 'index.html').exists(), 'setup': self.setup}
 
 
 def tool_detail(block):
@@ -651,7 +661,7 @@ def token_from_elevenlabs(key):
     req = urllib.request.Request('https://api.elevenlabs.io/v1/single-use-token/realtime_scribe', method='POST',
                                  headers={'xi-api-key': key, 'User-Agent': UA})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=15, context=doctor.ssl_context()) as r:
             tok = json.loads(r.read()).get('token')
     except urllib.error.HTTPError as e:
         body = e.read()[:200].decode('utf-8', 'replace')
@@ -885,6 +895,9 @@ def background(client, args):
     print(f'FDE na żywo: {url}', flush=True)
     print(render.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
                        if (client / 'fde.json').exists() else 'pl').get('sentence', ''), flush=True)
+    bad = [r for r in doctor.run_checks(find_repo(client)) if not r['ok']]
+    for r in bad:
+        print(('Do naprawy' if r['level'] == 'error' else 'Uwaga') + f": {r['label']} → {r['fix']}", flush=True)
     if args.open:
         webbrowser.open(url)
 

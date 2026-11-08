@@ -433,6 +433,26 @@ setInterval(() => {
   if (Date.now() - local.lastAnalysis >= Number($('interval').value) * 60000) analyse(true);
 }, 10000);
 
+// ---------- setup check (tools/doctor.py) ----------
+function renderSetup(list) {
+  const box = $('setup');
+  box.replaceChildren();
+  box.hidden = !list.length;
+  if (!list.length) return;
+  const h = document.createElement('strong');
+  h.textContent = list.some((r) => r.level === 'error') ? 'Zanim zaczniesz, popraw instalację:' : 'Uwagi do instalacji:';
+  box.appendChild(h);
+  const ul = document.createElement('ul');
+  for (const r of list) {
+    const li = document.createElement('li');
+    li.className = r.level;
+    const b = document.createElement('b'); b.textContent = r.label;
+    li.append(b, document.createTextNode(` — ${r.fix}`));
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+}
+
 // ---------- load + events ----------
 async function load() {
   const st = await fetch('/api/state').then((r) => r.json());
@@ -440,6 +460,7 @@ async function load() {
   document.title = `FDE na żywo · ${st.client}`;
   S.recording = st.recording;
   renderStage(st.stage);
+  renderSetup(st.setup || []);
   chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove());
   $('welcome').hidden = false;
   S.cards = new Map(st.cards.map((c) => [c.id, c]));
@@ -516,6 +537,7 @@ function connect() {
   on('tabs', (tabs) => renderTabs(tabs, true));
   on('map', () => reloadMap());
   on('stage', renderStage);
+  on('setup', renderSetup);
   on('transcript', (d) => {
     if (d.stamp !== S.transcriptStamp) { S.transcriptStamp = d.stamp; for (const box of [$('lines'), $('linesPhone')]) box.innerHTML = ''; }
     addSpans(d.spans);

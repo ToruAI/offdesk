@@ -12,6 +12,7 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
 ## Commands
 
 - **zaczynamy** / **fde live** — and the start of every session, whatever the first message is (AGENTS.md). Run both commands from `<root>` exactly as written, so the FDE can allow them once:
+  0. `uv run --script tools/doctor.py` — setup check (Claude Code logged in and recent, ElevenLabs key accepted over HTTPS, uv, ffmpeg, Chrome, access to the client repo). If a line says BŁĄD, help the FDE fix it first, step by step, then run it again; UWAGA lines can wait. Never print the key.
   1. `python3 tools/render.py <client> --stage` — one JSON line and one sentence: stage (`start`, `before-visit`, `after-visit`, `poc`, `questions`), visit number, next command. Tell the FDE the sentence.
   2. `uv run --script tools/live/server.py <client> --background --open` — starts the live screen detached (or finds the one already running), opens it in the browser and prints its link.
   3. Give the FDE the link (`http://localhost:<port>`, open it in Chrome) and say: they can talk to the agent on the page or keep going here in the terminal; both work on the same client folder, so nothing gets out of sync. On the page: tick the consent box before recording; live analysis runs every 3 minutes while recording.

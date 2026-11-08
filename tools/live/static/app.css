@@ -161,3 +161,8 @@ code { font: 12px var(--mono); background: var(--muted); padding: 1px 4px; borde
   .rec { padding: 5px 10px; }
   .btn { padding: 5px 10px; }
 }
+
+.setup { background: var(--warn-bg); color: var(--fg, inherit); border-radius: 10px; padding: 10px 14px; font-size: 13px; }
+.setup ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.setup li.error b { color: var(--rec); }
+.setup li.warn b { color: var(--warn); }

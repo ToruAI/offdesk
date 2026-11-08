@@ -20,7 +20,7 @@ Start a cycle only when something new arrived (a visit, a document, an answer, a
 
 ## Stage and the live screen
 
-**Every session starts the same way, whatever the FDE's first message is** ("zaczynamy", "cześć", "pokaż mapę", a question): if the client folder has a remote, `git pull --no-rebase` first; then run the "zaczynamy" steps from `skills/fde/SKILL.md` — stage, start the live screen (it opens in the browser by itself), give the link — and only then answer. The FDE works on that screen; never send them to `view/index.html` (the map is a tab on the screen). If the screen does not start, say what failed and continue in the terminal.
+**Every session starts the same way, whatever the FDE's first message is** ("zaczynamy", "cześć", "pokaż mapę", a question): if the client folder has a remote, `git pull --no-rebase` first; then run the "zaczynamy" steps from `skills/fde/SKILL.md` — setup check, stage, start the live screen (it opens in the browser by itself), give the link — and only then answer. The FDE works on that screen; never send them to `view/index.html` (the map is a tab on the screen). If the screen does not start, say what failed and continue in the terminal.
 
 - `python3 tools/render.py <client> --stage` says where the work stands (start / before-visit N / after-visit N / poc / questions) and the next step. Use it when the FDE says "zaczynamy" or when you are not sure what comes next.
 - `tools/live/` is a local page for visits: chat with you (headless Claude Code, same client folder), live transcript, question cards, the map and tabs you write. The skill starts it on "zaczynamy"; README "Live screen".

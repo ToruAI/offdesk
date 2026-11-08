@@ -6,7 +6,7 @@ The agent knows the structure, proposes what to add after every visit, and tells
 
 ## Install (once)
 
-Each client has its own repository in a private repository on your team's git server (for example `acme`): a copy of this framework, not a fork, with the client folder in `clients/<slug>/`. Clone it and start Claude Code in its root; the skills in `.claude/skills/` load by themselves. You need Claude Code, Python 3.10+, `uv`, `ffmpeg` and Chrome (for registry financial statements), and `ELEVENLABS_API_KEY=...` in `~/.claude/.env` (mode 600) for transcription.
+Each client has its own repository in a private repository on your team's git server (for example `acme`): a copy of this framework, not a fork, with the client folder in `clients/<slug>/`. Clone it and start Claude Code in its root; the skills in `.claude/skills/` load by themselves. You need Claude Code, Python 3.10+, `uv`, `ffmpeg` and Chrome (for registry financial statements), and `ELEVENLABS_API_KEY=...` in `~/.claude/.env` (mode 600) for transcription. Claude Code must be logged in in the terminal (`claude`, sign in with the Claude account; the desktop app login does not count). `uv run --script tools/doctor.py` checks all of this and says how to fix what is missing; the agent runs it at the start of every session and the live screen shows its findings.
 
 Commit and push after every session: the client repository is the source of truth that ToruAI processes. Framework updates: `git remote add framework <url of FDE/framework>` once, then `git pull --no-rebase framework main`.
 
