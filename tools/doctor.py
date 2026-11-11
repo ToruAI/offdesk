@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-UA = 'fde-framework/doctor'
+UA = 'fde-doctor'
 MIN_CLAUDE = (2, 1, 319)
 
 
