@@ -40,7 +40,12 @@ def add_node(
     type: TYPES,
     relation: RELATIONS,
     meta: dict[str, Any],
-    target: str = "") -> relate.Node:
+    target: str = "",
+    target_type: TYPES | None = None) -> relate.Node:
+    """Return the node with this name and type, creating it if missing, and link it to target.
+
+    A node is unique by (name, type); a link is unique by (node, relation, target).
+    """
 
     if type not in TYPES:
         raise ValueError(f"Unknown node type: {type}")
@@ -48,16 +53,23 @@ def add_node(
     if relation not in RELATIONS:
         raise ValueError(f"Unknown relation type: {relation}")
 
+    params = {'name': name, 'type': type, 'relation': relation, 'meta': meta}
     if target:
+        targets = find_nodes(conn, name=target, type=target_type)
+        if len(targets) != 1:
+            found = [t['type'] for t in targets]
+            raise ValueError(f"Target {target!r} must match exactly one node, matched {found}; pass target_type")
+        params['target_id'] = targets[0].element_id
         query = """
-            MATCH (t {name: $target})
-            CREATE (n:$($type) {name: $name, type: $type})-[r:$($relation)]->(t)
-            SET r+= $meta
+            MATCH (t) WHERE elementId(t) = $target_id
+            MERGE (n:$($type) {name: $name, type: $type})
+            MERGE (n)-[r:$($relation)]->(t)
+            SET r += $meta
             RETURN n;
             """
-    else:query = "CREATE (n:$($type) {name: $name, type: $type}) RETURN n;"
+    else:
+        query = "MERGE (n:$($type) {name: $name, type: $type}) RETURN n;"
 
-    params = {'name': name, 'type': type, 'relation': relation, 'meta': meta, 'target': target}
     return conn.execute(query, params).single()['n']
 
 def find_nodes(
@@ -87,3 +99,24 @@ def find_nodes(
     rows = conn.execute(query, params)
 
     return [row['n'] for row in rows]
+
+def update_node(
+    conn: relate.Connection,
+    node: relate.Node,
+    changes: dict[str, Any]) -> relate.Node:
+    if 'type' in changes and changes['type'] not in TYPES:
+        raise ValueError(f'Unknown node type: {changes["type"]}')
+
+    name, type = changes.get('name', node['name']), changes.get('type', node['type'])
+    if any(n.element_id != node.element_id for n in find_nodes(conn, name=name, type=type)):
+        raise ValueError(f'A {type} named {name!r} already exists')
+
+    query = """
+    MATCH (n) WHERE elementId(n) = $id
+    SET n += $changes
+    REMOVE n:$(labels(n))
+    SET n:$(n.type)
+    RETURN n;
+    """
+
+    return conn.execute(query, {'id': node.element_id, 'changes': changes}).single()['n']
