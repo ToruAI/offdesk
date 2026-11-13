@@ -36,6 +36,7 @@ RELATIONS = {
     'addresses': ({'solution'}, {'problem'}),
     'tests': ({'trial'}, {'solution'}),
 }
+
 REVIEW = {'proposed', 'approved', 'rejected'}
 BASIS = {'stated', 'document', 'data', 'estimate'}
 VERDICT = {'unverified', 'confirmed', 'artifact'}
@@ -374,5 +375,3 @@ def stage(client, lang='pl'):
         sentence, cmd = T['questions']
     out['command'], out['sentence'] = cmd, sentence
     return out
-
-
