@@ -37,7 +37,7 @@ HERE = Path(__file__).resolve().parent
 FRAMEWORK = HERE.parent.parent
 STATIC = HERE / 'static'
 sys.path.insert(0, str(FRAMEWORK / 'tools'))
-import render  # noqa: E402  (framework's render.py: stage, gaps)
+import model  # noqa: E402  (company model and workflow, independent of rendering)
 import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
@@ -272,7 +272,7 @@ class Live:
 
     def stage(self):
         try:
-            return render.stage(self.client, self.lang)
+            return model.stage(self.client, self.lang)
         except Exception as exc:  # a broken model file must not stop the screen
             return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None}
 
@@ -521,9 +521,9 @@ class Live:
             if qf.exists():
                 open_q += [re.sub(r'^###\s*\d*\.?\s*', '', l).strip() for l in qf.read_text(encoding='utf-8').splitlines() if l.startswith('### ')][:12]
         try:
-            nodes, _ = render.load(self.client) if (self.client / 'model').is_dir() else ({}, [])
-            _, _, edges = render.validate(nodes)
-            gap_list = render.gaps(nodes, edges)[:12]
+            nodes, _ = model.load(self.client) if model.exists(self.client) else ({}, [])
+            _, _, edges = model.validate(nodes)
+            gap_list = model.gaps(nodes, edges)[:12]
         except Exception:
             gap_list = []
         rules = guideline_excerpt(st.get('visit') == 1)
@@ -573,19 +573,19 @@ class Live:
         return tuple(sorted(sig))
 
     def watch(self):
-        model = lambda: self.signature([self.client / 'model', self.client / 'evidence'], '*.md')
+        model_revision = lambda: model.revision(self.client)
         tabs = lambda: self.signature([self.tabs_dir], '*.html')
         other = lambda: self.signature([self.client / 'questions'], '*.md')
         view = self.client / 'view' / 'index.html'
         vstamp = lambda: view.stat().st_mtime_ns if view.exists() else 0
-        last = {'model': model(), 'tabs': tabs(), 'other': other(), 'view': vstamp()}
+        last = {'model': model_revision(), 'tabs': tabs(), 'other': other(), 'view': vstamp()}
         while True:
             time.sleep(1.5)
             try:
-                m, t, o = model(), tabs(), other()
+                m, t, o = model_revision(), tabs(), other()
                 if m != last['model']:
                     time.sleep(1.0)  # let a batch of edits land
-                    m = model()
+                    m = model_revision()
                     self.render_map()
                     last['model'], last['view'] = m, vstamp()
                     self.hub.send('map', {'at': now_iso()})
@@ -893,7 +893,7 @@ def background(client, args):
         if not url:
             sys.exit(f'The live screen did not start; see {live / "server.log"}')
     print(f'FDE na żywo: {url}', flush=True)
-    print(render.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
+    print(model.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
                        if (client / 'fde.json').exists() else 'pl').get('sentence', ''), flush=True)
     bad = [r for r in doctor.run_checks(find_repo(client)) if not r['ok']]
     for r in bad:
@@ -911,7 +911,7 @@ def main():
                     help='start detached (log in raw/live/server.log), print the link and return; reuse a running screen')
     args = ap.parse_args()
     client = find_client(args.client)
-    if not (client / 'fde.json').exists() and not (client / 'model').is_dir():
+    if not (client / 'fde.json').exists() and not model.exists(client):
         sys.exit(f'{client} is not a client folder (no fde.json, no model/).')
     if args.background:
         return background(client, args)
@@ -921,7 +921,7 @@ def main():
     app = Live(client, port)
     srv.RequestHandlerClass = make_handler(app)
     view = client / 'view' / 'index.html'
-    newest = max((f.stat().st_mtime for d in ('model', 'evidence') for f in (client / d).rglob('*.md')), default=0)
+    newest = model.last_modified(client)
     if not view.exists() or view.stat().st_mtime < newest:
         app.render_map()
     threading.Thread(target=app.watch, daemon=True).start()

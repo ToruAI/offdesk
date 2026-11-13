@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- Extracted company-model loading, validation, gap detection, POC readiness, stage selection and storage-change detection into `tools/model.py`. The renderer and live server call that module; CLI output and generated views are unchanged. Added `python3 tools/test_model.py` as an isolated contract check with temporary Markdown inputs.
 - Start, from the first-run test: every interview point is asked once ("nie wiem jeszcze" moves on, CONTEXT.md holds only given answers); registry scripts from this repository through `uv run --with playwright`; masked board names are taken from the company's pages or left as the role; public sources for group approval named; the start ends with a ready message for the FDE (screen, questions, before and after the visit).
 - `tools/doctor.py` checks the FDE's setup (Claude Code logged in and recent, ElevenLabs key accepted, uv, ffmpeg, Chrome, repo access) with a fix for each problem; the agent runs it first in every session and the live screen shows a banner. HTTPS calls use certifi, which fixes the SSL certificate error on Pythons without system certificates.
 - Every session starts with the live screen: whatever the FDE writes first, the agent pulls, reads the stage, opens the screen in the browser and gives the link; "show the map" points to the screen's map tab.

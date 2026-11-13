@@ -52,8 +52,23 @@ What is saved where (all in the client folder): audio `raw/<date>-<hhmm>.webm`; 
 - `guidelines/` — one page per step: start, first visit, questions, after the visit, evidence and value, verification of numbers, requests to the ThinkPad, POC, ontology.
 - `templates/client/` — the empty client folder. `templates/nodes/` — one example file per node type.
 - `examples/sample-client/` — a fictional company to look at first.
-- `tools/render.py` — builds the map from the client folder. Python 3, no dependencies.
+- `tools/model.py` — loads and validates the company graph, finds gaps, checks POC readiness and determines the work stage. No dependency on the renderer or live server.
+- `tools/render.py` — CLI and HTML presentation over the model module. Python 3, no dependencies.
 - `internal/` — ToruAI-only resources (sales knowledge, skills). Removed before any public release.
 - `skills/fde/` — the skill your agent runs.
 
 Client data never goes into this repository. Each client has its own repository.
+
+## Model module
+
+To replace model storage, work in `tools/model.py`. The renderer and live server use these contracts:
+
+- `load(client)` returns `(nodes_by_id, load_errors)`. Records retain their metadata, full `_body` text and internal `_path`; loading never changes approval or verification.
+- `validate(nodes)` returns `(errors, warnings, edges)`, where each edge is `(from_id, relation, to_id)`.
+- `gaps(nodes, edges)` and `poc_readiness(nodes, edges)` inspect the graph without rendering it.
+- `stage(client, lang)` returns the work stage, pending artifacts and next action.
+- `exists(client)`, `revision(client)` and `last_modified(client)` hide storage availability and change detection from callers. The revision is an opaque comparison token; modification time is seconds since the epoch.
+
+The implementation reads Markdown records, checks quotations against source files and request references against the filesystem, and inspects recordings and question files for the stage. Keep those rules when replacing storage. Agent authoring still uses file edits; this extraction does not add a database or a model-writing API.
+
+Run the isolated contract check with `python3 tools/test_model.py`. It covers evidence, references, value verification, work/client visibility, stage precedence and model-change detection.
