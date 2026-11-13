@@ -58,7 +58,7 @@ def add_node(
     else:query = "CREATE (n:$($type) {name: $name, type: $type}) RETURN n;"
 
     params = {'name': name, 'type': type, 'relation': relation, 'meta': meta, 'target': target}
-    return conn.executee(query, params).single()['n']
+    return conn.execute(query, params).single()['n']
 
 def find_nodes(
     conn: relate.Connection,
