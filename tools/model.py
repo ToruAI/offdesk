@@ -1,40 +1,76 @@
-"""Load and inspect the company model without depending on the CLI or live UI.
+"""Inspect the company model without depending on storage, the CLI, or live UI.
 
-Storage boundary: load(client) returns (nodes_by_id, load_errors); exists(),
-revision(), and last_modified() describe availability and changes. The Markdown
-implementation lives here so another store can preserve the caller contract.
-Records are dictionaries with stable IDs, full `_body` text, and an internal
-`_path` used for evidence checks. Loading does not approve or verify anything.
+Records are dictionaries keyed by stable application IDs, with full `_body`
+text used for evidence checks. Storage adapters load them; this module never
+reads files or databases and does not approve or verify anything.
 
-validate(nodes) returns (errors, warnings, edges), with edges as (from, rel, to).
-gaps(nodes, edges) and poc_readiness(nodes, edges) inspect that graph; stage()
-combines it with visit artifacts to determine the next action. All operations
-are read-only. Agents still author the records; this module does not run an LLM.
+validate(nodes, requests=...) returns (errors, warnings, edges), with edges as
+(from, rel, to). gaps(nodes, edges) and poc_readiness(nodes, edges) inspect that
+graph; stage() combines it with visit candidates to determine the next action.
+All operations are read-only. Agents still author the records; this module does
+not run an LLM.
 """
-import json
 import math
 import re
-from datetime import date
-from pathlib import Path
+from enum import StrEnum
 
-MODEL_DIRS = ['model', 'evidence']
-TYPES = ['company', 'department', 'person', 'process', 'system', 'service', 'metric',
-         'money_flow', 'problem', 'solution', 'trial', 'source']
-RELATIONS = {
-    'part_of': ({'company', 'department', 'process', 'service', 'system'}, {'company', 'department', 'process'}),
-    'works_in': ({'person'}, {'department', 'company'}),
-    'owns': ({'person'}, {'process', 'system', 'problem', 'service', 'metric', 'trial'}),
-    'decides_on': ({'person'}, {'process', 'system', 'problem', 'solution', 'trial', 'money_flow'}),
-    'uses': ({'process', 'person', 'department'}, {'system'}),
-    'feeds': ({'system', 'process'}, {'system', 'process'}),
-    'delivers': ({'process', 'department'}, {'service'}),
-    'measures': ({'metric'}, {'process', 'service', 'problem', 'department', 'money_flow', 'trial'}),
-    'from': ({'money_flow'}, {'company', 'service', 'department', 'process', 'system'}),
-    'to': ({'money_flow'}, {'company', 'service', 'department', 'process', 'system'}),
-    'affects': ({'problem'}, {'process', 'department', 'service', 'system', 'money_flow', 'person', 'company'}),
-    'caused_by': ({'problem'}, {'problem', 'process', 'system'}),
-    'addresses': ({'solution'}, {'problem'}),
-    'tests': ({'trial'}, {'solution'}),
+
+class TYPES(StrEnum):
+    COMPANY = 'company'
+    DEPARTMENT = 'department'
+    PERSON = 'person'
+    PROCESS = 'process'
+    SYSTEM = 'system'
+    SERVICE = 'service'
+    METRIC = 'metric'
+    MONEY_FLOW = 'money_flow'
+    PROBLEM = 'problem'
+    SOLUTION = 'solution'
+    TRIAL = 'trial'
+    SOURCE = 'source'
+
+
+class RELATIONS(StrEnum):
+    PART_OF = 'part_of'
+    WORKS_IN = 'works_in'
+    OWNS = 'owns'
+    DECIDES_ON = 'decides_on'
+    USES = 'uses'
+    FEEDS = 'feeds'
+    DELIVERS = 'delivers'
+    MEASURES = 'measures'
+    FROM = 'from'
+    TO = 'to'
+    AFFECTS = 'affects'
+    CAUSED_BY = 'caused_by'
+    ADDRESSES = 'addresses'
+    TESTS = 'tests'
+    SOURCED_FROM = 'sourced_from'
+
+
+_MONEY_ENDS = {TYPES.COMPANY, TYPES.SERVICE, TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.SYSTEM}
+
+# Domain links authored in records; SOURCED_FROM is evidence, not a domain link.
+RELATION_ENDPOINTS = {
+    RELATIONS.PART_OF: ({TYPES.COMPANY, TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.SERVICE, TYPES.SYSTEM},
+                        {TYPES.COMPANY, TYPES.DEPARTMENT, TYPES.PROCESS}),
+    RELATIONS.WORKS_IN: ({TYPES.PERSON}, {TYPES.DEPARTMENT, TYPES.COMPANY}),
+    RELATIONS.OWNS: ({TYPES.PERSON},
+                     {TYPES.PROCESS, TYPES.SYSTEM, TYPES.PROBLEM, TYPES.SERVICE, TYPES.METRIC, TYPES.TRIAL}),
+    RELATIONS.DECIDES_ON: ({TYPES.PERSON},
+                           {TYPES.PROCESS, TYPES.SYSTEM, TYPES.PROBLEM, TYPES.SOLUTION, TYPES.TRIAL, TYPES.MONEY_FLOW}),
+    RELATIONS.USES: ({TYPES.PROCESS, TYPES.PERSON, TYPES.DEPARTMENT}, {TYPES.SYSTEM}),
+    RELATIONS.FEEDS: ({TYPES.SYSTEM, TYPES.PROCESS}, {TYPES.SYSTEM, TYPES.PROCESS}),
+    RELATIONS.DELIVERS: ({TYPES.PROCESS, TYPES.DEPARTMENT}, {TYPES.SERVICE}),
+    RELATIONS.MEASURES: ({TYPES.METRIC},
+                         {TYPES.PROCESS, TYPES.SERVICE, TYPES.PROBLEM, TYPES.DEPARTMENT, TYPES.MONEY_FLOW, TYPES.TRIAL}),
+    RELATIONS.FROM: ({TYPES.MONEY_FLOW}, _MONEY_ENDS),
+    RELATIONS.TO: ({TYPES.MONEY_FLOW}, _MONEY_ENDS),
+    RELATIONS.AFFECTS: ({TYPES.PROBLEM}, {TYPES.PROCESS, TYPES.DEPARTMENT, TYPES.SERVICE, TYPES.SYSTEM,
+                                          TYPES.MONEY_FLOW, TYPES.PERSON, TYPES.COMPANY}),
+    RELATIONS.CAUSED_BY: ({TYPES.PROBLEM}, {TYPES.PROBLEM, TYPES.PROCESS, TYPES.SYSTEM}),
+    RELATIONS.ADDRESSES: ({TYPES.SOLUTION}, {TYPES.PROBLEM}),
+    RELATIONS.TESTS: ({TYPES.TRIAL}, {TYPES.SOLUTION}),
 }
 
 REVIEW = {'proposed', 'approved', 'rejected'}
@@ -43,71 +79,8 @@ VERDICT = {'unverified', 'confirmed', 'artifact'}
 VALUE_KEYS = ['frequency', 'cost_per_occurrence', 'annual_loss', 'annual_gain']
 
 
-def exists(client):
-    """Return whether the client has a model store, even if it is empty."""
-    return (client / 'model').is_dir()
-
-
-def revision(client):
-    """Return an opaque comparable token for model and evidence changes."""
-    files = []
-    for directory in MODEL_DIRS:
-        for path in (client / directory).rglob('*.md'):
-            if path.is_file():
-                stat = path.stat()
-                files.append((str(path), stat.st_mtime_ns, stat.st_size))
-    return tuple(sorted(files))
-
-
-def last_modified(client):
-    """Return the latest model/evidence modification time, or zero if empty."""
-    return max((path.stat().st_mtime for directory in MODEL_DIRS
-                for path in (client / directory).rglob('*.md')), default=0)
-
-
-def read_node(path):
-    text = path.read_text(encoding='utf-8')
-    lines = text.split('\n')
-    if not lines or lines[0].strip() != '---':
-        return None, 'no front block (first line must be ---)'
-    try:
-        end = next(i for i in range(1, len(lines)) if lines[i].strip() == '---')
-    except StopIteration:
-        return None, 'front block not closed with ---'
-    try:
-        meta = json.loads('\n'.join(lines[1:end]))
-    except json.JSONDecodeError as exc:
-        return None, f'front block is not valid JSON: {exc.msg} (line {exc.lineno})'
-    if not isinstance(meta, dict):
-        return None, 'front block must be a JSON object'
-    meta['_body'] = '\n'.join(lines[end + 1:]).strip()
-    meta['_path'] = str(path)
-    return meta, None
-
-
 def number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
-def load(client):
-    """Return records keyed by client-relative ID and any parsing/type errors."""
-    nodes, errors = {}, []
-    for d in MODEL_DIRS:
-        for path in sorted((client / d).rglob('*.md')):
-            if path.name.lower() in ('readme.md', 'index.md'):
-                continue
-            meta, err = read_node(path)
-            rel = path.relative_to(client)
-            if err:
-                errors.append(f'{rel}: {err}')
-                continue
-            nid = str(rel.with_suffix('')).replace('\\', '/')
-            meta['id'] = nid
-            if meta.get('type') not in TYPES:
-                errors.append(f'{rel}: unknown type {meta.get("type")!r}; allowed: {", ".join(TYPES)}')
-                continue
-            nodes[nid] = meta
-    return nodes, errors
 
 
 def resolve(nodes, ref):
@@ -126,20 +99,23 @@ def _norm(t):
 
 
 def quote_found(nodes, ref, quote):
-    """True if every fragment of the quote (split on ...) appears in the source file text."""
+    """True if every fragment of the quote (split on ...) appears in the source record's `_body`."""
     sid = resolve(nodes, ref or '')
     if not sid or nodes[sid]['type'] != 'source' or not quote:
         return True
-    text = _norm(Path(nodes[sid]['_path']).read_text(encoding='utf-8'))
+    text = _norm(nodes[sid].get('_body') or '')
     parts = [x.strip(' ."') for x in re.split(r'\.\.\.|…|\[\.\.\.\]| / ', _norm(quote))]
     return all(x in text for x in parts if len(x) > 3)
 
 
-def validate(nodes):
-    """Check evidence, links, and values; return errors, warnings, and edges."""
+def validate(nodes, *, requests=()):
+    """Check evidence, links, and values; return errors, warnings, and edges.
+
+    `requests` lists known client-relative request files; `.md` is optional on both sides.
+    """
+    request_ids = {str(r).removesuffix('.md') for r in requests}
     errors, warnings, edges = [], [], []
     for nid, n in nodes.items():
-        where = n['_path'].split('/model/')[-1].split('/evidence/')[-1]
         if not n.get('title'):
             errors.append(f'{nid}: missing "title"')
         if n['type'] != 'source':
@@ -150,9 +126,7 @@ def validate(nodes):
                 warnings.append(f'{nid}: no "sources" — every node needs at least one source with a quote')
             for s in srcs:
                 ref = s.get('source') if isinstance(s, dict) else s
-                root = Path(n['_path'].split('/model/')[0])
-                is_request = str(ref or '').startswith('requests/') and \
-                    ((root / ref).exists() or (root / (str(ref).removesuffix('.md') + '.md')).exists())
+                is_request = str(ref or '').strip().removesuffix('.md') in request_ids
                 if not resolve(nodes, ref or '') and not is_request:
                     errors.append(f'{nid}: source {ref!r} does not exist')
                 if isinstance(s, dict) and not s.get('quote'):
@@ -161,14 +135,14 @@ def validate(nodes):
                     errors.append(f'{nid}: quote not found in {ref}: {str(s.get("quote"))[:60]!r} — copy quotes only from the source file')
         for link in n.get('links') or []:
             rel, target = (link.get('rel'), link.get('to')) if isinstance(link, dict) else (None, None)
-            if rel not in RELATIONS:
-                errors.append(f'{nid}: unknown relation {rel!r}; allowed: {", ".join(RELATIONS)}')
+            if rel not in RELATION_ENDPOINTS:
+                errors.append(f'{nid}: unknown relation {rel!r}; allowed: {", ".join(RELATION_ENDPOINTS)}')
                 continue
             tid = resolve(nodes, target or '')
             if not tid:
                 errors.append(f'{nid}: link {rel} -> {target!r} points to no node')
                 continue
-            src_types, dst_types = RELATIONS[rel]
+            src_types, dst_types = RELATION_ENDPOINTS[rel]
             if n['type'] not in src_types or nodes[tid]['type'] not in dst_types:
                 warnings.append(f'{nid}: relation {n["type"]} -{rel}-> {nodes[tid]["type"]} is unusual; check guidelines/ontology.md')
             edges.append((nid, rel, tid))
@@ -246,7 +220,6 @@ def gaps(nodes, edges):
     return out
 
 
-AUDIO = {'.m4a', '.mp3', '.wav', '.webm', '.ogg', '.opus', '.mp4', '.aac', '.flac', '.aiff'}
 DATE_RE = re.compile(r'(\d{4}-\d{2}-\d{2})')
 STAGE_TEXT = {
     'pl': {
@@ -270,10 +243,14 @@ STAGE_TEXT = {
 }
 
 
-def _node_date(n):
-    d = n.get('date') or ''
-    m = DATE_RE.search(str(d)) or DATE_RE.search(Path(n['_path']).name)
-    return m.group(1) if m else None
+def _node_date(nid, n):
+    """Record date: the `date` field, else a date in its `name` or ID basename."""
+    for candidate in (n.get('date'), n.get('name'), nid.rsplit('/', 1)[-1]):
+        match = DATE_RE.search(str(candidate or ''))
+        if match:
+            return match.group(1)
+
+    return None
 
 
 def poc_readiness(nodes, edges):
@@ -309,47 +286,30 @@ def poc_readiness(nodes, edges):
     return out
 
 
-def stage(client, lang='pl'):
-    """Where the work with this client stands and what comes next. Reads files only, writes nothing.
+def stage(nodes, edges, *, recordings=(), questions=(), load_errors=(), lang='pl'):
+    """Where the work with this client stands and what comes next. Pure: inputs come from storage.
 
-    Order: start (no company node) > after-visit (a recording or live transcript in raw/ with no
-    interview transcript of that date) > before-visit (a question file with no visit on or after its
-    date) > poc (a problem meets guidelines/poc.md) > questions (nothing pending: prepare the next list).
+    `recordings` (raw audio or live transcripts) and `questions` (question files) are sorted
+    (ISO date, client-relative path) pairs. Order: start (no company node) > after-visit (a
+    recording with no interview transcript of that date) > before-visit (a question file with no
+    visit on or after its date) > poc (a problem meets guidelines/poc.md) > questions (nothing
+    pending: prepare the next list).
     """
     T = STAGE_TEXT.get(lang, STAGE_TEXT['en'])
-    nodes, errors = load(client) if exists(client) else ({}, [])
-    _, _, edges = validate(nodes)
     company = [n for n in nodes.values() if n['type'] == 'company' and n.get('review') != 'rejected']
-    sources = [n for n in nodes.values() if n['type'] == 'source']
-    interview_dates = {d for n in sources if n.get('kind') == 'interview' and (d := _node_date(n))}
-    visit_dates = sorted({d for n in sources if n.get('kind') in ('interview', 'fde_note') and (d := _node_date(n))})
-    recordings = []
-    raw = client / 'raw'
-    if raw.is_dir():
-        files = [f for f in sorted(raw.rglob('*')) if f.is_file()]
-        audio_stems = {f.stem for f in files if f.suffix.lower() in AUDIO}
-        for f in files:
-            # live transcripts of the screen (tools/live): raw/live/<date>-<hhmm>.jsonl, unless its audio is there
-            live = f.parent.name == 'live' and re.fullmatch(r'\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?\.jsonl', f.name) and f.stem not in audio_stems
-            if f.suffix.lower() in AUDIO or live:
-                m = DATE_RE.search(f.name)
-                d = m.group(1) if m else date.fromtimestamp(f.stat().st_mtime).isoformat()
-                if d not in interview_dates:
-                    recordings.append((d, str(f.relative_to(client))))
-    qfiles = []
-    if (client / 'questions').is_dir():
-        for f in sorted((client / 'questions').glob('*.md')):
-            m = re.match(r'(\d{4}-\d{2}-\d{2})', f.name)
-            if m:
-                qfiles.append((m.group(1), str(f.relative_to(client))))
-    pending = [(d, f) for d, f in qfiles if not any(v >= d for v in visit_dates)]
+    sources = {nid: n for nid, n in nodes.items() if n['type'] == 'source'}
+    interview_dates = {d for nid, n in sources.items() if n.get('kind') == 'interview' and (d := _node_date(nid, n))}
+    visit_dates = sorted({d for nid, n in sources.items()
+                          if n.get('kind') in ('interview', 'fde_note') and (d := _node_date(nid, n))})
+    recordings = [(d, f) for d, f in recordings if d not in interview_dates]
+    pending = [(d, f) for d, f in questions if not any(v >= d for v in visit_dates)]
     poc = poc_readiness(nodes, edges)
     ready = [p for p in poc if not p['missing']]
     out = {'stage': None, 'visit': len(visit_dates) + 1, 'visits_done': len(visit_dates),
            'company': company[0].get('title') if company else None, 'recordings_without_transcript': [f for _, f in recordings],
            'pending_questions': pending[-1][1] if pending else None, 'poc_ready': [p['title'] for p in ready],
            'poc_closest': sorted((p for p in poc if p['missing']), key=lambda p: len(p['missing']))[:3],
-           'model_errors': len(errors)}
+           'model_errors': len(load_errors)}
     if not company:
         out['stage'] = 'start'
         out['visit'] = 1

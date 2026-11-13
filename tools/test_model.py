@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-import model
+import workspace
 
 
 RENDER = Path(__file__).with_name('render.py')
@@ -135,17 +135,17 @@ def check():
         run(client, '--check', status=1)
         assert problem_id in {n['id'] for n in json.loads(run(client, '--json'))}
 
-        revision = model.revision(client)
+        revision = workspace.revision(client)
         (raw / 'unprocessed.txt').write_text('Raw data is not model evidence.', encoding='utf-8')
-        assert model.revision(client) == revision
+        assert workspace.revision(client) == revision
         note_id = 'evidence/notes/refresh'
         record(client, note_id, {'type': 'source', 'title': 'Note'}, 'A new observation.')
-        added = model.revision(client)
+        added = workspace.revision(client)
         assert added != revision
         record(client, note_id, {'type': 'source', 'title': 'Note'}, 'A corrected, longer observation.')
-        assert model.revision(client) != added
+        assert workspace.revision(client) != added
         (client / f'{note_id}.md').unlink()
-        assert model.revision(client) == revision
+        assert workspace.revision(client) == revision
     print('Model CLI contract passed: evidence, links, values, visibility, and workflow stages.')
 
 

@@ -20,7 +20,11 @@ import sys
 from datetime import date
 from pathlib import Path
 
-import model
+if __package__:
+    from . import model, workspace
+else:
+    import model
+    import workspace
 
 FRAMEWORK = Path(__file__).resolve().parent.parent
 
@@ -238,23 +242,23 @@ def main():
     args = ap.parse_args()
     client = args.client.resolve()
     if args.json:
-        nodes, _ = model.load(client) if model.exists(client) else ({}, [])
-        keep = lambda n: {k: v for k, v in n.items() if k != '_path' and v not in (None, '', [], {})}
+        nodes, _ = workspace.load(client) if workspace.exists(client) else ({}, [])
+        keep = lambda n: {k: v for k, v in n.items() if v not in (None, '', [], {})}
         print(json.dumps([keep({**n, '_body': n['_body'][:600]}) for n in nodes.values()], ensure_ascii=False))
         sys.exit(0)
     if args.stage:
         cfg = json.loads((client / 'fde.json').read_text(encoding='utf-8')) if (client / 'fde.json').exists() else {}
-        st = model.stage(client, cfg.get('language', 'pl'))
+        st = workspace.stage(client, cfg.get('language', 'pl'))
         print(json.dumps(st, ensure_ascii=False))
         print(st['sentence'])
         sys.exit(0)
-    if not model.exists(client):
+    if not workspace.exists(client):
         sys.exit(f'{client} has no model/ folder. Create the client folder from templates/client first.')
     cfg = {}
     if (client / 'fde.json').exists():
         cfg = json.loads((client / 'fde.json').read_text(encoding='utf-8'))
-    nodes, errors = model.load(client)
-    more, warnings, edges = model.validate(nodes)
+    nodes, errors = workspace.load(client)
+    more, warnings, edges = model.validate(nodes, requests=workspace.request_refs(client))
     errors += more
     g = model.gaps(nodes, edges)
     print(f'{len(nodes)} nodes, {len(edges)} links, {len(errors)} errors, {len(warnings)} warnings, {len(g)} gaps')

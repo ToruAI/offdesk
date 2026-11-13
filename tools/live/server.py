@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.12"
 # dependencies = ["certifi"]
 # ///
 """FDE live screen: one local page for a client visit.
@@ -37,7 +37,8 @@ HERE = Path(__file__).resolve().parent
 FRAMEWORK = HERE.parent.parent
 STATIC = HERE / 'static'
 sys.path.insert(0, str(FRAMEWORK / 'tools'))
-import model  # noqa: E402  (company model and workflow, independent of rendering)
+import model  # noqa: E402  (company model: gaps and other domain rules, no storage)
+import workspace  # noqa: E402  (client folder storage: load, stage, change detection)
 import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
@@ -272,7 +273,7 @@ class Live:
 
     def stage(self):
         try:
-            return model.stage(self.client, self.lang)
+            return workspace.stage(self.client, self.lang)
         except Exception as exc:  # a broken model file must not stop the screen
             return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None}
 
@@ -521,8 +522,8 @@ class Live:
             if qf.exists():
                 open_q += [re.sub(r'^###\s*\d*\.?\s*', '', l).strip() for l in qf.read_text(encoding='utf-8').splitlines() if l.startswith('### ')][:12]
         try:
-            nodes, _ = model.load(self.client) if model.exists(self.client) else ({}, [])
-            _, _, edges = model.validate(nodes)
+            nodes, _ = workspace.load(self.client) if workspace.exists(self.client) else ({}, [])
+            _, _, edges = model.validate(nodes, requests=workspace.request_refs(self.client))
             gap_list = model.gaps(nodes, edges)[:12]
         except Exception:
             gap_list = []
@@ -573,7 +574,7 @@ class Live:
         return tuple(sorted(sig))
 
     def watch(self):
-        model_revision = lambda: model.revision(self.client)
+        model_revision = lambda: workspace.revision(self.client)
         tabs = lambda: self.signature([self.tabs_dir], '*.html')
         other = lambda: self.signature([self.client / 'questions'], '*.md')
         view = self.client / 'view' / 'index.html'
@@ -893,7 +894,7 @@ def background(client, args):
         if not url:
             sys.exit(f'The live screen did not start; see {live / "server.log"}')
     print(f'FDE na żywo: {url}', flush=True)
-    print(model.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
+    print(workspace.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
                        if (client / 'fde.json').exists() else 'pl').get('sentence', ''), flush=True)
     bad = [r for r in doctor.run_checks(find_repo(client)) if not r['ok']]
     for r in bad:
@@ -911,7 +912,7 @@ def main():
                     help='start detached (log in raw/live/server.log), print the link and return; reuse a running screen')
     args = ap.parse_args()
     client = find_client(args.client)
-    if not (client / 'fde.json').exists() and not model.exists(client):
+    if not (client / 'fde.json').exists() and not workspace.exists(client):
         sys.exit(f'{client} is not a client folder (no fde.json, no model/).')
     if args.background:
         return background(client, args)
@@ -921,7 +922,7 @@ def main():
     app = Live(client, port)
     srv.RequestHandlerClass = make_handler(app)
     view = client / 'view' / 'index.html'
-    newest = model.last_modified(client)
+    newest = workspace.last_modified(client)
     if not view.exists() or view.stat().st_mtime < newest:
         app.render_map()
     threading.Thread(target=app.watch, daemon=True).start()
