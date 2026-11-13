@@ -6,7 +6,7 @@ The agent knows the structure, proposes what to add after every visit, and tells
 
 ## Install (once)
 
-Each client has its own repository in a private repository on your team's git server (for example `acme`): a copy of this framework, not a fork, with the client folder in `clients/<slug>/`. Clone it and start Claude Code in its root; the skills in `.claude/skills/` load by themselves. You need Claude Code, Python 3.10+, `uv`, `ffmpeg` and Google Chrome (registry financial statements run through `uv run --with playwright`, nothing else to install), and `ELEVENLABS_API_KEY=...` in `~/.claude/.env` (mode 600) for transcription. Claude Code must be logged in in the terminal (`claude`, sign in with the Claude account; the desktop app login does not count). `uv run --script tools/doctor.py` checks all of this and says how to fix what is missing; the agent runs it at the start of every session and the live screen shows its findings.
+Each client has its own repository in a private repository on your team's git server (for example `acme`): a copy of this framework, not a fork, with the client folder in `clients/<slug>/`. Clone it and start Claude Code in its root; the skills in `.claude/skills/` load by themselves. You need Claude Code, Python 3.12+, `uv`, `ffmpeg` and Google Chrome (registry financial statements run through `uv run --with playwright`, nothing else to install), and `ELEVENLABS_API_KEY=...` in `~/.claude/.env` (mode 600) for transcription. Claude Code must be logged in in the terminal (`claude`, sign in with the Claude account; the desktop app login does not count). `uv run --script tools/doctor.py` checks all of this and says how to fix what is missing; the agent runs it at the start of every session and the live screen shows its findings.
 
 Commit and push after every session: the client repository is the source of truth that ToruAI processes. Framework updates: `git remote add framework <url of FDE/framework>` once, then `git pull --no-rebase framework main`.
 
@@ -52,23 +52,73 @@ What is saved where (all in the client folder): audio `raw/<date>-<hhmm>.webm`; 
 - `guidelines/` — one page per step: start, first visit, questions, after the visit, evidence and value, verification of numbers, requests to the ThinkPad, POC, ontology.
 - `templates/client/` — the empty client folder. `templates/nodes/` — one example file per node type.
 - `examples/sample-client/` — a fictional company to look at first.
-- `tools/model.py` — loads and validates the company graph, finds gaps, checks POC readiness and determines the work stage. No dependency on the renderer or live server.
-- `tools/render.py` — CLI and HTML presentation over the model module. Python 3, no dependencies.
+- `tools/model.py` — the company model as pure domain rules: node types and relations, validation, gaps, POC readiness and the work stage. No file access, no storage, no dependency on the renderer or live server.
+- `tools/workspace.py` — reads the client folder for the model: Markdown records in `model/` and `evidence/`, request files, recordings and question files, change detection.
+- `tools/graph.py` — the Relate graph storage API. Not yet used for client data.
+- `tools/render.py` — CLI and HTML presentation over the model and workspace modules. Python 3, no dependencies.
 - `internal/` — ToruAI-only resources (sales knowledge, skills). Removed before any public release.
 - `skills/fde/` — the skill your agent runs.
 
 Client data never goes into this repository. Each client has its own repository.
 
-## Model module
+## Model, workspace and graph
 
-To replace model storage, work in `tools/model.py`. The renderer and live server use these contracts:
+`tools/model.py` holds the domain and never touches files. The renderer and live server use these contracts:
 
-- `load(client)` returns `(nodes_by_id, load_errors)`. Records retain their metadata, full `_body` text and internal `_path`; loading never changes approval or verification.
-- `validate(nodes)` returns `(errors, warnings, edges)`, where each edge is `(from_id, relation, to_id)`.
+- `TYPES` and `RELATIONS` are string enums (lowercase values, e.g. `company`, `part_of`, `sourced_from`); `RELATION_ENDPOINTS` maps each domain link to its allowed source and target types. Import them from `model`, not from `graph`.
+- `validate(nodes, requests=())` returns `(errors, warnings, edges)`, where each edge is `(from_id, relation, to_id)`. `requests` lists the existing request files (`requests/…`, with or without `.md`) that may be cited as sources; quotes are checked against the source record's `_body`.
 - `gaps(nodes, edges)` and `poc_readiness(nodes, edges)` inspect the graph without rendering it.
-- `stage(client, lang)` returns the work stage, pending artifacts and next action.
+- `stage(nodes, edges, recordings=(), questions=(), load_errors=(), lang='pl')` returns the work stage, pending artifacts and next action. Recordings and questions are sorted `(ISO date, client-relative path)` pairs; the stage itself decides which recordings already have an interview and which question files already had a visit.
+
+`tools/workspace.py` is the storage adapter. Client data still lives in Markdown files with a JSON front block; nothing has been migrated.
+
+- `load(client)` returns `(nodes_by_id, load_errors)`. Records are plain dictionaries with stable client-relative IDs (`model/problems/returns`), their metadata and full `_body` text; loading never changes approval or verification.
+- `request_refs(client)` and `visit_files(client)` list the request files, recordings (audio in `raw/`, live transcripts in `raw/live/`) and question files for `validate` and `stage`. `stage(client, lang)` composes load, validate and `model.stage`.
 - `exists(client)`, `revision(client)` and `last_modified(client)` hide storage availability and change detection from callers. The revision is an opaque comparison token; modification time is seconds since the epoch.
 
-The implementation reads Markdown records, checks quotations against source files and request references against the filesystem, and inspects recordings and question files for the stage. Keep those rules when replacing storage. Agent authoring still uses file edits; this extraction does not add a database or a model-writing API.
+`tools/graph.py` is the graph store for a later migration of client data; the renderer and live server still read the Markdown workspace. Its API:
 
-Run the isolated contract check with `python3 tools/test_model.py`. It covers evidence, references, value verification, work/client visibility, stage precedence and model-change detection.
+- `Graph(database=':memory:', read_only=False)` is a context manager. It opens an existing Relate store or creates one in Relate's native format; it does not import the legacy JSON-frontmatter client files. Each mutation commits independently; exiting the context closes the connection, not a multi-operation transaction.
+- `load()` returns `(nodes_by_id, errors)`, like the workspace. `add_node(name, type, meta, source=..., quote=...)`, `link_node(source_id, target_id, relation, quote=...)` and `update_node(node_id, changes)` return the node as a plain dictionary; `find_nodes(name=None, type=None, relation=None, related_to=None)` returns a list of them, where `related_to` is the target's name. Sources, link ends and updated nodes are addressed by their application ID, an opaque string. Records hold `id`, `type`, `name`, `_body`, `sources`, `links` and, for problems, `value`.
+- New nodes get a UUID as their ID. The ID stays the same when you rename a node, change its type or reopen the store; it is neither Relate's `elementId` nor a file path.
+- `sources` and `links` are rebuilt from graph edges. Inside the store, relations are uppercase edge types (`RELATIONS.PART_OF` is stored as `PART_OF`), and the nested `value` is flattened: amounts and basis become `value_<key>_<field>`, scalar fields become `value_baseline` and similar, and each evidence list is kept as JSON so request and query entries and per-entry verdicts survive.
+- The graph keeps the model's rules: a model node needs a source and a quote, and starts as `proposed`.
+
+Import `TYPES` and `RELATIONS` from `model`; `graph` has no CLI.
+
+For an in-memory graph, use the same domain rules after closing the connection:
+
+```python
+from tools.graph import Graph
+from tools.model import TYPES, validate
+
+with Graph() as graph:
+    source = graph.add_node(
+        'visit-1',
+        TYPES.SOURCE,
+        {'title': 'Interview', '_body': 'We use a shared spreadsheet.'},
+    )
+
+    graph.add_node(
+        'schedule',
+        TYPES.SYSTEM,
+        {'title': 'Scheduling spreadsheet'},
+        source=source['id'],
+        quote='We use a shared spreadsheet.',
+    )
+
+    nodes, load_errors = graph.load()
+
+errors, warnings, edges = validate(nodes)
+assert not load_errors and not errors
+```
+
+Run the focused checks from the framework root:
+
+```bash
+uv run python -m unittest tools.test_graph
+uv run python tools/test_model_rules.py
+uv run python tools/test_model.py
+```
+
+The graph checks use real temporary Relate stores. The pure rule checks need only ordinary Python records. The application contract drives `render.py` over temporary Markdown folders and covers evidence, references, value verification, work/client visibility, stage precedence and model-change detection.
