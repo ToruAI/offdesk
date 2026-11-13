@@ -38,39 +38,43 @@ def add_node(
     conn: relate.Connection,
     name: str,
     type: TYPES,
-    relation: RELATIONS,
-    meta: dict[str, Any],
-    target: str = "",
-    target_type: TYPES | None = None) -> relate.Node:
-    """Return the node with this name and type, creating it if missing, and link it to target.
-
-    A node is unique by (name, type); a link is unique by (node, relation, target).
-    """
-
+    meta: dict[str, Any]) -> relate.Node:
     if type not in TYPES:
         raise ValueError(f"Unknown node type: {type}")
 
+    params = {'name': name, 'type': type, 'meta': meta}
+    query = "MERGE (n:$($type) {name: $name, type: $type}) RETURN n;"
+
+    return conn.execute(query, params).single()['n']
+
+def link_node(
+    conn: relate.Connection,
+    source: relate.Node,
+    target: relate.Node,
+    relation: RELATIONS,
+) -> relate.Node:
+    """Create or reuse source -relation-> target in this store; return source.
+
+    Both nodes must still exist; otherwise raise ValueError without writing.
+    """
     if relation not in RELATIONS:
         raise ValueError(f"Unknown relation type: {relation}")
 
-    params = {'name': name, 'type': type, 'relation': relation, 'meta': meta}
-    if target:
-        targets = find_nodes(conn, name=target, type=target_type)
-        if len(targets) != 1:
-            found = [t['type'] for t in targets]
-            raise ValueError(f"Target {target!r} must match exactly one node, matched {found}; pass target_type")
-        params['target_id'] = targets[0].element_id
-        query = """
-            MATCH (t) WHERE elementId(t) = $target_id
-            MERGE (n:$($type) {name: $name, type: $type})
-            MERGE (n)-[r:$($relation)]->(t)
-            SET r += $meta
-            RETURN n;
-            """
-    else:
-        query = "MERGE (n:$($type) {name: $name, type: $type}) RETURN n;"
+    query = """
+    MATCH (n), (t)
+    WHERE elementId(n) = $id_source AND elementId(t) = $id_target
+    MERGE (n)-[r:$($relation)]->(t)
+    RETURN n;
+    """
 
-    return conn.execute(query, params).single()['n']
+    params = {'id_source': source.element_id, 'id_target': target.element_id, 'relation': relation}
+
+    row = next(iter(conn.execute(query, params)), None)
+
+    if row is None:
+        raise ValueError('Source and target must both exist in this store')
+
+    return row['n']
 
 def find_nodes(
     conn: relate.Connection,

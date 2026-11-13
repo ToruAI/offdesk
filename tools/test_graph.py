@@ -2,7 +2,7 @@
 import unittest
 
 import relate
-from graph import RELATIONS, TYPES, add_node, find_nodes, update_node
+from graph import RELATIONS, TYPES, add_node, find_nodes, link_node, update_node
 
 
 class GraphTest(unittest.TestCase):
@@ -16,67 +16,72 @@ class GraphTest(unittest.TestCase):
 
 class AddNodeTest(GraphTest):
     def test_creates_node_without_link(self):
-        node = add_node(self.conn, 'Acme', TYPES.COMPANY, RELATIONS.PART_OF, {})
+        node = add_node(self.conn, 'Acme', TYPES.COMPANY, {})
 
         self.assertEqual(node['name'], 'Acme')
         self.assertEqual(node['type'], 'company')
         self.assertEqual(node.labels, ['company'])
         self.assertEqual(self.count('()-[]->()'), 0)
 
-    def test_links_new_node_to_target_with_meta(self):
-        acme = add_node(self.conn, 'Acme', TYPES.COMPANY, RELATIONS.PART_OF, {})
-        ada = add_node(self.conn, 'Ada', TYPES.PERSON, RELATIONS.WORKS_IN, {'source': 'visit 1'}, target='Acme')
-
-        link = self.conn.execute('MATCH ()-[r]->() RETURN r').single()['r']
-        self.assertEqual(link.type, 'WORKS_IN')
-        self.assertEqual(link.start_node, ada.id)
-        self.assertEqual(link.end_node, acme.id)
-        self.assertEqual(link.properties, {'source': 'visit 1'})
-
-    def test_rejects_unknown_type_and_relation(self):
+    def test_rejects_unknown_type(self):
         with self.assertRaises(ValueError):
-            add_node(self.conn, 'Ada', 'invented', RELATIONS.WORKS_IN, {})
-        with self.assertRaises(ValueError):
-            add_node(self.conn, 'Ada', TYPES.PERSON, 'invented', {})
-
-        self.assertEqual(self.count('(n)'), 0)
-
-    def test_missing_target_creates_nothing(self):
-        with self.assertRaises(ValueError):
-            add_node(self.conn, 'Ada', TYPES.PERSON, RELATIONS.WORKS_IN, {}, target='Nobody')
+            add_node(self.conn, 'Ada', 'invented', {})
 
         self.assertEqual(self.count('(n)'), 0)
 
     def test_stores_quotes_in_name_verbatim(self):
         name = "O'Brien\") DETACH DELETE n //"
-        add_node(self.conn, 'Acme', TYPES.COMPANY, RELATIONS.PART_OF, {})
-        add_node(self.conn, name, TYPES.PERSON, RELATIONS.WORKS_IN, {}, target='Acme')
+        add_node(self.conn, 'Acme', TYPES.COMPANY, {})
+        add_node(self.conn, name, TYPES.PERSON, {})
 
         self.assertEqual([n['name'] for n in find_nodes(self.conn, type=TYPES.PERSON)], [name])
         self.assertEqual(self.count('(n)'), 2)
 
-    def test_same_name_and_type_reuses_node_and_adds_link(self):
-        add_node(self.conn, 'Sales', TYPES.DEPARTMENT, RELATIONS.PART_OF, {})
-        add_node(self.conn, 'CRM', TYPES.SYSTEM, RELATIONS.PART_OF, {})
-        first = add_node(self.conn, 'John', TYPES.PERSON, RELATIONS.WORKS_IN, {}, target='Sales')
-        second = add_node(self.conn, 'John', TYPES.PERSON, RELATIONS.USES, {}, target='CRM')
-        add_node(self.conn, 'John', TYPES.PERSON, RELATIONS.USES, {'source': 'visit 2'}, target='CRM')
+    def test_same_name_and_type_reuses_node(self):
+        first = add_node(self.conn, 'John', TYPES.PERSON, {})
+        second = add_node(self.conn, 'John', TYPES.PERSON, {})
 
         self.assertEqual(first.element_id, second.element_id)
         self.assertEqual(self.count('(n:person)'), 1)
-        self.assertEqual(self.count('()-[]->()'), 2)
-        self.assertEqual(self.count("()-[:USES {source: 'visit 2'}]->()"), 1)
 
-    def test_ambiguous_target_creates_nothing_until_target_type_given(self):
-        add_node(self.conn, 'John', TYPES.PERSON, RELATIONS.PART_OF, {})
-        add_node(self.conn, 'John', TYPES.SYSTEM, RELATIONS.PART_OF, {})
+
+class LinkNodeTest(GraphTest):
+    def test_links_by_id_and_reuses_edge_without_losing_properties(self):
+        source = add_node(self.conn, 'John', TYPES.PERSON, {})
+        target = add_node(self.conn, 'John', TYPES.SYSTEM, {})
+        returned = link_node(self.conn, source, target, RELATIONS.USES)
+        self.conn.execute("MATCH ()-[r:USES]->() SET r.source = 'visit 1'")
+        link_node(self.conn, source, target, RELATIONS.USES)
+
+        self.assertEqual(returned.element_id, source.element_id)
+        self.assertEqual(self.count('()-[]->()'), 1)
+        link = self.conn.execute('MATCH ()-[r]->() RETURN r').single()['r']
+        self.assertEqual((link.start_node, link.type, link.end_node), (source.id, 'USES', target.id))
+        self.assertEqual(link['source'], 'visit 1')
+
+        link_node(self.conn, source, target, RELATIONS.OWNS)
+        self.assertEqual(self.count('()-[:USES]->()'), 1)
+        self.assertEqual(self.count('()-[:OWNS]->()'), 1)
+
+    def test_rejects_unknown_relation_without_writing(self):
+        source = add_node(self.conn, 'Ada', TYPES.PERSON, {})
+        target = add_node(self.conn, 'Acme', TYPES.COMPANY, {})
         with self.assertRaises(ValueError):
-            add_node(self.conn, 'Laptop', TYPES.SYSTEM, RELATIONS.USES, {}, target='John')
-        self.assertEqual(self.count('(n)'), 2)
+            link_node(self.conn, source, target, 'invented')
 
-        add_node(self.conn, 'Laptop', TYPES.SYSTEM, RELATIONS.PART_OF, {}, target='John', target_type=TYPES.SYSTEM)
-        link = self.conn.execute('MATCH ()-[r]->(t) RETURN t.type AS type').single()
-        self.assertEqual(link['type'], 'system')
+        self.assertEqual(self.count('()-[]->()'), 0)
+
+    def test_deleted_endpoint_does_not_create_nodes_or_links(self):
+        for missing_type in (TYPES.PERSON, TYPES.COMPANY):
+            with self.subTest(missing_type=missing_type):
+                source = add_node(self.conn, 'Ada', TYPES.PERSON, {})
+                target = add_node(self.conn, 'Acme', TYPES.COMPANY, {})
+                self.conn.execute('MATCH (n) WHERE n.type = $type DELETE n', {'type': missing_type})
+                with self.assertRaisesRegex(ValueError, 'must both exist'):
+                    link_node(self.conn, source, target, RELATIONS.WORKS_IN)
+
+                self.assertEqual(self.count('(n)'), 1)
+                self.assertEqual(self.count('()-[]->()'), 0)
 
 
 class FindNodesTest(GraphTest):
@@ -84,11 +89,14 @@ class FindNodesTest(GraphTest):
 
     def setUp(self):
         super().setUp()
-        add_node(self.conn, 'Acme', TYPES.COMPANY, RELATIONS.PART_OF, {})
-        add_node(self.conn, 'Sales', TYPES.DEPARTMENT, RELATIONS.PART_OF, {}, target='Acme')
-        add_node(self.conn, 'Field Sales', TYPES.DEPARTMENT, RELATIONS.PART_OF, {}, target='Sales')
-        add_node(self.conn, 'John', TYPES.PERSON, RELATIONS.WORKS_IN, {}, target='Field Sales')
-        add_node(self.conn, 'John', TYPES.SYSTEM, RELATIONS.PART_OF, {})
+        acme = add_node(self.conn, 'Acme', TYPES.COMPANY, {})
+        sales = add_node(self.conn, 'Sales', TYPES.DEPARTMENT, {})
+        field_sales = add_node(self.conn, 'Field Sales', TYPES.DEPARTMENT, {})
+        john = add_node(self.conn, 'John', TYPES.PERSON, {})
+        add_node(self.conn, 'John', TYPES.SYSTEM, {})
+        link_node(self.conn, sales, acme, RELATIONS.PART_OF)
+        link_node(self.conn, field_sales, sales, RELATIONS.PART_OF)
+        link_node(self.conn, john, field_sales, RELATIONS.WORKS_IN)
 
     def find(self, **filters):
         return [n['name'] for n in find_nodes(self.conn, **filters)]
@@ -141,9 +149,11 @@ class UpdateNodeTest(GraphTest):
 
     def setUp(self):
         super().setUp()
-        add_node(self.conn, 'Acme', TYPES.COMPANY, RELATIONS.PART_OF, {})
-        self.john = add_node(self.conn, 'John', TYPES.PERSON, RELATIONS.WORKS_IN, {'source': 'visit 1'}, target='Acme')
-        add_node(self.conn, 'John', TYPES.SYSTEM, RELATIONS.PART_OF, {})
+        acme = add_node(self.conn, 'Acme', TYPES.COMPANY, {})
+        self.john = add_node(self.conn, 'John', TYPES.PERSON, {})
+        add_node(self.conn, 'John', TYPES.SYSTEM, {})
+        link_node(self.conn, self.john, acme, RELATIONS.WORKS_IN)
+        self.conn.execute("MATCH ()-[r:WORKS_IN]->() SET r.source = 'visit 1'")
 
     def test_sets_and_removes_properties(self):
         john = update_node(self.conn, self.john, {'name': 'Johnny', 'role': 'CFO'})
