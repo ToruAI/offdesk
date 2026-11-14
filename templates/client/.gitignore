@@ -9,3 +9,9 @@ raw/
 *.db
 *.xlsx
 *.csv
+
+# Relate transient locks/leases only. Commit all other graph files, including WAL.
+!/graph/
+!/graph/**
+/graph/**/.cypherlite.lock
+/graph/**/.cypherlite.writer

@@ -3,10 +3,10 @@
 One local page for a client visit. User guide: the "Live screen" section of the framework README.
 
 ```bash
-uv run --script tools/live/server.py clients/<slug> [--port 8470] [--open]
+uv run python tools/live/server.py clients/<slug> [--port 8470] [--open]
 ```
 
-Standard library only (PEP 723 header, no dependencies). Listens on `127.0.0.1`, first free port from 8470; the url and pid go to `clients/<slug>/raw/live/server.json`.
+Uses the project's `relate-db` and `certifi` dependencies (`uv sync`), not an isolated script environment. Listens on `127.0.0.1`, first free port from 8470; the url and pid go to `clients/<slug>/raw/live/server.json`.
 
 ## Files
 
@@ -25,8 +25,24 @@ Standard library only (PEP 723 header, no dependencies). Listens on `127.0.0.1`,
 | `raw/live/<date>-cards.json` | question and note cards with their state | no |
 | `raw/live/<date>-chat.jsonl`, `<date>-session.json` | chat of the day and its Claude session id | no |
 | `raw/live/<date>-analysis.jsonl` | one line per analysis: tokens and cost | no |
-| `view/index.html` | the map, re-rendered when `model/` or `evidence/` change | yes |
+| `view/index.html` | the map, re-rendered when durable `graph/` data changes | yes |
 | `view/tabs/<name>.html` | tabs written by the agent | yes |
+
+## Graph ownership
+
+The canonical store is the native Relate directory `clients/<slug>/graph/`, not a `.rl` bundle. Author through `tools.ontology.graph.Graph` using `uv run python`; don't edit storage files. Only one process owns the writer. The screen opens short-lived read-only connections, including while a writer owns the directory. A missing store gives the start workflow without creating files; corrupt stores surface errors, not empty data.
+
+Close the writer before staging or committing. Commit the complete durable directory: snapshots, metadata, and write-ahead log (WAL) together. WAL is data, not a disposable cache. Ignore process lease and lock files. Don't switch branches, replace the directory, or merge database files while a writer is open.
+
+The watcher compares durable file metadata, excluding leases, locks, and access times. Read opens don't refresh the map. A failed renderer doesn't count an old HTML file as success; the watcher retries and publishes a map refresh only after success. Stage and analysis errors remain errors, not “no gaps.”
+
+Chat allows project Python commands (`uv run python` and `uv run --project FRAMEWORK python`, where the server supplies its absolute framework path), plus the listed transcription, registry, and Git commands. It doesn't grant blanket Bash access. Use the Graph API for reading and authoring; `render.py --json` isn't supported.
+
+Run the local, network-free checks from the framework root:
+
+```bash
+uv run python -m unittest tools.test_live
+```
 
 ## Endpoints
 
