@@ -14,6 +14,7 @@ class TYPES(StrEnum):
     SOLUTION = 'solution'
     TRIAL = 'trial'
     SOURCE = 'source'
+    VALUE = 'value'
 
 
 class RELATIONS(StrEnum):
@@ -32,3 +33,4 @@ class RELATIONS(StrEnum):
     ADDRESSES = 'ADDRESSES'
     TESTS = 'TESTS'
     SOURCED_FROM = 'SOURCED_FROM'
+    HAS_VALUE = 'HAS_VALUE'
