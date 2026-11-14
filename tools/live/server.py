@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.12"
-# dependencies = ["certifi"]
-# ///
 """FDE live screen: one local page for a client visit.
 
-  uv run --script tools/live/server.py clients/<slug> [--port 8470] [--open] [--background]
+  uv run python tools/live/server.py clients/<slug> [--port 8470] [--open] [--background]
 
 Chat with the FDE's own Claude Code (headless, one session per day, cwd = the client
 repository), live transcription (ElevenLabs realtime, single-use token from here, the key
 never leaves this process), live analysis of the new part of the transcript, the company map
-and tabs the agent writes to view/tabs/. Listens on 127.0.0.1 only. Standard library only.
+and tabs the agent writes to view/tabs/. Listens on 127.0.0.1 only. Uses project dependencies.
 """
 import argparse
 import json
@@ -37,8 +33,7 @@ HERE = Path(__file__).resolve().parent
 FRAMEWORK = HERE.parent.parent
 STATIC = HERE / 'static'
 sys.path.insert(0, str(FRAMEWORK / 'tools'))
-import model  # noqa: E402  (company model: gaps and other domain rules, no storage)
-import workspace  # noqa: E402  (client folder storage: load, stage, change detection)
+import workspace  # noqa: E402  (read-only graph access and visit artifacts)
 import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
@@ -50,7 +45,7 @@ CARD_STATES = {'open', 'asked', 'later', 'skipped'}
 # the repository (cwd); Bash runs only what is listed; anything else is denied, never prompted.
 ALLOWED_TOOLS = [
     'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebFetch',
-    'Bash(python3 tools/render.py *)', 'Bash(python3 */tools/render.py *)',
+    'Bash(uv run python *)', f'Bash(uv run --project {FRAMEWORK} python *)',
     'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
     'Bash(python3 .claude/skills/krs/scripts/*)', 'Bash(python3 */krs/scripts/*)',
     'Bash(curl -s https://wl-api.mf.gov.pl/*)', 'Bash(curl -s https://api-krs.ms.gov.pl/*)',
@@ -70,8 +65,8 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 {{"text": "the question in Polish", "why": "one sentence: which gap it closes", "rule": "liczba bez źródła | zbyty temat | brakujący krok ścieżki | poszerzenie | dokument"}}
 ```
   The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
-- When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client model (model/, evidence/), each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); what the model does not know is shown as "nie wiemy", never guessed. Then say in one sentence what the tab shows.
-- To read the whole model at once run `python3 tools/render.py {client} --json` (one call instead of many reads). Do not loop over files in the shell; such commands are blocked here. Do not try to test a tab with scripts: the screen shows it to the FDE, who will tell you if something is off.
+- When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client graph/, each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); unknowns are "nie wiemy", never guessed.
+- Read and author through the Python Graph API, never edit graph/ storage files. Read contracts in tools/ontology first. For a bounded read run `uv run --project {framework} python -c 'import sys; sys.path.insert(0, "{framework}"); from tools.ontology.graph import Graph; exec("with Graph(\\"{client}/graph\\", read_only=True) as graph:\\n print(graph.query(\\"MATCH (n:FdeNode) RETURN properties(n) AS node LIMIT 50\\"))")'`. Author with a short-lived writable Graph and add_node/update_node/link_node/add_value, never raw storage edits. Close the writer before Git commits; commit durable snapshots and WAL together, never lease/lock files. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
 - Keep it light: no long analyses here; heavy work goes to requests/.
 """
@@ -117,7 +112,7 @@ def find_client(arg):
     found = [p.parent for p in (cwd / 'clients').glob('*/fde.json')]
     if len(found) == 1:
         return found[0].resolve()
-    sys.exit('Give the client folder: uv run --script tools/live/server.py clients/<slug>')
+    sys.exit('Give the client folder: uv run python tools/live/server.py clients/<slug>')
 
 
 def load_key():
@@ -274,13 +269,19 @@ class Live:
     def stage(self):
         try:
             return workspace.stage(self.client, self.lang)
-        except Exception as exc:  # a broken model file must not stop the screen
-            return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None}
+        except Exception as exc:  # a broken graph must not stop the screen
+            return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None, 'error': str(exc)}
 
     def render_map(self):
-        out = subprocess.run([sys.executable, str(FRAMEWORK / 'tools' / 'render.py'), str(self.client)],
-                             capture_output=True, text=True, timeout=60)
-        return out.returncode == 0 or (self.client / 'view' / 'index.html').exists()
+        try:
+            out = subprocess.run([sys.executable, str(FRAMEWORK / 'tools' / 'render.py'), str(self.client)],
+                                 capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print('render:', exc, file=sys.stderr)
+            return False
+        if out.returncode:
+            print('render:', out.stderr.strip() or out.stdout.strip(), file=sys.stderr)
+        return out.returncode == 0 and (self.client / 'view' / 'index.html').is_file()
 
     # ---------- transcript ----------
     def transcript_file(self, stamp=None):
@@ -377,7 +378,7 @@ class Live:
     def chat_cmd(self, sess):
         cmd = [self.claude, '-p', '--output-format', 'stream-json', '--verbose',
                '--permission-mode', 'acceptEdits', '--allowedTools', *ALLOWED_TOOLS, '--disallowedTools', *DENIED_TOOLS,
-               '--append-system-prompt', LIVE_PROMPT.format(client=self.client_rel())]
+               '--append-system-prompt', LIVE_PROMPT.format(client=self.client_rel(), framework=FRAMEWORK)]
         if os.environ.get('FDE_LIVE_MODEL'):
             cmd += ['--model', os.environ['FDE_LIVE_MODEL']]
         if self.supports('--include-partial-messages'):
@@ -515,6 +516,8 @@ class Live:
         if not self.claude:
             return {'ok': False, 'message': 'Nie znaleziono polecenia claude w PATH.'}
         st = self.stage()
+        if st.get('error'):
+            return {'ok': False, 'message': st['sentence']}
         before = '\n'.join(f'[{mmss(s["t0"])}] {s["text"]}' for s in spans[max(0, done - 4):done])
         open_q = [c['text'] for c in self.cards() if c['state'] in ('open', 'later') and c['kind'] == 'question'][-12:]
         if st.get('pending_questions'):
@@ -522,11 +525,9 @@ class Live:
             if qf.exists():
                 open_q += [re.sub(r'^###\s*\d*\.?\s*', '', l).strip() for l in qf.read_text(encoding='utf-8').splitlines() if l.startswith('### ')][:12]
         try:
-            nodes, _ = workspace.load(self.client) if workspace.exists(self.client) else ({}, [])
-            _, _, edges = model.validate(nodes, requests=workspace.request_refs(self.client))
-            gap_list = model.gaps(nodes, edges)[:12]
-        except Exception:
-            gap_list = []
+            gap_list = workspace.gaps(self.client)[:12]
+        except Exception as exc:
+            return {'ok': False, 'message': f'Nie udało się odczytać luk grafu: {exc}'}
         rules = guideline_excerpt(st.get('visit') == 1)
         prompt = (f'STAGE: {st.get("sentence")}\n\nOPEN QUESTIONS (do not repeat):\n' + ('\n'.join(f'- {q}' for q in open_q) or '- none') +
                   '\n\nGAPS OF THE MODEL:\n' + ('\n'.join(f'- {g}' for g in gap_list) or '- none') +
@@ -573,33 +574,35 @@ class Live:
                         sig.append((str(f), st.st_mtime_ns, st.st_size))
         return tuple(sorted(sig))
 
+    def poll(self, last):
+        """One watcher tick; failed renders retain the old revision for retry."""
+        current = {'model': workspace.revision(self.client),
+                   'tabs': self.signature([self.tabs_dir], '*.html'),
+                   'other': self.signature([self.client / 'questions'], '*.md'),
+                   'view': self.signature([self.client / 'view'], 'index.html')}
+        if current['model'] != last['model']:
+            self.hub.send('stage', self.stage())
+            if self.render_map():
+                last['model'] = current['model']
+                current['view'] = self.signature([self.client / 'view'], 'index.html')
+                last['view'] = current['view']
+                self.hub.send('map', {'at': now_iso()})
+        elif current['view'] != last['view']:
+            last['view'] = current['view']
+            self.hub.send('map', {'at': now_iso()})
+        if current['tabs'] != last['tabs']:
+            last['tabs'] = current['tabs']
+            self.hub.send('tabs', self.tabs())
+        if current['other'] != last['other']:
+            last['other'] = current['other']
+            self.hub.send('stage', self.stage())
+
     def watch(self):
-        model_revision = lambda: workspace.revision(self.client)
-        tabs = lambda: self.signature([self.tabs_dir], '*.html')
-        other = lambda: self.signature([self.client / 'questions'], '*.md')
-        view = self.client / 'view' / 'index.html'
-        vstamp = lambda: view.stat().st_mtime_ns if view.exists() else 0
-        last = {'model': model_revision(), 'tabs': tabs(), 'other': other(), 'view': vstamp()}
+        last = {'model': None, 'tabs': None, 'other': None, 'view': None}
         while True:
             time.sleep(1.5)
             try:
-                m, t, o = model_revision(), tabs(), other()
-                if m != last['model']:
-                    time.sleep(1.0)  # let a batch of edits land
-                    m = model_revision()
-                    self.render_map()
-                    last['model'], last['view'] = m, vstamp()
-                    self.hub.send('map', {'at': now_iso()})
-                    self.hub.send('stage', self.stage())
-                elif vstamp() != last['view']:
-                    last['view'] = vstamp()
-                    self.hub.send('map', {'at': now_iso()})
-                if t != last['tabs']:
-                    last['tabs'] = t
-                    self.hub.send('tabs', self.tabs())
-                if o != last['other']:
-                    last['other'] = o
-                    self.hub.send('stage', self.stage())
+                self.poll(last)
             except Exception as exc:  # keep watching
                 print('watch:', exc, file=sys.stderr)
 
@@ -741,11 +744,11 @@ def make_handler(app):
                 return self.events()
             if path == '/view/index.html':
                 f = app.client / 'view' / 'index.html'
-                if not f.exists():
-                    app.render_map()
+                if not f.exists() and not app.render_map():
+                    return self.send(500, '<p>Nie udało się odświeżyć mapy.</p>', 'text/html; charset=utf-8')
                 if f.exists():
                     return self.send(200, f.read_bytes(), 'text/html; charset=utf-8', {'Content-Security-Policy': 'sandbox allow-scripts'})
-                return self.send(404, '<p>Brak mapy: model jest pusty.</p>', 'text/html; charset=utf-8')
+                return self.send(500, '<p>Brak wyniku renderowania mapy.</p>', 'text/html; charset=utf-8')
             if path.startswith('/view/tabs/'):
                 name = path.rsplit('/', 1)[-1]
                 f = app.tabs_dir / name
@@ -913,7 +916,7 @@ def main():
     args = ap.parse_args()
     client = find_client(args.client)
     if not (client / 'fde.json').exists() and not workspace.exists(client):
-        sys.exit(f'{client} is not a client folder (no fde.json, no model/).')
+        sys.exit(f'{client} is not a client folder (no fde.json, no graph/).')
     if args.background:
         return background(client, args)
     srv = free_server(args.port)

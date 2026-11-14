@@ -72,6 +72,20 @@ class InspectionTest(unittest.TestCase):
         self.graph.update_node(person.id, {'review': 'rejected'})
         self.assertIn('decider', poc_readiness(self.graph)[0]['missing'])
 
+    def test_rejecting_confirmed_value_preserves_valid_evidence_but_removes_readiness(self):
+        _, _, _, values = self.ready_problem()
+        loss = values['annual_loss']
+        self.graph.update_node(loss.id, {
+            'verdict': 'confirmed', 'verified_by': 'reviewer',
+            'verification_source': self.source.id, 'verification_quote': self.quote,
+        })
+        self.graph.update_node(loss.id, {'review': 'rejected'})
+        self.assertEqual(validation(self.graph), ([], []))
+        self.assertIn('value range', poc_readiness(self.graph)[0]['missing'])
+        result = stage(self.graph)
+        self.assertEqual(result['model_errors'], 0)
+        self.assertEqual(result['poc_ready'], [])
+
     def test_rejected_edges_sources_and_artifacts_do_not_make_problem_ready(self):
         problem, _, _, values = self.ready_problem()
         self.graph.query('MATCH ()-[r:DECIDES_ON]->(p {id: $id}) SET r.review = $review',
@@ -84,6 +98,7 @@ class InspectionTest(unittest.TestCase):
         missing = poc_readiness(self.graph)[0]['missing']
         self.assertIn('frequency or cost confirmed', missing)
         self.assertIn('owner', missing)
+        self.assertEqual(validation(self.graph), ([], []))
 
     def test_cypher_quote_bypass_is_an_error_and_blocks_poc_stage(self):
         problem, _, _, _ = self.ready_problem()

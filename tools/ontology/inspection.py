@@ -64,12 +64,13 @@ def _range(value):
                 and value['unit'].strip() and value.get('verdict') != 'artifact')
 
 
-def _confirmed(graph, value):
+def _confirmed(graph, value, *, active_only=True):
     if (not value or value.get('verdict') != 'confirmed'
             or validate_properties(TYPES.VALUE, value)):
         return False
+    review_filter = _active('v', 'r', 's') if active_only else 'true'
     rows = _query(graph, f'''MATCH (v:value {{id: $id}})-[r:SOURCED_FROM]->(s:source)
-        WHERE {_active('v', 'r', 's')} AND s.kind = $basis
+        WHERE {review_filter} AND s.kind = $basis
         AND s.id = $source AND r.quote = $quote
         RETURN properties(s) AS source, r.quote AS quote''',
         id=value['id'], basis=value['basis'], source=value['verification_source'],
@@ -100,10 +101,11 @@ def validation(graph):
             continue
         kind = TYPES(kinds[0])
         errors.extend(f'{nid}: {error}' for error in validate_properties(kind, props))
-        if kind != TYPES.SOURCE and not _exists(
-                graph, '(n {id: $id})-[r:SOURCED_FROM]->(s:source)', ('r', 's'), id=nid):
-            errors.append(f'{nid}: no sources — every node needs at least one active source with a quote')
-        if kind == TYPES.VALUE and props.get('verdict') == 'confirmed' and not _confirmed(graph, props):
+        if kind != TYPES.SOURCE and not graph.query(
+                'MATCH (n {id: $id})-[:SOURCED_FROM]->(:source) RETURN 1 AS found LIMIT 1',
+                {'id': nid}):
+            errors.append(f'{nid}: no sources — every node needs at least one source with a quote')
+        if kind == TYPES.VALUE and props.get('verdict') == 'confirmed' and not _confirmed(graph, props, active_only=False):
             errors.append(f'{nid}: confirmed value needs matching document or data evidence with a valid quote')
     for row in graph.query('MATCH (n) WITH n.id AS id, count(*) AS total WHERE total > 1 RETURN id, total'):
         errors.append(f'{row["id"]}: duplicate identity ({row["total"]} nodes)')

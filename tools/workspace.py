@@ -1,96 +1,67 @@
-"""Read the client folder: Markdown model records, request files, and visit artifacts.
-
-This is the storage adapter around the pure company model (tools/model.py).
-load(client) returns (nodes_by_id, load_errors); records are dictionaries with
-stable client-relative IDs and full `_body` text. exists(), revision(), and
-last_modified() describe availability and changes. request_refs() and
-visit_files() list the files that validation and stage selection need, so the
-model never touches the filesystem. Everything here is read-only.
-"""
-import json
+"""Read-only access to a client's native Relate directory and visit artifacts."""
 import re
+from contextlib import contextmanager
 from datetime import date
 
 if __package__:
-    from . import model
-    from .ontology.enums import TYPES
+    from .ontology import inspection
+    from .ontology.graph import Graph
 else:
-    import model
-    from ontology.enums import TYPES
+    from ontology import inspection
+    from ontology.graph import Graph
 
-MODEL_DIRS = ['model', 'evidence']
 AUDIO = {'.m4a', '.mp3', '.wav', '.webm', '.ogg', '.opus', '.mp4', '.aac', '.flac', '.aiff'}
 
 
+def graph_path(client):
+    return client / 'graph'
+
+
 def exists(client):
-    """Return whether the client has a model store, even if it is empty."""
-    return (client / 'model').is_dir()
+    """An existing but invalid store is not an absent workspace."""
+    return graph_path(client).exists()
+
+
+@contextmanager
+def open_graph(client):
+    """Open existing data read-only; only an absent store gets a disposable graph."""
+    path = graph_path(client)
+    if path.exists() and not path.is_dir():
+        raise ValueError(f'Expected a Relate directory: {path}')
+    with Graph(path, read_only=True) if path.exists() else Graph() as graph:
+        yield graph
 
 
 def revision(client):
-    """Return an opaque comparable token for model and evidence changes."""
+    """Durable file metadata, excluding process leases and locks.
+
+    A checkpoint can remove files during traversal; the next poll observes its
+    completed state. No database is opened and access times are not included.
+    """
+    root = graph_path(client)
     files = []
-    for directory in MODEL_DIRS:
-        for path in (client / directory).rglob('*.md'):
+    for path in root.rglob('*'):
+        if any(part in {'.cypherlite.lock', '.cypherlite.writer'}
+               or 'lease' in part.lower() or part.lower().endswith('.lock')
+               or part.lower() == 'lock' for part in path.relative_to(root).parts):
+            continue
+        try:
             if path.is_file():
                 stat = path.stat()
-                files.append((str(path), stat.st_mtime_ns, stat.st_size))
-    return tuple(sorted(files))
+                files.append((path.relative_to(root).as_posix(), stat.st_mtime_ns, stat.st_size))
+        except FileNotFoundError:
+            continue
+    return (root.exists(), tuple(sorted(files)))
 
 
 def last_modified(client):
-    """Return the latest model/evidence modification time, or zero if empty."""
-    return max((path.stat().st_mtime for directory in MODEL_DIRS
-                for path in (client / directory).rglob('*.md')), default=0)
+    """Latest durable graph modification time, or zero for an absent store."""
+    return max((mtime / 1_000_000_000 for _, mtime, _ in revision(client)[1]), default=0)
 
 
-def read_node(path):
-    text = path.read_text(encoding='utf-8')
-    lines = text.split('\n')
-    if not lines or lines[0].strip() != '---':
-        return None, 'no front block (first line must be ---)'
-    try:
-        end = next(i for i in range(1, len(lines)) if lines[i].strip() == '---')
-    except StopIteration:
-        return None, 'front block not closed with ---'
-    try:
-        meta = json.loads('\n'.join(lines[1:end]))
-    except json.JSONDecodeError as exc:
-        return None, f'front block is not valid JSON: {exc.msg} (line {exc.lineno})'
-    if not isinstance(meta, dict):
-        return None, 'front block must be a JSON object'
-    meta['_body'] = '\n'.join(lines[end + 1:]).strip()
-    return meta, None
-
-
-def load(client):
-    """Return records keyed by client-relative ID and any parsing/type errors."""
-    nodes, errors = {}, []
-    for d in MODEL_DIRS:
-        for path in sorted((client / d).rglob('*.md')):
-            if path.name.lower() in ('readme.md', 'index.md'):
-                continue
-            meta, err = read_node(path)
-            rel = path.relative_to(client)
-            if err:
-                errors.append(f'{rel}: {err}')
-                continue
-            nid = str(rel.with_suffix('')).replace('\\', '/')
-            meta['id'] = nid
-            if meta.get('type') not in TYPES:
-                errors.append(f'{rel}: unknown type {meta.get("type")!r}; allowed: {", ".join(TYPES)}')
-                continue
-            nodes[nid] = meta
-    return nodes, errors
-
-
-def request_refs(client):
-    """Return client-relative paths of the existing request files, e.g. 'requests/analysis.md'."""
-    return {
-        path.relative_to(client).as_posix()
-        for path in (client / 'requests').rglob('*')
-        if path.is_file()
-    }
+def gaps(client):
+    with open_graph(client) as graph:
+        return inspection.gaps(graph)
 
 
 def visit_files(client):
@@ -107,7 +78,7 @@ def visit_files(client):
         for f in files:
             live = f.parent.name == 'live' and re.fullmatch(r'\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?\.jsonl', f.name) and f.stem not in audio_stems
             if f.suffix.lower() in AUDIO or live:
-                m = model.DATE_RE.search(f.name)
+                m = inspection.DATE_RE.search(f.name)
                 d = m.group(1) if m else date.fromtimestamp(f.stat().st_mtime).isoformat()
                 recordings.append((d, f.relative_to(client).as_posix()))
 
@@ -122,8 +93,6 @@ def visit_files(client):
 
 
 def stage(client, lang='pl'):
-    """Load the client folder and return model.stage() for it; a missing model/ is an empty model."""
-    nodes, errors = load(client) if exists(client) else ({}, [])
-    _, _, edges = model.validate(nodes, requests=request_refs(client))
-
-    return model.stage(nodes, edges, load_errors=errors, lang=lang, **visit_files(client))
+    """Inspect the graph and filesystem visit artifacts without creating a store."""
+    with open_graph(client) as graph:
+        return inspection.stage(graph, lang=lang, **visit_files(client))

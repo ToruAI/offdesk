@@ -1,153 +1,254 @@
-"""Run the model's CLI contract check: python3 tools/test_model.py."""
-import copy
+"""Real graph/CLI contracts: uv run python -m unittest tools.test_model."""
 import json
 import re
 import subprocess
 import sys
 import tempfile
+import unittest
 from pathlib import Path
 
-import workspace
+if __package__:
+    from . import workspace
+    from .ontology.enums import RELATIONS, TYPES
+    from .ontology.graph import Graph
+else:
+    import workspace
+    from ontology.enums import RELATIONS, TYPES
+    from ontology.graph import Graph
 
 
 RENDER = Path(__file__).with_name('render.py')
+QUOTE = 'The export records twelve return visits with a documented annual cost.'
 
 
-def record(client, node_id, metadata, body=''):
-    path = client / f'{node_id}.md'
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('---\n' + json.dumps(metadata) + '\n---\n' + body, encoding='utf-8')
+class GraphCLIContract(unittest.TestCase):
+    def setUp(self):
+        self.directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.client = Path(self.directory)
+        (self.client / 'fde.json').write_text('{"language": "en"}', encoding='utf-8')
 
+    def run_cli(self, *args, status=0):
+        result = subprocess.run(
+            [sys.executable, '-B', str(RENDER), str(self.client), *args],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, status, (args, result.stdout, result.stderr))
+        return result
 
-def run(client, *args, status=0):
-    result = subprocess.run([sys.executable, '-B', str(RENDER), str(client), *args],
-                            capture_output=True, text=True, timeout=30)
-    assert result.returncode == status, (args, result.stdout, result.stderr)
-    return result.stdout
+    def stage(self, *, status=0):
+        return json.loads(self.run_cli('--stage', status=status).stdout.splitlines()[0])
 
+    def html(self, mode):
+        path = self.client / f'{mode}.html'
+        self.run_cli('--mode', mode, '--out', str(path))
+        document = path.read_text(encoding='utf-8')
+        data = json.loads(re.search(
+            r'<script id="data" type="application/json">(.*?)</script>', document, re.S,
+        )[1])
+        return {n['id']: n for n in data['nodes']}, data['edges'], document
 
-def stage(client):
-    return json.loads(run(client, '--stage').splitlines()[0])
+    def populate(self):
+        with Graph(workspace.graph_path(self.client)) as graph:
+            source = graph.add_node('Order export', TYPES.SOURCE, {
+                'kind': 'data', 'body': 'Full source context. ' * 400 + QUOTE,
+                'date': '2026-11-10', 'provenance': 'ERP export orders.csv',
+            })
+            self.source = source.id
 
+            def add(name, node_type, **meta):
+                node = graph.add_node(name, node_type, meta, source=source.id, quote=QUOTE)
+                graph.update_node(node.id, {'review': 'approved'})
+                return node.id
 
-def graph(client, mode):
-    path = client / f'{mode}.html'
-    run(client, '--mode', mode, '--out', str(path))
-    html = path.read_text(encoding='utf-8')
-    data = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', html, re.S)[1])
-    return {n['id']: n for n in data['nodes']}, data['edges'], html
+            self.company = add('Client', TYPES.COMPANY)
+            self.process = add('Installation', TYPES.PROCESS, journey_step=1, body='The full process description.')
+            self.system = add('Schedule', TYPES.SYSTEM, access='CSV export')
+            self.owner = add('Owner', TYPES.PERSON, influence='decider')
+            self.problem = add('Returns', TYPES.PROBLEM, kind='persistent',
+                               baseline='No repeat visits', unit_of_occurrence='One return visit',
+                               symptom='Customers call us back.')
+            for start, end, relation in (
+                    (self.process, self.system, RELATIONS.USES),
+                    (self.problem, self.process, RELATIONS.AFFECTS),
+                    (self.owner, self.process, RELATIONS.OWNS),
+                    (self.owner, self.problem, RELATIONS.OWNS),
+                    (self.owner, self.problem, RELATIONS.DECIDES_ON)):
+                graph.link_node(start, end, relation, source_id=source.id, quote=QUOTE, first_hand=True)
+            self.values = {}
+            for kind, amount, unit in (
+                    ('annual_loss', 987654, 'PLN/year'),
+                    ('frequency', 12, 'visits/year'),
+                    ('cost_per_occurrence', 100, 'PLN/visit')):
+                value = graph.add_value(self.problem, kind, {
+                    'low': amount, 'high': amount, 'unit': unit, 'basis': 'data', 'author': 'analyst',
+                }, source=source.id, quote=QUOTE)
+                graph.update_node(value.id, {'review': 'approved'})
+                self.values[kind] = value.id
 
+    def confirm(self, graph, kind):
+        graph.update_node(self.values[kind], {
+            'verdict': 'confirmed', 'verified_by': 'reviewer',
+            'verification_source': self.source, 'verification_quote': QUOTE,
+        })
 
-def check():
-    with tempfile.TemporaryDirectory() as directory:
-        client = Path(directory)
-        (client / 'fde.json').write_text('{"language": "en"}', encoding='utf-8')
-        assert stage(client)['stage'] == 'start'
-        assert json.loads(run(client, '--json')) == []
+    def store_files(self):
+        path = workspace.graph_path(self.client)
+        return {str(file.relative_to(path)): (file.read_bytes(), file.stat().st_mtime_ns)
+                for file in path.rglob('*') if file.is_file()}
 
-        source_id = 'evidence/interviews/2026-11-10-visit'
-        quote = 'We return twelve times each year.'
-        source = {'type': 'source', 'title': 'Visit', 'kind': 'interview', 'date': '2026-11-10'}
-        record(client, source_id, source, quote)
-        evidence = [{'source': source_id, 'quote': quote}]
-        common = {'review': 'approved', 'sources': evidence}
-        company_id = 'model/company/client'
-        process_id = 'model/processes/installation'
-        problem_id = 'model/problems/returns'
-        record(client, company_id, {**common, 'type': 'company', 'title': 'Client'})
-        record(client, process_id, {**common, 'type': 'process', 'title': 'Installation',
-                                   'links': [{'rel': 'uses', 'to': 'systems/schedule.md'}]})
-        record(client, 'model/systems/schedule', {**common, 'type': 'system', 'title': 'Schedule',
-                                                 'access': 'CSV export'})
-        record(client, 'model/people/owner', {**common, 'type': 'person', 'title': 'Owner',
-                                             'influence': 'decider', 'links': [
-                                                 {'rel': 'owns', 'to': problem_id},
-                                                 {'rel': 'decides_on', 'to': problem_id}]})
-        number = {'low': 12, 'high': 12, 'unit': 'per year', 'basis': 'stated',
-                  'verdict': 'unverified', 'evidence': evidence}
-        problem = {**common, 'type': 'problem', 'title': 'Returns', 'review': 'proposed',
-                   'kind': 'persistent', 'links': [{'rel': 'affects', 'to': process_id}],
-                   'value': {'baseline': 'No repeat visits', 'unit_of_occurrence': 'One return visit',
-                             'frequency': number, 'cost_per_occurrence': {**number, 'unit': 'PLN'},
-                             'annual_loss': {**number, 'low': 987654, 'high': 987654, 'unit': 'PLN/year'}}}
-        record(client, problem_id, problem)
-        run(client, '--check')
-        exported = {n['id']: n for n in json.loads(run(client, '--json'))}
-        assert exported[problem_id]['value'] == problem['value']
-        assert exported[source_id]['_body'] == quote
-        work, edges, _ = graph(client, 'work')
-        public, _, _ = graph(client, 'client')
-        assert problem_id in work and problem_id not in public
-        assert {'s': problem_id, 'r': 'source', 't': source_id} in edges
-        assert {'s': process_id, 'r': 'uses', 't': 'model/systems/schedule'} in edges
-        assert stage(client)['stage'] == 'questions'
+    def test_missing_store_is_empty_start_and_json_is_removed(self):
+        revision = workspace.revision(self.client)
+        self.assertEqual(self.stage()['stage'], 'start')
+        self.run_cli('--check')
+        nodes, edges, document = self.html('work')
+        self.assertEqual((nodes, edges), ({}, []))
+        self.assertIn('No problems yet.', document)
+        self.assertIn('No processes yet', document)
+        self.assertFalse(workspace.graph_path(self.client).exists())
+        self.assertEqual(workspace.revision(self.client), revision)
+        result = self.run_cli('--json', status=2)
+        self.assertIn('unrecognized arguments: --json', result.stderr)
+        self.assertEqual(result.stdout, '')
 
-        problem['review'] = 'approved'
-        record(client, problem_id, problem)
-        public, _, html = graph(client, 'client')
-        assert problem_id in public and '987 654' not in html
-        problem['value']['annual_loss']['verdict'] = 'confirmed'
-        record(client, problem_id, problem)
-        assert '987 654' in graph(client, 'client')[2]
-        problem['value']['cost_per_occurrence']['verdict'] = 'confirmed'
-        record(client, problem_id, problem)
-        assert stage(client)['poc_ready'] == ['Returns']
-        assert stage(client)['stage'] == 'poc'
+    def test_visibility_evidence_blueprint_and_separate_value_nodes(self):
+        self.populate()
+        self.run_cli('--check')
+        work, edges, document = self.html('work')
+        self.assertEqual(work[self.process]['name'], 'Installation')
+        self.assertEqual(work[self.process]['body'], 'The full process description.')
+        self.assertTrue(work[self.source]['body'].endswith(QUOTE))
+        self.assertGreater(len(work[self.source]['body']), 1500)
+        self.assertIn({'s': self.problem, 'r': 'HAS_VALUE', 't': self.values['annual_loss']}, edges)
+        self.assertIn({'s': self.process, 'r': 'USES', 't': self.system}, edges)
+        self.assertIn({'s': self.problem, 'r': 'SOURCED_FROM', 't': self.source}, edges)
+        self.assertIn('class="bp"', document)
+        self.assertIn('987 654', document)
+        self.assertIn(QUOTE, document)
+        self.assertIn('ERP export orders.csv', document)
+        self.assertEqual(work[self.values['annual_loss']]['sources'][0]['source'], self.source)
+        self.assertEqual(work[self.values['annual_loss']]['basis'], 'data')
+        public, _, document = self.html('client')
+        self.assertIn(self.problem, public)
+        self.assertNotIn(self.source, public)
+        self.assertNotIn(self.values['annual_loss'], public)
+        self.assertNotIn('987 654', document)
+        self.assertNotIn('987654', document)
+        self.assertIn('unknown', document)
+        with Graph(workspace.graph_path(self.client)) as graph:
+            self.confirm(graph, 'annual_loss')
+            graph.update_node(self.values['annual_loss'], {'review': 'proposed'})
+        self.assertNotIn(self.values['annual_loss'], self.html('client')[0])
+        self.assertIn(self.values['annual_loss'], self.html('work')[0])
+        with Graph(workspace.graph_path(self.client)) as graph:
+            graph.update_node(self.values['annual_loss'], {'review': 'approved'})
+        public, _, document = self.html('client')
+        self.assertIn(self.values['annual_loss'], public)
+        self.assertIn('987 654', document)
+        self.assertIn(QUOTE, document)
+        self.assertIn('Order export', document)
+        self.assertEqual(public[self.values['annual_loss']]['basis'], 'data')
+        with Graph(workspace.graph_path(self.client)) as graph:
+            graph.update_node(self.values['annual_loss'], {'review': 'rejected'})
+        self.assertNotIn(self.values['annual_loss'], self.html('client')[0])
+        self.assertNotIn(self.values['annual_loss'], self.html('work')[0])
+        with Graph(workspace.graph_path(self.client)) as graph:
+            graph.update_node(self.problem, {'review': 'proposed'})
+        self.assertNotIn(self.problem, self.html('client')[0])
+        self.assertIn(self.problem, self.html('work')[0])
+        with Graph(workspace.graph_path(self.client)) as graph:
+            graph.update_node(self.problem, {'review': 'rejected'})
+        self.assertNotIn(self.problem, self.html('work')[0])
+        self.assertNotIn(self.values['frequency'], self.html('work')[0])
 
-        questions = client / 'questions'
+    def test_artifact_cannot_rank_and_zero_is_not_unknown(self):
+        self.populate()
+        with Graph(workspace.graph_path(self.client)) as graph:
+            artifact = graph.add_node('Artifact problem', TYPES.PROBLEM, {}, source=self.source, quote=QUOTE)
+            graph.update_node(artifact.id, {'review': 'approved'})
+            value = graph.add_value(artifact.id, 'annual_loss', {
+                'low': 9999999, 'high': 9999999, 'unit': 'PLN/year', 'basis': 'data', 'author': 'analyst',
+            }, source=self.source, quote=QUOTE)
+            graph.update_node(value.id, {'review': 'approved', 'verdict': 'artifact'})
+            graph.link_node(artifact.id, self.process, RELATIONS.AFFECTS, source_id=self.source, quote=QUOTE)
+            graph.update_node(self.values['annual_loss'], {'low': 0, 'high': 0})
+            self.confirm(graph, 'annual_loss')
+        for mode in ('work', 'client'):
+            nodes, _, document = self.html(mode)
+            cards = re.findall(r'<article class="card" data-id="([^"]+)"', document)
+            self.assertLess(cards.index(self.problem), cards.index(artifact.id))
+            self.assertIn('0 PLN/year', document)
+            self.assertRegex(document, rf'class="bub" data-id="{self.problem}"')
+            self.assertRegex(document, rf'class="bub unk" data-id="{artifact.id}"')
+            self.assertNotIn('9 999 999', document)
+            if mode == 'client':
+                self.assertNotIn(value.id, nodes)
+            else:
+                self.assertEqual(nodes[value.id]['verdict'], 'artifact')
+
+    def test_stages_persistence_and_read_only_consumers(self):
+        self.populate()
+        self.assertEqual(self.stage()['stage'], 'questions')
+        with Graph(workspace.graph_path(self.client)) as graph:
+            self.confirm(graph, 'frequency')
+        self.assertEqual(self.stage()['poc_ready'], ['Returns'])
+        self.assertEqual(self.stage()['stage'], 'poc')
+        questions = self.client / 'questions'
         questions.mkdir()
         (questions / '2026-11-17-owner.md').write_text('Questions', encoding='utf-8')
-        assert stage(client)['stage'] == 'before-visit'
-        raw = client / 'raw'
+        self.assertEqual(self.stage()['stage'], 'before-visit')
+        raw = self.client / 'raw'
         raw.mkdir()
         (raw / '2026-11-18-0900.webm').touch()
-        assert stage(client)['stage'] == 'after-visit'
-        record(client, 'evidence/interviews/2026-11-18-visit', {**source, 'date': '2026-11-18'}, quote)
-        assert stage(client)['stage'] == 'poc'
+        self.assertEqual(self.stage()['stage'], 'after-visit')
+        with Graph(workspace.graph_path(self.client)) as graph:
+            graph.add_node('Second visit', TYPES.SOURCE, {
+                'kind': 'interview', 'date': '2026-11-18', 'body': QUOTE,
+                'provenance': 'raw/2026-11-18-0900.webm', 'consent': True,
+            })
+        self.assertEqual(self.stage()['stage'], 'poc')
+        before, revision = self.store_files(), workspace.revision(self.client)
+        self.assertIsNotNone(workspace.last_modified(self.client))
+        self.run_cli('--check')
+        self.stage()
+        self.html('work')
+        self.html('client')
+        with workspace.open_graph(self.client) as graph:
+            self.assertEqual(graph.find_nodes(name='Client')[0].id, self.company)
+            with self.assertRaises(Exception):
+                graph.query('CREATE (:Forbidden {name: $name})', {'name': 'read-only write'})
+        self.assertEqual(self.store_files(), before)
+        self.assertEqual(workspace.revision(self.client), revision)
+        (raw / 'unprocessed.txt').write_text('Not graph evidence', encoding='utf-8')
+        self.assertEqual(workspace.revision(self.client), revision)
+        with Graph(workspace.graph_path(self.client)) as graph:
+            graph.update_node(self.company, {'name': 'Renamed Client'})
+        self.assertNotEqual(workspace.revision(self.client), revision)
+        self.assertEqual(self.stage()['company'], 'Renamed Client')
+        with Graph(workspace.graph_path(self.client)):
+            self.run_cli('--check')
+            self.assertEqual(self.stage()['stage'], 'poc')
 
-        for change in ('quote', 'source', 'target', 'relation', 'range', 'boolean', 'estimate'):
-            invalid = copy.deepcopy(problem)
-            if change == 'quote':
-                invalid['sources'][0]['quote'] = 'An invented statement never spoken.'
-            elif change == 'source':
-                invalid['sources'][0]['source'] = 'evidence/interviews/missing'
-            elif change == 'target':
-                invalid['links'][0]['to'] = 'model/processes/missing'
-            elif change == 'relation':
-                invalid['links'][0]['rel'] = 'invented'
-            elif change == 'range':
-                invalid['value']['annual_loss']['high'] = 0
-            elif change == 'boolean':
-                invalid['value']['annual_loss']['low'] = True
-            else:
-                invalid['value']['annual_loss']['basis'] = 'estimate'
-            record(client, problem_id, invalid)
-            run(client, '--check', status=1)
-        record(client, problem_id, problem)
+    def test_invalid_native_writes_fail_checks_stage_and_render(self):
+        self.populate()
+        with Graph(workspace.graph_path(self.client)) as graph:
+            graph.query('MATCH (p {id: $id})-[r:SOURCED_FROM]->() SET r.quote = $quote',
+                        {'id': self.problem, 'quote': 'An invented sentence never spoken.'})
+        result = self.run_cli('--check', status=1)
+        self.assertIn('quote not found', result.stdout)
+        self.assertGreater(self.stage(status=1)['model_errors'], 0)
+        result = self.run_cli(status=1)
+        self.assertNotIn('Written', result.stdout)
+        self.assertFalse((self.client / 'view').exists())
 
-        request = client / 'requests' / 'analysis.md'
-        request.parent.mkdir()
-        request.write_text('Verified against the export.', encoding='utf-8')
-        problem['sources'] = [{'source': 'requests/analysis', 'quote': 'Verified against the export.'}]
-        record(client, problem_id, problem)
-        run(client, '--check')
-        (client / 'model' / 'broken.md').write_text('---\n{invalid JSON}\n---', encoding='utf-8')
-        run(client, '--check', status=1)
-        assert problem_id in {n['id'] for n in json.loads(run(client, '--json'))}
-
-        revision = workspace.revision(client)
-        (raw / 'unprocessed.txt').write_text('Raw data is not model evidence.', encoding='utf-8')
-        assert workspace.revision(client) == revision
-        note_id = 'evidence/notes/refresh'
-        record(client, note_id, {'type': 'source', 'title': 'Note'}, 'A new observation.')
-        added = workspace.revision(client)
-        assert added != revision
-        record(client, note_id, {'type': 'source', 'title': 'Note'}, 'A corrected, longer observation.')
-        assert workspace.revision(client) != added
-        (client / f'{note_id}.md').unlink()
-        assert workspace.revision(client) == revision
-    print('Model CLI contract passed: evidence, links, values, visibility, and workflow stages.')
+    def test_corrupt_store_never_falls_back_to_empty_success(self):
+        workspace.graph_path(self.client).write_text('This is not a Relate store', encoding='utf-8')
+        for args in (('--check',), ('--stage',), ()):
+            result = self.run_cli(*args, status=1)
+            self.assertIn('ERROR', result.stderr)
+            self.assertNotIn('"stage": "start"', result.stdout)
+            self.assertNotIn('Written', result.stdout)
+        self.assertFalse((self.client / 'view').exists())
 
 
 if __name__ == '__main__':
-    check()
+    unittest.main()
