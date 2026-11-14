@@ -11,6 +11,7 @@ if __package__:
     from . import workspace
     from .ontology.enums import RELATIONS, TYPES
     from .ontology.graph import Graph
+    from .ontology.reader import GraphReader
     from .ontology.integrity import ModelIntegrity
     from .ontology.nodes.base import RESERVED, REVIEW
     from .ontology.nodes.source import SOURCE_KINDS
@@ -21,6 +22,7 @@ else:
     import workspace
     from ontology.enums import RELATIONS, TYPES
     from ontology.graph import Graph
+    from ontology.reader import GraphReader
     from ontology.integrity import ModelIntegrity
     from ontology.nodes.base import RESERVED, REVIEW
     from ontology.nodes.source import SOURCE_KINDS
@@ -119,19 +121,19 @@ def create_server(client: Path) -> FastMCP:
                    limit: int = 50, offset: int = 0) -> dict[str, Any]:
         """Find UUIDs by case-insensitive name/alias and optional type; paginated summaries omit source bodies."""
         with graph_call() as graph:
-            return graph.search_nodes(name=name, type=type, limit=limit, offset=offset)
+            return GraphReader(graph).search_nodes(name=name, type=type, limit=limit, offset=offset)
 
     @server.tool()
     def get_node(node: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
         """Read a UUID's summary and paginated incident links, endpoint metadata, citations and values; no source bodies."""
         with graph_call() as graph:
-            return graph.get_node(node, limit=limit, offset=offset)
+            return GraphReader(graph).get_node(node, limit=limit, offset=offset)
 
     @server.tool()
     def get_source(node: str, offset: int = 0, limit: int = 4000) -> dict[str, Any]:
         """Read source metadata and a bounded body slice by source UUID; follow next_offset for more text."""
         with graph_call() as graph:
-            return graph.get_source(node, offset=offset, limit=limit)
+            return GraphReader(graph).get_source(node, offset=offset, limit=limit)
 
     @server.tool()
     def inspect(section: Literal['integrity', 'gaps', 'poc', 'stage']) -> dict[str, Any]:
@@ -159,7 +161,7 @@ def create_server(client: Path) -> FastMCP:
         """Propose one unverified value component on a problem UUID with range, unit, basis, author and its own source quote."""
         _agent_properties(meta)
         with graph_call(write=True) as graph:
-            _require_reopened(graph.get_node(problem, limit=1)['node'])
+            _require_reopened(GraphReader(graph).get_node(problem, limit=1)['node'])
             return {'node': _summary(graph.add_value(problem, kind, meta, source=source, quote=quote))}
 
     @server.tool()
@@ -167,8 +169,8 @@ def create_server(client: Path) -> FastMCP:
                   source_id: str | None = None, first_hand: bool = False) -> dict[str, Any]:
         """Link endpoint UUIDs with typed evidence; reviewed/confirmed nodes or relationships require trusted reopening first."""
         with graph_call(write=True) as graph:
-            _require_reopened(graph.get_node(source, limit=1)['node'])
-            target_node = graph.get_node(target, limit=1)['node']
+            _require_reopened(GraphReader(graph).get_node(source, limit=1)['node'])
+            target_node = GraphReader(graph).get_node(target, limit=1)['node']
             if relation != RELATIONS.SOURCED_FROM:
                 _require_reopened(target_node)
             reviewed = graph.query(
@@ -187,7 +189,7 @@ def create_server(client: Path) -> FastMCP:
         """Update a UUID's content (null removes a property); review cannot be supplied. Material edits reopen review and invalidate value verification."""
         _agent_properties(changes)
         with graph_call(write=True) as graph:
-            current = graph.get_node(node, limit=1)['node']
+            current = GraphReader(graph).get_node(node, limit=1)['node']
             properties = current['properties']
             if 'body' in changes:
                 # Detail summaries omit bodies; compare privately without returning the text.

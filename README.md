@@ -71,15 +71,19 @@ Use Python 3.13+ with the project's dependencies (`uv sync`, then
 `uv run python …`) from the framework root.
 
 - `tools/ontology/enums.py` defines lowercase `TYPES` and uppercase `RELATIONS`.
-- `tools/ontology/node.py` defines `GraphNode`: `.id` is a stable UUID, `.name`
-  is the display name, `.type` is the ontology type, and `.properties` holds
-  native properties. Every node has `FdeNode` plus its lowercase type label.
+- `tools/ontology/nodes/` defines concrete `Node` subclasses: `.id` is a stable
+  UUID, `.name` is the display name, `.type` is the ontology type, and
+  `.properties` holds native properties. Every node has `FdeNode` plus its type label.
 - `tools/ontology/graph.py` exposes `Graph(database=':memory:', read_only=False)`
   as a context manager. `add_node`, `update_node`, `link_node`, and `add_value`
   each commit atomically; closing the context is not a multi-operation transaction.
-  `find_nodes` returns `GraphNode` objects; `related_to` takes a UUID, not a name.
+  `find_nodes` returns concrete `Node` subclasses; `related_to` takes a UUID, not a name.
   `query(statement, params)` eagerly returns native Cypher rows. Raw writes
   bypass application validation: prefer the authoring methods.
+- `tools/ontology/reader.py` exposes `GraphReader(graph)` for `search_nodes`,
+  `get_node`, and `get_source`. It owns pagination and response formatting,
+  borrowing the existing graph without opening or closing its connection.
+  These methods are no longer on `Graph`; MCP tool names and responses are unchanged.
 - `tools/ontology/integrity.py`: `ModelIntegrity(graph).validate()` returns errors
   and warnings regardless of review eligibility.
 - `tools/ontology/qualification.py`: `ProblemQualification(graph)` exposes

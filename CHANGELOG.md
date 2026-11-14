@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- Breaking Python API: move `search_nodes`, `get_node`, and `get_source` from `Graph` to `GraphReader(graph)` in `tools.ontology.reader`. MCP tool names and responses are unchanged. Node classes own creation checks; value creation requires a problem owner. Updating a missing node now reports the lookup failure before validating changes.
 - Split inspection into composed `ModelIntegrity`, `ProblemQualification`, `ConfirmationEvidence`, and `EngagementWorkflow` classes. Constructors borrow a graph; confirmation validity is separate from review eligibility. Removed the old inspection module and migrated its callers.
 - Breaking: `<client>/graph/` is the authoritative native Relate directory store. Renderer, inspection, and live workspace query it directly; Markdown model loading, `model.py`, snapshot serialization, and `--json` export are removed. There is no importer or compatibility path; `examples/sample-client/` remains unconverted illustrative history.
 - Graph authoring lives in `tools/ontology/`: `GraphNode` objects with stable UUIDs, uppercase evidence-bearing relations, full graph-native sources, and separate `HAS_VALUE` components. Approval and independent verification remain separate; artifact values do not rank. Close writers before committing the whole durable graph directory, excluding transient leases.

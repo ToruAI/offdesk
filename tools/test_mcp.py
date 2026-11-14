@@ -13,6 +13,7 @@ from tools import workspace
 from tools.mcp_server import create_server
 from tools.ontology.enums import TYPES
 from tools.ontology.graph import Graph
+from tools.ontology.reader import GraphReader
 
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
@@ -140,7 +141,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.call(session, 'get_node', node=company))['node']['name'], 'Renamed')
             await self.call(session, 'update_node', node=company, changes={'name': 'Again'})
             with workspace.open_graph(self.client) as graph:
-                self.assertEqual(graph.get_node(company)['node']['name'], 'Again')
+                self.assertEqual(GraphReader(graph).get_node(company)['node']['name'], 'Again')
 
     async def test_review_and_verification_boundaries(self):
         async with self.session() as session:
@@ -228,7 +229,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await self.call(session, 'get_node', node=company))['node']['name'], 'Acme')
                 self.assertEqual((await self.call(session, 'inspect', section='integrity'))['errors'], [])
         with workspace.open_graph(self.client) as graph:
-            self.assertEqual(graph.get_source(source)['body'], BODY)
+            self.assertEqual(GraphReader(graph).get_source(source)['body'], BODY)
         self.assertFalse((elsewhere / 'graph').exists())
 
 

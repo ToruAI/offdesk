@@ -25,6 +25,11 @@ class Node:
             raise ValueError('; '.join(errors))
 
     @classmethod
+    def create(cls, name: str, meta: dict[str, Any], *,
+               source: str | None = None, quote: str | None = None):
+        return cls(name, meta, source=source, quote=quote)
+
+    @classmethod
     def validate_properties(cls, properties):
         errors = []
         try:

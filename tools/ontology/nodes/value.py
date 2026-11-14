@@ -1,8 +1,10 @@
 import math
+from typing import Any
 from uuid import UUID
 
 from ..enums import TYPES
 from .base import Node
+from .problem import ProblemNode
 from .source import SourceNode, quote_found
 
 
@@ -23,6 +25,15 @@ def number(value):
 class ValueNode(Node):
     type = TYPES.VALUE
     fixed_type = True
+
+    @classmethod
+    def create(cls, kind: str, meta: dict[str, Any], *,
+               owner: ProblemNode | None = None,
+               source: str | None = None, quote: str | None = None):
+        ProblemNode.validate_value_owner(owner)
+        if 'kind' in meta:
+            raise ValueError('Pass the component kind only as the kind argument')
+        return cls(kind, {**meta, 'kind': kind}, source=source, quote=quote)
 
     @classmethod
     def validate_properties(cls, properties):
@@ -56,7 +67,6 @@ class ValueNode(Node):
         return errors
 
     def updated(self, changes):
-        self.validate_changes(changes)
         if changes.get('author', self.properties['author']) != self.properties['author']:
             raise ValueError('Value author is immutable')
         return super().updated(changes)

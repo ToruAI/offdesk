@@ -11,6 +11,7 @@ import relate
 
 from .enums import RELATIONS, TYPES
 from .graph import Graph, node_from_record
+from .reader import GraphReader
 from .nodes import (
     CompanyNode, DepartmentNode, PersonNode, ProcessNode, SystemNode, ServiceNode,
     MetricNode, MoneyFlowNode, ProblemNode, SolutionNode, TrialNode, SourceNode, ValueNode,
@@ -169,6 +170,7 @@ class RelationPolicyTest(unittest.TestCase):
 class GraphTest(unittest.TestCase):
     def setUp(self):
         self.graph = self.enterContext(Graph())
+        self.reader = GraphReader(self.graph)
         self.evidence = self.graph.add_node('Visit', TYPES.SOURCE, SOURCE)
 
     def add(self, name, type, **meta):
@@ -213,6 +215,11 @@ class GraphTest(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.graph.update_node(node.id, changes)
             self.assertEqual(self.graph.find_nodes(name='Ada'), [node])
+
+    def test_update_missing_node_reports_lookup_before_invalid_changes(self):
+        for changes in ({'id': str(uuid4())}, {'name': ''}, {'type': 'invented'}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'must exist'):
+                self.graph.update_node(str(uuid4()), changes)
 
     def test_global_database_identity_constraint(self):
         node = self.add('Ada', TYPES.PERSON)
@@ -458,13 +465,13 @@ class GraphTest(unittest.TestCase):
         self.add('Countess engine', TYPES.SYSTEM)
         for name in ('ADA', 'lovel', 'COUNTESS', 'augusta'):
             with self.subTest(name=name):
-                page = self.graph.search_nodes(name=name, type=TYPES.PERSON)
+                page = self.reader.search_nodes(name=name, type=TYPES.PERSON)
                 self.assertEqual([n['id'] for n in page['nodes']], [person.id])
                 self.assertIsNone(page['next_offset'])
         self.assertEqual(self.graph.find_nodes(name='countess'), [])
         self.assertEqual(self.graph.find_nodes(name='Ada Lovelace'), [person])
-        self.assertEqual(self.graph.search_nodes(name="' OR true //")['nodes'], [])
-        source = self.graph.search_nodes(type=TYPES.SOURCE)['nodes'][0]
+        self.assertEqual(self.reader.search_nodes(name="' OR true //")['nodes'], [])
+        source = self.reader.search_nodes(type=TYPES.SOURCE)['nodes'][0]
         self.assertEqual(source['properties']['provenance'], SOURCE['provenance'])
         self.assertNotIn('body', source['properties'])
 
@@ -474,7 +481,7 @@ class GraphTest(unittest.TestCase):
         found, offset = [], 0
         with patch.object(self.graph, 'query', wraps=self.graph.query) as query:
             while offset is not None:
-                page = self.graph.search_nodes(type=TYPES.PERSON, limit=2, offset=offset)
+                page = self.reader.search_nodes(type=TYPES.PERSON, limit=2, offset=offset)
                 found.extend(n['id'] for n in page['nodes'])
                 self.assertLessEqual(len(page['nodes']), 2)
                 offset = page['next_offset']
@@ -482,7 +489,7 @@ class GraphTest(unittest.TestCase):
                 self.assertIn('SKIP $offset LIMIT $limit', call.args[0])
                 self.assertEqual(call.args[1]['limit'], 3)
         self.assertEqual(found, expected)
-        self.assertEqual(self.graph.search_nodes(type=TYPES.PERSON, offset=5),
+        self.assertEqual(self.reader.search_nodes(type=TYPES.PERSON, offset=5),
                          {'nodes': [], 'next_offset': None})
 
     def test_node_pages_include_incoming_edges_citations_values_and_evidence(self):
@@ -497,7 +504,7 @@ class GraphTest(unittest.TestCase):
         edges, offset = [], 0
         with patch.object(self.graph, 'query', wraps=self.graph.query) as query:
             while offset is not None:
-                page = self.graph.get_node(problem.id, limit=2, offset=offset)
+                page = self.reader.get_node(problem.id, limit=2, offset=offset)
                 self.assertEqual(page['node']['id'], problem.id)
                 self.assertLessEqual(len(page['relationships']), 2)
                 edges.extend(page['relationships'])
@@ -508,7 +515,7 @@ class GraphTest(unittest.TestCase):
                 self.assertIn('SKIP $offset LIMIT $limit', call.args[0])
                 self.assertEqual(call.args[1]['limit'], 3)
         self.assertEqual(len(edges), 5)
-        self.assertEqual(edges, self.graph.get_node(problem.id)['relationships'])
+        self.assertEqual(edges, self.reader.get_node(problem.id)['relationships'])
         owns = next(edge for edge in edges if edge['type'] == 'OWNS')
         self.assertEqual(owns['direction'], 'incoming')
         self.assertEqual(owns['source']['id'], owner.id)
@@ -530,8 +537,8 @@ class GraphTest(unittest.TestCase):
             if edge['evidence']:
                 self.assertEqual(edge['evidence']['source']['id'], self.evidence.id)
                 self.assertNotIn('body', edge['evidence']['source']['properties'])
-        self.assertEqual(self.graph.get_node(problem.id, offset=5)['relationships'], [])
-        source_page = self.graph.get_node(self.evidence.id, limit=1)
+        self.assertEqual(self.reader.get_node(problem.id, offset=5)['relationships'], [])
+        source_page = self.reader.get_node(self.evidence.id, limit=1)
         self.assertNotIn('body', source_page['node']['properties'])
         self.assertEqual(source_page['relationships'][0]['direction'], 'incoming')
         self.assertEqual(source_page['next_offset'], 1)
@@ -541,7 +548,7 @@ class GraphTest(unittest.TestCase):
         source = self.graph.add_node('Unicode', TYPES.SOURCE, {**SOURCE, 'body': body})
         chunks, offset = [], 0
         while offset is not None:
-            page = self.graph.get_source(source.id, offset=offset, limit=3)
+            page = self.reader.get_source(source.id, offset=offset, limit=3)
             self.assertEqual(page['offset'], offset)
             self.assertEqual(page['body'], body[offset:offset + 3])
             self.assertEqual(page['node']['properties']['kind'], 'interview')
@@ -550,17 +557,17 @@ class GraphTest(unittest.TestCase):
             offset = page['next_offset']
         self.assertEqual(''.join(chunks), body)
         for offset in (len(body), len(body) + 3):
-            page = self.graph.get_source(source.id, offset=offset)
+            page = self.reader.get_source(source.id, offset=offset)
             self.assertEqual(page['body'], '')
             self.assertIsNone(page['next_offset'])
-        self.assertEqual(self.graph.get_source(source.id, limit=16000)['body'], body)
+        self.assertEqual(self.reader.get_source(source.id, limit=16000)['body'], body)
 
     def test_read_bounds_and_identifiers_are_validated(self):
         person = self.add('Ada', TYPES.PERSON)
         for read, maximum in (
-            (self.graph.search_nodes, 100),
-            (lambda **kwargs: self.graph.get_node(person.id, **kwargs), 100),
-            (lambda **kwargs: self.graph.get_source(self.evidence.id, **kwargs), 16000),
+            (self.reader.search_nodes, 100),
+            (lambda **kwargs: self.reader.get_node(person.id, **kwargs), 100),
+            (lambda **kwargs: self.reader.get_source(self.evidence.id, **kwargs), 16000),
         ):
             for limit in (0, -1, maximum + 1, True, 1.5, '2', None):
                 with self.subTest(limit=limit, maximum=maximum), self.assertRaises(ValueError):
@@ -569,15 +576,15 @@ class GraphTest(unittest.TestCase):
                 with self.subTest(offset=offset, maximum=maximum), self.assertRaises(ValueError):
                     read(offset=offset)
         for node in ('not-a-uuid', None, 12, str(uuid4())):
-            for read in (self.graph.get_node, self.graph.get_source):
+            for read in (self.reader.get_node, self.reader.get_source):
                 with self.subTest(node=node, read=read), self.assertRaises(ValueError):
                     read(node)
         with self.assertRaisesRegex(ValueError, 'source'):
-            self.graph.get_source(person.id)
+            self.reader.get_source(person.id)
         with self.assertRaises(ValueError):
-            self.graph.search_nodes(type='invented')
+            self.reader.search_nodes(type='invented')
         with self.assertRaises(ValueError):
-            self.graph.search_nodes(name=42)
+            self.reader.search_nodes(name=42)
 
 
 class PersistenceTest(unittest.TestCase):
