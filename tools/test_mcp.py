@@ -12,8 +12,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from tools import workspace
 from tools.mcp_server import create_server
 from tools.ontology.enums import TYPES
-from tools.ontology.graph import Graph
-from tools.ontology.reader import GraphReader
+from tools.ontology.graph import Graph, GraphReader
 
 
 FRAMEWORK = Path(__file__).resolve().parents[1]

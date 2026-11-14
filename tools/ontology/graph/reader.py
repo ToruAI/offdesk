@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from .enums import RELATIONS, TYPES
+from ..enums import RELATIONS, TYPES
 from .graph import Graph
 
 

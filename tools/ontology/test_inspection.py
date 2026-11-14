@@ -2,10 +2,8 @@
 import unittest
 
 from .enums import RELATIONS, TYPES
-from .evidence import ConfirmationEvidence
 from .graph import Graph
-from .integrity import ModelIntegrity
-from .qualification import ProblemQualification
+from .inspection import ConfirmationEvidence, ModelIntegrity, ProblemQualification
 from .nodes import SourceNode, ValueNode
 from ..workflow import EngagementWorkflow
 

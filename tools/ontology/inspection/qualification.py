@@ -1,7 +1,7 @@
 """Discovery gaps and evidence-backed qualification of problems for a POC."""
-from .enums import RELATIONS, TYPES
-from .nodes import ProblemNode, ValueNode
-from .nodes.source import quote_found
+from ..enums import RELATIONS, TYPES
+from ..nodes import ProblemNode, ValueNode
+from ..nodes.source import quote_found
 from .evidence import ConfirmationEvidence
 
 

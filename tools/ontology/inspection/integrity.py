@@ -1,9 +1,9 @@
 """Structural and evidence integrity, regardless of review eligibility."""
 from collections import defaultdict
 
-from .enums import TYPES
-from .nodes import NODE_CLASSES, ProblemNode, ValueNode
-from .relations import relation_errors
+from ..enums import TYPES
+from ..nodes import NODE_CLASSES, ProblemNode, ValueNode
+from ..relations import relation_errors
 
 
 class ModelIntegrity:

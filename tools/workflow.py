@@ -3,12 +3,10 @@ import re
 
 if __package__:
     from .ontology.enums import TYPES
-    from .ontology.integrity import ModelIntegrity
-    from .ontology.qualification import ProblemQualification
+    from .ontology.inspection import ModelIntegrity, ProblemQualification
 else:
     from ontology.enums import TYPES
-    from ontology.integrity import ModelIntegrity
-    from ontology.qualification import ProblemQualification
+    from ontology.inspection import ModelIntegrity, ProblemQualification
 
 DATE_RE = re.compile(r'(\d{4}-\d{2}-\d{2})')
 STAGE_TEXT = {

@@ -4,9 +4,9 @@ from typing import Any
 
 import relate
 
-from .enums import RELATIONS, TYPES
-from .nodes import NODE_CLASSES, Node, ProblemNode, SourceNode, ValueNode
-from .relations import (
+from ..enums import RELATIONS, TYPES
+from ..nodes import NODE_CLASSES, Node, ProblemNode, SourceNode, ValueNode
+from ..relations import (
     RELATION_POLICIES, CitationRelation, ValueOwnershipRelation,
     validate_endpoints, validate_evidence, validate_first_hand,
 )

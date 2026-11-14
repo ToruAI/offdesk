@@ -1,5 +1,5 @@
 """Confirmation validity is independent of whether its evidence is eligible for use."""
-from .nodes import ValueNode
+from ..nodes import ValueNode
 
 
 class ConfirmationEvidence:

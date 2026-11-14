@@ -10,8 +10,7 @@ from uuid import UUID, uuid4
 import relate
 
 from .enums import RELATIONS, TYPES
-from .graph import Graph, node_from_record
-from .reader import GraphReader
+from .graph import Graph, GraphReader, node_from_record
 from .nodes import (
     CompanyNode, DepartmentNode, PersonNode, ProcessNode, SystemNode, ServiceNode,
     MetricNode, MoneyFlowNode, ProblemNode, SolutionNode, TrialNode, SourceNode, ValueNode,

@@ -4,11 +4,11 @@ from contextlib import contextmanager
 from datetime import date
 
 if __package__:
-    from .ontology.qualification import ProblemQualification
+    from .ontology.inspection import ProblemQualification
     from .workflow import DATE_RE, EngagementWorkflow
     from .ontology.graph import Graph
 else:
-    from ontology.qualification import ProblemQualification
+    from ontology.inspection import ProblemQualification
     from workflow import DATE_RE, EngagementWorkflow
     from ontology.graph import Graph
 

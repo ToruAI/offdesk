@@ -21,14 +21,12 @@ from pathlib import Path
 
 if __package__:
     from . import workspace
-    from .ontology.integrity import ModelIntegrity
-    from .ontology.qualification import ProblemQualification
+    from .ontology.inspection import ModelIntegrity, ProblemQualification
     from .workflow import EngagementWorkflow
     from .ontology.nodes.value import VALUE_KEYS, number
 else:
     import workspace
-    from ontology.integrity import ModelIntegrity
-    from ontology.qualification import ProblemQualification
+    from ontology.inspection import ModelIntegrity, ProblemQualification
     from workflow import EngagementWorkflow
     from ontology.nodes.value import VALUE_KEYS, number
 
