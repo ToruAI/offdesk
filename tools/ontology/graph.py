@@ -7,7 +7,10 @@ import relate
 
 from .enums import RELATIONS, TYPES
 from .nodes import NODE_CLASSES, Node, ProblemNode, SourceNode, ValueNode
-from .relations import RELATION_ENDPOINTS
+from .relations import (
+    RELATION_POLICIES, CitationRelation, ValueOwnershipRelation,
+    validate_endpoints, validate_evidence, validate_first_hand,
+)
 
 
 def node_from_record(record) -> Node:
@@ -47,44 +50,6 @@ class Graph:
         """Execute native Cypher eagerly; raw writes bypass application validation."""
         return list(self._conn.execute(statement, params or {}))
 
-    @contextmanager
-    def _transaction(self):
-        if self._read_only:
-            raise relate.OperationalError('Graph is read-only')
-        self._conn.autocommit = False
-        try:
-            yield
-            self._conn.commit()
-        except BaseException:
-            self._conn.rollback()
-            raise
-        finally:
-            self._conn.autocommit = True
-
-    def _get(self, node):
-        rows = self.query('MATCH (n:FdeNode {id: $id}) RETURN n', {'id': node})
-        if not rows:
-            raise ValueError('Node must exist in this store')
-        return node_from_record(rows[0]['n'])
-
-    def _evidence(self, source, quote):
-        node = self._get(source)
-        if not isinstance(node, SourceNode):
-            raise ValueError('Evidence needs an existing source and a quote found in its body')
-        node.validate_evidence(quote)
-        return node
-
-    def _create(self, node):
-        self.query('CREATE (n:FdeNode:$($type)) SET n = $properties',
-                   {'type': node.type, 'properties': node.properties})
-
-    def _citation(self, node, source, quote):
-        self.query(
-            'MATCH (n:FdeNode {id: $node}), (s:source {id: $source}) '
-            'MERGE (n)-[:SOURCED_FROM {quote: $quote}]->(s)',
-            {'node': node, 'source': source, 'quote': quote},
-        )
-
     def add_node(self, name: str, type: TYPES, meta: dict[str, Any], *,
                  source: str | None = None, quote: str | None = None) -> Node:
         node = NODE_CLASSES[TYPES(type)](name, meta, source=source, quote=quote)
@@ -97,21 +62,6 @@ class Graph:
             if source is not None:
                 self._citation(node.id, source, quote)
         return node
-
-    def _value_slot(self, problem, kind, value=None):
-        ProblemNode.validate_value_owner(self._get(problem))
-        rows = self.query(
-            'MATCH (p:problem {id: $problem})-[:HAS_VALUE]->(v) '
-            'WHERE v.kind = $kind AND ($value IS NULL OR v.id <> $value) RETURN v.id AS id',
-            {'problem': problem, 'kind': kind, 'value': value},
-        )
-        ProblemNode.validate_value_attachment(duplicate=bool(rows))
-        other_owners = value is not None and self.query(
-            'MATCH (p)-[:HAS_VALUE]->(v:value {id: $value}) '
-            'WHERE p.id <> $problem RETURN p.id AS id',
-            {'value': value, 'problem': problem},
-        )
-        ProblemNode.validate_value_attachment(other_owner=bool(other_owners))
 
     def add_value(self, problem: str, kind: str, meta: dict[str, Any], *,
                   source: str, quote: str) -> ValueNode:
@@ -130,43 +80,34 @@ class Graph:
             )
         return node
 
-    @staticmethod
-    def _endpoints(source, target, relation):
-        starts, ends = RELATION_ENDPOINTS[relation]
-        if source.type not in starts or target.type not in ends:
-            raise ValueError(f'Invalid endpoints for {relation}: {source.type} -> {target.type}')
-
     def link_node(self, source: str, target: str, relation: RELATIONS, *,
                   quote: str | None = None, source_id: str | None = None,
                   first_hand: bool = False) -> Node:
         relation = RELATIONS(relation)
-        if not isinstance(first_hand, bool):
-            raise ValueError('first_hand must be a boolean')
+        policy = RELATION_POLICIES[relation]
+        validate_first_hand(first_hand)
         with self._transaction():
             node, destination = self._get(source), self._get(target)
-            self._endpoints(node, destination, relation)
-            if relation == RELATIONS.SOURCED_FROM:
-                if source_id is not None or first_hand:
-                    raise ValueError('Citation evidence is its target; first_hand belongs to domain links')
-                self._evidence(target, quote)
-                self._citation(source, target, quote)
-            elif relation == RELATIONS.HAS_VALUE:
-                if source_id is not None or quote is not None or first_hand:
-                    raise ValueError('HAS_VALUE is structural; cite the value itself')
+            validate_endpoints(node, destination, relation)
+            evidence_id = policy.evidence_id(target, source_id, quote, first_hand)
+            if policy is ValueOwnershipRelation:
                 self._value_slot(source, destination.properties['kind'], target)
                 self.query(
                     'MATCH (p:problem {id: $source}), (v:value {id: $target}) '
                     'MERGE (p)-[:HAS_VALUE]->(v)', {'source': source, 'target': target},
                 )
             else:
-                self._evidence(source_id, quote)
-                self.query(
-                    'MATCH (n:FdeNode {id: $source}), (t:FdeNode {id: $target}) '
-                    'MERGE (n)-[r:$($relation) {source_id: $source_id, quote: $quote}]->(t) '
-                    'SET r.first_hand = $first_hand',
-                    {'source': source, 'target': target, 'relation': relation,
-                     'source_id': source_id, 'quote': quote, 'first_hand': first_hand},
-                )
+                self._evidence(evidence_id, quote)
+                if policy is CitationRelation:
+                    self._citation(source, target, quote)
+                else:
+                    self.query(
+                        'MATCH (n:FdeNode {id: $source}), (t:FdeNode {id: $target}) '
+                        'MERGE (n)-[r:$($relation) {source_id: $source_id, quote: $quote}]->(t) '
+                        'SET r.first_hand = $first_hand',
+                        {'source': source, 'target': target, 'relation': relation,
+                         'source_id': source_id, 'quote': quote, 'first_hand': first_hand},
+                    )
         return node
 
     def find_nodes(self, *, name: str | None = None, type: TYPES | None = None,
@@ -188,49 +129,6 @@ class Graph:
             {'name': name, 'type': type, 'related_to': related_to, 'relation': relation},
         )
         return [node_from_record(row['n']) for row in rows]
-
-    @staticmethod
-    def _page(limit, offset, maximum=100):
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= maximum:
-            raise ValueError(f'limit must be an integer between 1 and {maximum}')
-        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
-            raise ValueError('offset must be a nonnegative integer')
-
-    @staticmethod
-    def _node_id(node):
-        if not isinstance(node, str):
-            raise ValueError('node must be a UUID string')
-        try:
-            return str(UUID(node))
-        except ValueError:
-            raise ValueError('node must be a UUID string') from None
-
-    @staticmethod
-    def _summary_projection(variable):
-        # Project metadata in Cypher so even a single large source stays out of the response.
-        return (
-            f'{{labels: labels({variable}), properties: '
-            f"{{key IN [key IN keys({variable}) WHERE key <> 'body'] | key: {variable}[key]}}}}"
-        )
-
-    @staticmethod
-    def _summary(record):
-        labels = [label for label in record['labels'] if label != 'FdeNode']
-        if len(labels) != 1:
-            raise ValueError('Nodes must have exactly one ontology type')
-        properties = record['properties']
-        return {'id': properties['id'], 'type': TYPES(labels[0]).value,
-                'name': properties['name'], 'properties': properties}
-
-    def _node_summary(self, node):
-        rows = self.query(
-            'MATCH (n:FdeNode {id: $id}) '
-            f'RETURN {self._summary_projection("n")} AS node LIMIT 1',
-            {'id': node},
-        )
-        if not rows:
-            raise ValueError('Node must exist in this store')
-        return self._summary(rows[0]['node'])
 
     def search_nodes(self, *, name: str | None = None, type: TYPES | None = None,
                      limit: int = 50, offset: int = 0) -> dict:
@@ -303,6 +201,125 @@ class Graph:
         return {'node': summary, 'body': row['body'], 'offset': offset,
                 'next_offset': offset + limit if offset + limit < row['length'] else None}
 
+    def update_node(self, node: str, changes: dict[str, Any]) -> Node:
+        Node.validate_changes(changes)
+        with self._transaction():
+            current = self._get(node)
+            updated = current.updated(changes)
+            if isinstance(current, SourceNode):
+                self._source_update(current, updated)
+            if updated.type != current.type:
+                for row in self.query(
+                    'MATCH (a)-[r]->(b) WHERE a.id = $id OR b.id = $id '
+                    'RETURN a, b, type(r) AS relation', {'id': node},
+                ):
+                    a, b = node_from_record(row['a']), node_from_record(row['b'])
+                    validate_endpoints(updated if a.id == node else a,
+                                       updated if b.id == node else b, RELATIONS(row['relation']))
+            if isinstance(updated, ValueNode):
+                self._value_update(updated)
+            rows = self.query(
+                'MATCH (n:FdeNode {id: $id}) REMOVE n:$($old_type) '
+                'SET n:$($type) SET n = $properties RETURN n',
+                {'id': node, 'old_type': current.type, 'type': updated.type, 'properties': updated.properties},
+            )
+            result = node_from_record(rows[0]['n'])
+        return result
+
+    @contextmanager
+    def _transaction(self):
+        if self._read_only:
+            raise relate.OperationalError('Graph is read-only')
+        self._conn.autocommit = False
+        try:
+            yield
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
+        finally:
+            self._conn.autocommit = True
+
+    def _get(self, node):
+        rows = self.query('MATCH (n:FdeNode {id: $id}) RETURN n', {'id': node})
+        if not rows:
+            raise ValueError('Node must exist in this store')
+        return node_from_record(rows[0]['n'])
+
+    def _evidence(self, source, quote):
+        node = self._get(source)
+        validate_evidence(node, quote)
+        return node
+
+    def _create(self, node):
+        self.query('CREATE (n:FdeNode:$($type)) SET n = $properties',
+                   {'type': node.type, 'properties': node.properties})
+
+    def _citation(self, node, source, quote):
+        self.query(
+            'MATCH (n:FdeNode {id: $node}), (s:source {id: $source}) '
+            'MERGE (n)-[:SOURCED_FROM {quote: $quote}]->(s)',
+            {'node': node, 'source': source, 'quote': quote},
+        )
+
+    def _value_slot(self, problem, kind, value=None):
+        ProblemNode.validate_value_owner(self._get(problem))
+        rows = self.query(
+            'MATCH (p:problem {id: $problem})-[:HAS_VALUE]->(v) '
+            'WHERE v.kind = $kind AND ($value IS NULL OR v.id <> $value) RETURN v.id AS id',
+            {'problem': problem, 'kind': kind, 'value': value},
+        )
+        ProblemNode.validate_value_attachment(duplicate=bool(rows))
+        other_owners = value is not None and self.query(
+            'MATCH (p)-[:HAS_VALUE]->(v:value {id: $value}) '
+            'WHERE p.id <> $problem RETURN p.id AS id',
+            {'value': value, 'problem': problem},
+        )
+        ProblemNode.validate_value_attachment(other_owner=bool(other_owners))
+
+    @staticmethod
+    def _page(limit, offset, maximum=100):
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= maximum:
+            raise ValueError(f'limit must be an integer between 1 and {maximum}')
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError('offset must be a nonnegative integer')
+
+    @staticmethod
+    def _node_id(node):
+        if not isinstance(node, str):
+            raise ValueError('node must be a UUID string')
+        try:
+            return str(UUID(node))
+        except ValueError:
+            raise ValueError('node must be a UUID string') from None
+
+    @staticmethod
+    def _summary_projection(variable):
+        # Project metadata in Cypher so even a single large source stays out of the response.
+        return (
+            f'{{labels: labels({variable}), properties: '
+            f"{{key IN [key IN keys({variable}) WHERE key <> 'body'] | key: {variable}[key]}}}}"
+        )
+
+    @staticmethod
+    def _summary(record):
+        labels = [label for label in record['labels'] if label != 'FdeNode']
+        if len(labels) != 1:
+            raise ValueError('Nodes must have exactly one ontology type')
+        properties = record['properties']
+        return {'id': properties['id'], 'type': TYPES(labels[0]).value,
+                'name': properties['name'], 'properties': properties}
+
+    def _node_summary(self, node):
+        rows = self.query(
+            'MATCH (n:FdeNode {id: $id}) '
+            f'RETURN {self._summary_projection("n")} AS node LIMIT 1',
+            {'id': node},
+        )
+        if not rows:
+            raise ValueError('Node must exist in this store')
+        return self._summary(rows[0]['node'])
+
     def _confirm(self, node):
         if not node.is_confirmed(node.properties):
             return
@@ -332,27 +349,3 @@ class Graph:
         self._value_slot(owners[0]['id'], node.properties['kind'], node.id)
         self._confirm(node)
 
-    def update_node(self, node: str, changes: dict[str, Any]) -> Node:
-        Node.validate_changes(changes)
-        with self._transaction():
-            current = self._get(node)
-            updated = current.updated(changes)
-            if isinstance(current, SourceNode):
-                self._source_update(current, updated)
-            if updated.type != current.type:
-                for row in self.query(
-                    'MATCH (a)-[r]->(b) WHERE a.id = $id OR b.id = $id '
-                    'RETURN a, b, type(r) AS relation', {'id': node},
-                ):
-                    a, b = node_from_record(row['a']), node_from_record(row['b'])
-                    self._endpoints(updated if a.id == node else a,
-                                    updated if b.id == node else b, RELATIONS(row['relation']))
-            if isinstance(updated, ValueNode):
-                self._value_update(updated)
-            rows = self.query(
-                'MATCH (n:FdeNode {id: $id}) REMOVE n:$($old_type) '
-                'SET n:$($type) SET n = $properties RETURN n',
-                {'id': node, 'old_type': current.type, 'type': updated.type, 'properties': updated.properties},
-            )
-            result = node_from_record(rows[0]['n'])
-        return result

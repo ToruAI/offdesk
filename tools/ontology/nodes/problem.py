@@ -5,6 +5,13 @@ from .base import Node
 class ProblemNode(Node):
     type = TYPES.PROBLEM
 
+    @classmethod
+    def integrity_errors(cls, properties, facts):
+        errors = super().integrity_errors(properties, facts)
+        errors.extend(f'duplicate value component {kind}'
+                      for kind, count in facts.get('components', ()) if count > 1)
+        return errors
+
     @staticmethod
     def validate_value_owner(owner):
         if not isinstance(owner, ProblemNode):

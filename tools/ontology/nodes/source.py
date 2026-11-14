@@ -23,11 +23,6 @@ class SourceNode(Node):
     type = TYPES.SOURCE
     fixed_type = True
 
-    @staticmethod
-    def _creation_evidence(source, quote):
-        if source is not None or quote is not None:
-            raise ValueError('Sources cannot cite other nodes')
-
     @classmethod
     def validate_properties(cls, properties):
         errors = super().validate_properties(properties)
@@ -46,6 +41,10 @@ class SourceNode(Node):
             errors.append('interview consent must be true')
         return errors
 
+    @classmethod
+    def integrity_errors(cls, properties, facts):
+        return []
+
     def matches_quote(self, quote):
         return quote_found(self.properties.get('body'), quote)
 
@@ -62,3 +61,9 @@ class SourceNode(Node):
     def validate_content_change(self, properties, *, cited):
         if cited and self.content_changed(properties):
             raise ValueError('Cited source content and provenance are immutable')
+
+    @staticmethod
+    def _creation_evidence(source, quote):
+        if source is not None or quote is not None:
+            raise ValueError('Sources cannot cite other nodes')
+

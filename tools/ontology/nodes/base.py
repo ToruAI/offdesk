@@ -24,14 +24,6 @@ class Node:
         if errors:
             raise ValueError('; '.join(errors))
 
-    @staticmethod
-    def _creation_evidence(source, quote):
-        if not isinstance(source, str) or not source or not isinstance(quote, str) or not quote.strip():
-            raise ValueError('Model nodes need a source and quote')
-
-    def _creation_properties(self, name, meta):
-        return {**meta, 'id': str(uuid4()), 'name': name, 'review': 'proposed'}
-
     @classmethod
     def validate_properties(cls, properties):
         errors = []
@@ -44,6 +36,13 @@ class Node:
         if not isinstance(properties.get('review'), str) or properties['review'] not in REVIEW:
             errors.append('review must be proposed, approved or rejected')
         return errors
+
+    @classmethod
+    def integrity_errors(cls, properties, facts):
+        """Inspect supplied structural facts; validate_properties checks record fields separately."""
+        if facts.get('has_source') is False:
+            return ['no sources — every node needs at least one source with a quote']
+        return []
 
     @staticmethod
     def validate_changes(changes):
@@ -81,3 +80,12 @@ class Node:
 
     def __repr__(self):
         return f'{self.__class__.__qualname__}(type={self.type!r}, properties={self.properties!r})'
+
+    @staticmethod
+    def _creation_evidence(source, quote):
+        if not isinstance(source, str) or not source or not isinstance(quote, str) or not quote.strip():
+            raise ValueError('Model nodes need a source and quote')
+
+    def _creation_properties(self, name, meta):
+        return {**meta, 'id': str(uuid4()), 'name': name, 'review': 'proposed'}
+

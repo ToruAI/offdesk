@@ -10,40 +10,6 @@ class ProblemQualification:
         self.graph = graph
         self.evidence = ConfirmationEvidence(graph)
 
-    def _query(self, statement, **params):
-        return self.graph.query(statement, {'rejected': 'rejected', **params})
-
-    @staticmethod
-    def _active(*names):
-        return ' AND '.join(f'({n}.review IS NULL OR {n}.review <> $rejected)' for n in names)
-
-    def _exists(self, pattern, names, *, where='true', **params):
-        return bool(self._query(f'MATCH {pattern} WHERE {self._active(*names)} AND ({where}) RETURN 1 AS found LIMIT 1', **params))
-
-    def _nodes(self, kind):
-        return [row['properties'] for row in self._query(
-            f'MATCH (n) WHERE $kind IN labels(n) AND {self._active("n")} RETURN properties(n) AS properties ORDER BY n.name, n.id', kind=kind)]
-
-    def _values(self, problem):
-        rows = self._query(f'''MATCH (p:problem {{id: $id}})-[r:HAS_VALUE]->(v:value)
-            WHERE {self._active('p', 'r', 'v')} RETURN properties(v) AS value''', id=problem)
-        # A duplicate component is invalid, not an arbitrary winner for readiness.
-        values = {}
-        for row in rows:
-            value = row['value']
-            kind = value.get('kind')
-            if isinstance(kind, str):
-                values[kind] = None if kind in values else value
-        return {kind: value for kind, value in values.items()
-                if value is not None and value.get('verdict') != 'artifact'}
-
-    def _responsible(self, problem, relation):
-        rows = self._query(f'''MATCH (p:person)-[r]->(n {{id: $id}}), (s:source)
-            WHERE type(r) = $relation AND r.first_hand = $first_hand AND s.id = r.source_id
-            AND {self._active('p', 'r', 'n', 's')} RETURN s.body AS body, r.quote AS quote''',
-            id=problem, relation=relation, first_hand=True)
-        return any(quote_found(row['body'], row['quote']) for row in rows)
-
     def gaps(self):
         """Find depth and breadth gaps without materializing an application graph snapshot."""
         out = []
@@ -126,4 +92,39 @@ class ProblemQualification:
                 missing.append('kind one_off or persistent')
             out.append({'id': pid, 'title': problem.get('name', pid), 'missing': missing})
         return out
+
+    def _query(self, statement, **params):
+        return self.graph.query(statement, {'rejected': 'rejected', **params})
+
+    @staticmethod
+    def _active(*names):
+        return ' AND '.join(f'({n}.review IS NULL OR {n}.review <> $rejected)' for n in names)
+
+    def _exists(self, pattern, names, *, where='true', **params):
+        return bool(self._query(f'MATCH {pattern} WHERE {self._active(*names)} AND ({where}) RETURN 1 AS found LIMIT 1', **params))
+
+    def _nodes(self, kind):
+        return [row['properties'] for row in self._query(
+            f'MATCH (n) WHERE $kind IN labels(n) AND {self._active("n")} RETURN properties(n) AS properties ORDER BY n.name, n.id', kind=kind)]
+
+    def _values(self, problem):
+        rows = self._query(f'''MATCH (p:problem {{id: $id}})-[r:HAS_VALUE]->(v:value)
+            WHERE {self._active('p', 'r', 'v')} RETURN properties(v) AS value''', id=problem)
+        # A duplicate component is invalid, not an arbitrary winner for readiness.
+        values = {}
+        for row in rows:
+            value = row['value']
+            kind = value.get('kind')
+            if isinstance(kind, str):
+                values[kind] = None if kind in values else value
+        return {kind: value for kind, value in values.items()
+                if value is not None and value.get('verdict') != 'artifact'}
+
+    def _responsible(self, problem, relation):
+        rows = self._query(f'''MATCH (p:person)-[r]->(n {{id: $id}}), (s:source)
+            WHERE type(r) = $relation AND r.first_hand = $first_hand AND s.id = r.source_id
+            AND {self._active('p', 'r', 'n', 's')} RETURN s.body AS body, r.quote AS quote''',
+            id=problem, relation=relation, first_hand=True)
+        return any(quote_found(row['body'], row['quote']) for row in rows)
+
 

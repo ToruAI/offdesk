@@ -2,6 +2,7 @@
 import unittest
 
 from .enums import RELATIONS, TYPES
+from .evidence import ConfirmationEvidence
 from .graph import Graph
 from .integrity import ModelIntegrity
 from .qualification import ProblemQualification
@@ -167,6 +168,84 @@ class InspectionTest(unittest.TestCase):
         for fragment in ('numeric', 'verdict', 'review', 'source body'):
             self.assertTrue(any(fragment in error for error in errors), (fragment, errors))
         self.assertEqual(self.workflow.stage()['poc_ready'], [])
+
+    def test_confirmation_matching_is_shared_by_mutation_and_inspection(self):
+        _, _, _, values = self.ready_problem()
+        value = self.graph.find_nodes(name=values['frequency'].name)[0]
+        evidence = ConfirmationEvidence(self.graph)
+        cases = (
+            ({'verification_source': values['annual_loss'].id}, {}, self.quote),
+            ({'verified_by': ' ANALYST '}, {}, self.quote),
+            ({}, {'kind': 'document'}, self.quote),
+            ({}, {'body': 'A different export.'}, self.quote),
+            ({}, {'date': 'invalid'}, self.quote),
+            ({}, {}, f' {self.quote} '),
+        )
+        for changes, source_changes, quote in cases:
+            with self.subTest(changes=changes, source_changes=source_changes, quote=quote):
+                self.graph.query('''MATCH (v {id: $value})-[r:SOURCED_FROM]->(s {id: $source})
+                    SET v += $changes, s += $source_changes, r.quote = $quote''', {
+                        'value': value.id, 'source': self.source.id, 'changes': changes,
+                        'source_changes': source_changes, 'quote': quote,
+                    })
+                current = self.graph.find_nodes(name=value.name)[0]
+                source = {**self.source.properties, **source_changes}
+                self.assertFalse(current.matches_verification(source, quote))
+                with self.assertRaisesRegex(ValueError, 'Confirmation needs its verification citation'):
+                    current.validate_confirmation([(source, quote)])
+                self.assertFalse(evidence.is_valid(current.properties))
+                self.assertIn(
+                    f'{value.id}: confirmed value needs matching document or data evidence with a valid quote',
+                    self.integrity.validate()[0],
+                )
+                self.graph.query('''MATCH (v {id: $value})-[r:SOURCED_FROM]->(s {id: $source})
+                    SET v += $properties, s += $source_properties, r.quote = $quote''', {
+                        'value': value.id, 'source': self.source.id, 'properties': value.properties,
+                        'source_properties': self.source.properties, 'quote': self.quote,
+                    })
+
+    def test_rejected_verification_citation_remains_valid_but_ineligible(self):
+        _, _, _, values = self.ready_problem()
+        value = self.graph.find_nodes(name=values['frequency'].name)[0]
+        self.graph.query('MATCH (v {id: $id})-[r:SOURCED_FROM]->() SET r.review = $review',
+                         {'id': value.id, 'review': 'rejected'})
+        self.assertTrue(value.matches_verification(self.source.properties, self.quote))
+        value.validate_confirmation([(self.source.properties, self.quote)])
+        evidence = ConfirmationEvidence(self.graph)
+        self.assertTrue(evidence.is_valid(value.properties))
+        self.assertFalse(evidence.is_eligible(value.properties))
+        self.assertEqual(self.integrity.validate(), ([], []))
+
+    def test_malformed_labels_preserve_component_owner_and_identity_diagnostics(self):
+        problem, _, _, values = self.ready_problem()
+        value = values['frequency']
+        self.graph.query('''MATCH (p {id: $problem}), (v {id: $value})
+            SET p:alien, v:alien CREATE (p)-[:HAS_VALUE]->(v)''',
+                         {'problem': problem.id, 'value': value.id})
+        self.graph.query('CREATE (:value:alien {name: $name}), (:alien {id: $id})',
+                         {'name': 'Malformed orphan', 'id': self.source.id})
+        errors, _ = self.integrity.validate()
+        for expected in (
+                f'{problem.id}: duplicate value component frequency',
+                f'{value.id}: value must belong to exactly one problem (found 2)',
+                'None: value must belong to exactly one problem (found 0)',
+                f'{self.source.id}: duplicate identity (2 nodes)',
+                '<missing id>: missing FdeNode identity label'):
+            self.assertIn(expected, errors)
+        for nid in (problem.id, value.id, '<missing id>'):
+            self.assertTrue(any(error.startswith(f'{nid}: unknown or ambiguous node type')
+                                for error in errors), errors)
+
+    def test_malformed_unhashable_identity_still_inspects_its_citations(self):
+        self.graph.query('''MATCH (s {id: $source})
+            CREATE (n:company {id: $id, name: $name, review: $review}),
+                (n)-[:SOURCED_FROM {quote: $quote}]->(s)''', {
+                    'source': self.source.id, 'id': ['invalid'], 'name': 'Malformed identity',
+                    'review': 'proposed', 'quote': self.quote,
+                })
+        errors, _ = self.integrity.validate()
+        self.assertIn("['invalid']: id must be a UUID", errors)
+        self.assertFalse(any('no sources' in error for error in errors), errors)
 
     def test_breadth_queries_ignore_rejected_nodes_and_edges(self):
         self.add('Acme', TYPES.COMPANY)

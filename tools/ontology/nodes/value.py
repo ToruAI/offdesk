@@ -24,11 +24,6 @@ class ValueNode(Node):
     type = TYPES.VALUE
     fixed_type = True
 
-    def _creation_properties(self, name, meta):
-        if meta.get('verdict', 'unverified') != 'unverified':
-            raise ValueError('New values must start unverified')
-        return {**super()._creation_properties(name, meta), 'verdict': 'unverified'}
-
     @classmethod
     def validate_properties(cls, properties):
         errors = super().validate_properties(properties)
@@ -74,15 +69,28 @@ class ValueNode(Node):
     def validate_confirmation(self, citations):
         if self.properties.get('verdict') != 'confirmed':
             return
-        if not any(
-            source.get('id') == self.properties['verification_source']
-            and source.get('kind') == self.properties['basis']
-            and quote == self.properties['verification_quote']
-            and quote_found(source.get('body'), quote)
-            and not SourceNode.validate_properties(source)
-            for source, quote in citations
-        ):
+        if not any(self.matches_verification(source, quote) for source, quote in citations):
             raise ValueError('Confirmation needs its verification citation with matching document/data basis')
+
+    def matches_verification(self, source, quote):
+        return (self.is_confirmed(self.properties)
+                and source.get('id') == self.properties['verification_source']
+                and source.get('kind') == self.properties['basis']
+                and quote == self.properties['verification_quote']
+                and quote_found(source.get('body'), quote)
+                and not SourceNode.validate_properties(source))
+
+    @classmethod
+    def integrity_errors(cls, properties, facts):
+        errors = super().integrity_errors(properties, facts)
+        if properties.get('verdict') == 'confirmed':
+            node = cls.__new__(cls)
+            node.properties = properties
+            if not any(node.matches_verification(source, quote) for source, quote in facts['citations']):
+                errors.append('confirmed value needs matching document or data evidence with a valid quote')
+        if 'owner_count' in facts and facts['owner_count'] != 1:
+            errors.append(f'value must belong to exactly one problem (found {facts["owner_count"]})')
+        return errors
 
     @staticmethod
     def has_range(properties):
@@ -94,3 +102,9 @@ class ValueNode(Node):
     def is_confirmed(cls, properties):
         return bool(properties and properties.get('verdict') == 'confirmed'
                     and not cls.validate_properties(properties))
+
+    def _creation_properties(self, name, meta):
+        if meta.get('verdict', 'unverified') != 'unverified':
+            raise ValueError('New values must start unverified')
+        return {**super()._creation_properties(name, meta), 'verdict': 'unverified'}
+
