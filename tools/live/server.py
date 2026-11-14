@@ -45,6 +45,9 @@ CARD_STATES = {'open', 'asked', 'later', 'skipped'}
 # the repository (cwd); Bash runs only what is listed; anything else is denied, never prompted.
 ALLOWED_TOOLS = [
     'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebFetch',
+    'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_node',
+    'mcp__fde__get_source', 'mcp__fde__inspect', 'mcp__fde__add_node',
+    'mcp__fde__add_value', 'mcp__fde__link_node', 'mcp__fde__update_node',
     'Bash(uv run python *)', f'Bash(uv run --project {FRAMEWORK} python *)',
     'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
     'Bash(python3 .claude/skills/krs/scripts/*)', 'Bash(python3 */krs/scripts/*)',
@@ -66,7 +69,8 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 ```
   The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
 - When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client graph/, each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); unknowns are "nie wiemy", never guessed.
-- Read and author through the Python Graph API, never edit graph/ storage files. Read contracts in tools/ontology first. For a bounded read run `uv run --project {framework} python -c 'import sys; sys.path.insert(0, "{framework}"); from tools.ontology.graph import Graph; exec("with Graph(\\"{client}/graph\\", read_only=True) as graph:\\n print(graph.query(\\"MATCH (n:FdeNode) RETURN properties(n) AS node LIMIT 50\\"))")'`. Author with a short-lived writable Graph and add_node/update_node/link_node/add_value, never raw storage edits. Close the writer before Git commits; commit durable snapshots and WAL together, never lease/lock files. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
+- Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_schema, then find_nodes (name or aliases), get_node (UUID, relationships and evidence), and get_source (bounded source text). Follow next_offset for more results. Use inspect for integrity, gaps, poc or stage. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
+- MCP calls close their graph connections before returning. Finish writes before rendering with `uv run --project {framework} python {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
 - Keep it light: no long analyses here; heavy work goes to requests/.
 """
@@ -376,8 +380,14 @@ class Live:
         return flag in self.claude_help
 
     def chat_cmd(self, sess):
+        mcp_config = {'mcpServers': {'fde': {
+            'command': 'uv',
+            'args': ['--project', str(FRAMEWORK), 'python',
+                     str(FRAMEWORK / 'tools' / 'mcp_server.py'), str(self.client.resolve())],
+        }}}
         cmd = [self.claude, '-p', '--output-format', 'stream-json', '--verbose',
                '--permission-mode', 'acceptEdits', '--allowedTools', *ALLOWED_TOOLS, '--disallowedTools', *DENIED_TOOLS,
+               '--mcp-config', json.dumps(mcp_config),
                '--append-system-prompt', LIVE_PROMPT.format(client=self.client_rel(), framework=FRAMEWORK)]
         if os.environ.get('FDE_LIVE_MODEL'):
             cmd += ['--model', os.environ['FDE_LIVE_MODEL']]

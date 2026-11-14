@@ -1,8 +1,10 @@
 """Network-free workspace and live refresh checks using real Relate stores."""
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -113,6 +115,53 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.app.poll(last)
         self.assertNotEqual(last['model'], old_revision)
         self.assertIn('map', [call.args[0] for call in self.app.hub.send.call_args_list])
+
+    def test_chat_mcp_config_is_scoped_to_client(self):
+        self.app.claude = 'claude'
+        self.app.claude_help = '--permission-prompts'
+        self.app.repo = self.client.parent
+        for client in (self.client, self.client / 'another client'):
+            self.app.client = client
+            cmd = self.app.chat_cmd({'session_id': 'test-session', 'started': False})
+            config = json.loads(cmd[cmd.index('--mcp-config') + 1])
+            self.assertEqual(config, {'mcpServers': {'fde': {
+                'command': 'uv',
+                'args': ['--project', str(server.FRAMEWORK), 'python',
+                         str(server.FRAMEWORK / 'tools' / 'mcp_server.py'),
+                         str(client.resolve())],
+            }}})
+            allowed = cmd[cmd.index('--allowedTools') + 1:cmd.index('--disallowedTools')]
+            self.assertEqual({tool for tool in allowed if tool.startswith('mcp__')}, {
+                'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_node',
+                'mcp__fde__get_source', 'mcp__fde__inspect', 'mcp__fde__add_node',
+                'mcp__fde__add_value', 'mcp__fde__link_node', 'mcp__fde__update_node',
+            })
+            self.assertEqual(cmd[cmd.index('--permission-prompts') + 1], 'none')
+            self.assertNotIn('--dangerously-skip-permissions', cmd)
+
+    def test_analysis_has_no_graph_tools(self):
+        self.app.claude = 'claude'
+        self.app.claude_help = '--strict-mcp-config --safe-mode'
+        self.app.analysis_model = 'sonnet'
+        self.app.live = self.client
+        self.app.lock = threading.RLock()
+        self.app.transcript_file = Mock(return_value=self.client / 'transcript.jsonl')
+        self.app.spans = Mock(return_value=[{
+            't0': 0, 't1': 1000,
+            'text': 'A sufficiently long transcript fragment for analysis to run.',
+        }])
+        self.app.cards = Mock(return_value=[])
+        self.app.add_cards = Mock(return_value=[])
+        with patch.object(server.subprocess, 'run', return_value=Mock(
+                returncode=0, stdout='{"structured_output": {"cards": []}}')) as run:
+            self.assertTrue(self.app._analyse(False)['ok'])
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[cmd.index('--tools') + 1], '')
+        self.assertIn('--strict-mcp-config', cmd)
+        self.assertIn('--safe-mode', cmd)
+        self.assertNotIn('--mcp-config', cmd)
+        self.assertNotIn('--allowedTools', cmd)
+        self.assertFalse(any('mcp__fde__' in arg for arg in cmd))
 
     def test_analysis_propagates_graph_errors_without_llm(self):
         self.app.claude = 'unused'

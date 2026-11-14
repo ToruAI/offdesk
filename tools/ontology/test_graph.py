@@ -1,4 +1,4 @@
-"""Run the graph mutation contract: uv run python -m tools.ontology.test_graph."""
+"""Run graph mutation and paginated read contracts: uv run python -m tools.ontology.test_graph."""
 import subprocess
 import sys
 import unittest
@@ -281,6 +281,132 @@ class GraphTest(unittest.TestCase):
         updated = self.graph.update_node(node.id, {'tags': None})
         self.assertNotIn('tags', updated.properties)
         self.assertEqual(updated.id, node.id)
+
+    def test_search_matches_names_and_aliases_without_changing_find_nodes(self):
+        person = self.add('Ada Lovelace', TYPES.PERSON, aliases=['Countess', 'Augusta'])
+        self.add('Countess engine', TYPES.SYSTEM)
+        for name in ('ADA', 'lovel', 'COUNTESS', 'augusta'):
+            with self.subTest(name=name):
+                page = self.graph.search_nodes(name=name, type=TYPES.PERSON)
+                self.assertEqual([n['id'] for n in page['nodes']], [person.id])
+                self.assertIsNone(page['next_offset'])
+        self.assertEqual(self.graph.find_nodes(name='countess'), [])
+        self.assertEqual(self.graph.find_nodes(name='Ada Lovelace'), [person])
+        self.assertEqual(self.graph.search_nodes(name="' OR true //")['nodes'], [])
+        source = self.graph.search_nodes(type=TYPES.SOURCE)['nodes'][0]
+        self.assertEqual(source['properties']['provenance'], SOURCE['provenance'])
+        self.assertNotIn('body', source['properties'])
+
+    def test_search_pages_duplicate_names_stably_in_the_query(self):
+        people = [self.add(name, TYPES.PERSON) for name in ('beta', 'Ada', 'ada', 'Ada', 'Zed')]
+        expected = [n.id for n in sorted(people, key=lambda n: (n.name.lower(), n.id))]
+        found, offset = [], 0
+        with patch.object(self.graph, 'query', wraps=self.graph.query) as query:
+            while offset is not None:
+                page = self.graph.search_nodes(type=TYPES.PERSON, limit=2, offset=offset)
+                found.extend(n['id'] for n in page['nodes'])
+                self.assertLessEqual(len(page['nodes']), 2)
+                offset = page['next_offset']
+            for call in query.call_args_list:
+                self.assertIn('SKIP $offset LIMIT $limit', call.args[0])
+                self.assertEqual(call.args[1]['limit'], 3)
+        self.assertEqual(found, expected)
+        self.assertEqual(self.graph.search_nodes(type=TYPES.PERSON, offset=5),
+                         {'nodes': [], 'next_offset': None})
+
+    def test_node_pages_include_incoming_edges_citations_values_and_evidence(self):
+        problem = self.add('Rework', TYPES.PROBLEM)
+        owner = self.add('Ada', TYPES.PERSON)
+        system = self.add('ERP', TYPES.SYSTEM)
+        self.link(owner, problem, RELATIONS.OWNS, first_hand=True)
+        self.link(problem, system, RELATIONS.AFFECTS)
+        value = self.value(problem)
+        self.graph.link_node(problem.id, self.evidence.id, RELATIONS.SOURCED_FROM,
+                             quote='Second observation.')
+        edges, offset = [], 0
+        with patch.object(self.graph, 'query', wraps=self.graph.query) as query:
+            while offset is not None:
+                page = self.graph.get_node(problem.id, limit=2, offset=offset)
+                self.assertEqual(page['node']['id'], problem.id)
+                self.assertLessEqual(len(page['relationships']), 2)
+                edges.extend(page['relationships'])
+                offset = page['next_offset']
+            edge_calls = [call for call in query.call_args_list if '-[r]-' in call.args[0]]
+            self.assertEqual(len(edge_calls), 3)
+            for call in edge_calls:
+                self.assertIn('SKIP $offset LIMIT $limit', call.args[0])
+                self.assertEqual(call.args[1]['limit'], 3)
+        self.assertEqual(len(edges), 5)
+        self.assertEqual(edges, self.graph.get_node(problem.id)['relationships'])
+        owns = next(edge for edge in edges if edge['type'] == 'OWNS')
+        self.assertEqual(owns['direction'], 'incoming')
+        self.assertEqual(owns['source']['id'], owner.id)
+        self.assertEqual(owns['target']['id'], problem.id)
+        self.assertTrue(owns['properties']['first_hand'])
+        self.assertEqual(owns['evidence']['source']['properties']['provenance'], SOURCE['provenance'])
+        self.assertEqual(owns['evidence']['quote'], 'First observation.')
+        component = next(edge for edge in edges if edge['type'] == 'HAS_VALUE')
+        self.assertEqual(component['direction'], 'outgoing')
+        self.assertEqual(component['target']['id'], value.id)
+        self.assertEqual(component['target']['properties']['low'], VALUE['low'])
+        self.assertEqual(component['target']['properties']['verdict'], 'unverified')
+        citations = [edge for edge in edges if edge['type'] == 'SOURCED_FROM']
+        self.assertEqual({edge['evidence']['quote'] for edge in citations},
+                         {'First observation.', 'Second observation.'})
+        for edge in edges:
+            for endpoint in (edge['source'], edge['target']):
+                self.assertNotIn('body', endpoint['properties'])
+            if edge['evidence']:
+                self.assertEqual(edge['evidence']['source']['id'], self.evidence.id)
+                self.assertNotIn('body', edge['evidence']['source']['properties'])
+        self.assertEqual(self.graph.get_node(problem.id, offset=5)['relationships'], [])
+        source_page = self.graph.get_node(self.evidence.id, limit=1)
+        self.assertNotIn('body', source_page['node']['properties'])
+        self.assertEqual(source_page['relationships'][0]['direction'], 'incoming')
+        self.assertEqual(source_page['next_offset'], 1)
+
+    def test_source_body_pages_use_character_ranges(self):
+        body = 'Zażółć 🦊 gęślą'
+        source = self.graph.add_node('Unicode', TYPES.SOURCE, {**SOURCE, 'body': body})
+        chunks, offset = [], 0
+        while offset is not None:
+            page = self.graph.get_source(source.id, offset=offset, limit=3)
+            self.assertEqual(page['offset'], offset)
+            self.assertEqual(page['body'], body[offset:offset + 3])
+            self.assertEqual(page['node']['properties']['kind'], 'interview')
+            self.assertNotIn('body', page['node']['properties'])
+            chunks.append(page['body'])
+            offset = page['next_offset']
+        self.assertEqual(''.join(chunks), body)
+        for offset in (len(body), len(body) + 3):
+            page = self.graph.get_source(source.id, offset=offset)
+            self.assertEqual(page['body'], '')
+            self.assertIsNone(page['next_offset'])
+        self.assertEqual(self.graph.get_source(source.id, limit=16000)['body'], body)
+
+    def test_read_bounds_and_identifiers_are_validated(self):
+        person = self.add('Ada', TYPES.PERSON)
+        for read, maximum in (
+            (self.graph.search_nodes, 100),
+            (lambda **kwargs: self.graph.get_node(person.id, **kwargs), 100),
+            (lambda **kwargs: self.graph.get_source(self.evidence.id, **kwargs), 16000),
+        ):
+            for limit in (0, -1, maximum + 1, True, 1.5, '2', None):
+                with self.subTest(limit=limit, maximum=maximum), self.assertRaises(ValueError):
+                    read(limit=limit)
+            for offset in (-1, True, 1.5, '2', None):
+                with self.subTest(offset=offset, maximum=maximum), self.assertRaises(ValueError):
+                    read(offset=offset)
+        for node in ('not-a-uuid', None, 12, str(uuid4())):
+            for read in (self.graph.get_node, self.graph.get_source):
+                with self.subTest(node=node, read=read), self.assertRaises(ValueError):
+                    read(node)
+        with self.assertRaisesRegex(ValueError, 'source'):
+            self.graph.get_source(person.id)
+        with self.assertRaises(ValueError):
+            self.graph.search_nodes(type='invented')
+        with self.assertRaises(ValueError):
+            self.graph.search_nodes(name=42)
 
 
 class PersistenceTest(unittest.TestCase):
