@@ -70,27 +70,31 @@ adapter, serializer, JSON export, or automatic import of legacy clients.
 Use Python 3.13+ with the project's dependencies (`uv sync`, then
 `uv run python …`) from the framework root.
 
-- `tools/ontology/enums.py` defines lowercase `TYPES` and uppercase `RELATIONS`.
-- `tools/ontology/nodes/` defines concrete `Node` subclasses: `.id` is a stable
-  UUID, `.name` is the display name, `.type` is the ontology type, and
-  `.properties` holds native properties. Every node has `FdeNode` plus its type label.
-- `tools/ontology/graph.py` exposes `Graph(database=':memory:', read_only=False)`
-  as a context manager. `add_node`, `update_node`, `link_node`, and `add_value`
-  each commit atomically; closing the context is not a multi-operation transaction.
-  `find_nodes` returns concrete `Node` subclasses; `related_to` takes a UUID, not a name.
-  `query(statement, params)` eagerly returns native Cypher rows. Raw writes
-  bypass application validation: prefer the authoring methods.
-- `tools/ontology/reader.py` exposes `GraphReader(graph)` for `search_nodes`,
-  `get_node`, and `get_source`. It owns pagination and response formatting,
-  borrowing the existing graph without opening or closing its connection.
-  These methods are no longer on `Graph`; MCP tool names and responses are unchanged.
-- `tools/ontology/integrity.py`: `ModelIntegrity(graph).validate()` returns errors
-  and warnings regardless of review eligibility.
-- `tools/ontology/qualification.py`: `ProblemQualification(graph)` exposes
-  `gaps()` and `poc_readiness()` for discovery and POC qualification.
-- `tools/ontology/evidence.py`: `ConfirmationEvidence(graph)` separates
-  `is_valid(value)` from `is_eligible(value)`; rejected evidence can remain valid
-  but cannot qualify a problem.
+Import the public APIs from these packages:
+
+- `tools.ontology.graph` exports `Graph`, `GraphReader`, and
+  `node_from_record`. Graph owns persistence and transactions; GraphReader
+  owns paginated summaries and source excerpts.
+- `tools.ontology.inspection` exports `ModelIntegrity`,
+  `ProblemQualification`, and `ConfirmationEvidence`. They inspect stored
+  facts and reuse the model's validity rules.
+- `tools.ontology.nodes` exports `Node`, the 13 concrete node classes, and
+  `NODE_CLASSES`. Nodes own database-independent creation and update rules.
+- `tools.ontology.enums` defines lowercase `TYPES` and uppercase `RELATIONS`.
+  `tools.ontology.relations` owns endpoint and relationship evidence rules.
+
+Use `Graph(database=':memory:', read_only=False)` as a context manager.
+Each authoring operation commits atomically; the context is not a
+multi-operation transaction. `find_nodes` returns concrete node objects.
+`query(statement, params)` returns eager native Cypher rows; raw writes
+bypass application validation.
+
+`GraphReader` and the inspection classes borrow a graph without opening or
+closing its connection. For method contracts and migration instructions,
+see the [ontology reference](guidelines/ontology.md#public-python-api).
+
+The framework integrates these APIs through:
+
 - `tools/workflow.py`: `EngagementWorkflow(graph).stage(...)` combines model
   qualification with recordings/questions and localized next-step wording.
   These classes borrow the caller's graph; they do not open or close connections.
@@ -104,19 +108,20 @@ Use Python 3.13+ with the project's dependencies (`uv sync`, then
 
 ### Author evidence and values
 
-Use `Graph('clients/CLIENT_SLUG/graph')` for durable authoring. The following
-example uses an in-memory graph and does not create client files:
+Use `Graph('clients/CLIENT_SLUG/graph')` for durable authoring; replace
+`CLIENT_SLUG` with the client folder name. This fictional example uses memory
+and creates no client files. Run it with `uv run python` from the framework root:
 
 ```python
 from tools.ontology.enums import TYPES
 from tools.ontology.graph import Graph
-from tools.ontology.integrity import ModelIntegrity
+from tools.ontology.inspection import ModelIntegrity
 
 with Graph() as graph:
     source = graph.add_node('Visit 1', TYPES.SOURCE, {
         'kind': 'interview',
         'date': '2026-11-14',
-        'provenance': 'Visit with Anna, operations lead; consent recorded.',
+        'provenance': 'Synthetic teaching example; no real interview.',
         'consent': True,
         'body': 'Returns cost us 12000 PLN per year.',
     })
@@ -131,6 +136,9 @@ with Graph() as graph:
     errors, warnings = ModelIntegrity(graph).validate()
     assert not errors
 ```
+
+Expected result: no output and no assertion error. Do not copy the fictional
+source or numbers into a client store.
 
 Sources require full `body`, `kind` (`interview`, `fde_note`, `document`, or
 `data`), ISO `date`, and `provenance`; interviews also require `consent: True`.
@@ -162,8 +170,10 @@ single `.rl` store: directory storage supports live read-only consumers.
 Run the ontology contracts and live integration checks from the framework root:
 
 ```bash
-uv run python -m unittest tools.ontology.test_graph tools.ontology.test_inspection
-uv run python -m unittest tools.test_model tools.test_live
+uv run python -m unittest tools.ontology.test_creation \
+  tools.ontology.test_graph tools.ontology.test_inspection
+uv run python -m unittest tools.test_model tools.test_mcp tools.test_live
 ```
 
-These checks use real Relate stores, not legacy Markdown fixtures.
+Expected result: each command ends with `OK`. Creation checks exercise
+database-independent rules; graph and integration checks use real Relate stores.

@@ -1,6 +1,16 @@
 # Graph API examples
 
-Use these examples to record evidence, domain nodes, relations, and values. They are entirely fictional and run in memory; never copy the quotations or people into an actual client graph.
+Use these examples as an FDE or developer to record evidence and inspect the graph through the public Python API. They are fictional and run in memory; never copy their quotations or people into a client graph.
+
+## Before you begin
+
+Use Python 3.13 or later. From the framework root, install the project dependencies:
+
+```sh
+uv sync
+```
+
+Each example is independent and closes its in-memory graph on completion.
 
 ## Create and confirm a value
 
@@ -75,6 +85,44 @@ PY
 ```
 
 Expected output: `11 confirmed`. The value's review remains `proposed`; confirming a number doesn't approve it for the model.
+
+## Read and inspect a graph
+
+From the framework root, run this example to search metadata, read a bounded
+source excerpt, and check integrity:
+
+```sh
+uv run python - <<'PY'
+from tools.ontology.enums import TYPES
+from tools.ontology.graph import Graph, GraphReader
+from tools.ontology.inspection import ModelIntegrity
+
+with Graph() as graph:
+    source = graph.add_node("Fictional note", TYPES.SOURCE, {
+        "kind": "fde_note",
+        "date": "2026-11-14",
+        "provenance": "Synthetic teaching example.",
+        "body": "Repeated work.",
+    })
+    reader = GraphReader(graph)
+    page = reader.search_nodes(name="fictional", limit=1)
+    assert page["nodes"][0]["id"] == source.id
+    assert "body" not in page["nodes"][0]["properties"]
+    assert page["next_offset"] is None
+    detail = reader.get_node(source.id)
+    assert detail["relationships"] == []
+    excerpt = reader.get_source(source.id, limit=8)
+    assert excerpt["next_offset"] == 8
+    errors, warnings = ModelIntegrity(graph).validate()
+    assert not errors and not warnings
+    print(excerpt["body"])
+PY
+```
+
+Expected output: `Repeated`. To fetch the next excerpt, pass the returned
+`next_offset` as `offset`. Stop when `next_offset` is `None`. GraphReader and
+inspection objects borrow the open graph; do not use them after it closes.
+
 
 ## Use a client store
 
