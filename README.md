@@ -80,9 +80,16 @@ Use Python 3.13+ with the project's dependencies (`uv sync`, then
   `find_nodes` returns `GraphNode` objects; `related_to` takes a UUID, not a name.
   `query(statement, params)` eagerly returns native Cypher rows. Raw writes
   bypass application validation: prefer the authoring methods.
-- `tools/ontology/inspection.py` queries the graph directly:
-  `validation(graph)` returns errors and warnings; `gaps(graph)`,
-  `poc_readiness(graph)`, and `stage(graph, ...)` inspect evidence and workflow.
+- `tools/ontology/integrity.py`: `ModelIntegrity(graph).validate()` returns errors
+  and warnings regardless of review eligibility.
+- `tools/ontology/qualification.py`: `ProblemQualification(graph)` exposes
+  `gaps()` and `poc_readiness()` for discovery and POC qualification.
+- `tools/ontology/evidence.py`: `ConfirmationEvidence(graph)` separates
+  `is_valid(value)` from `is_eligible(value)`; rejected evidence can remain valid
+  but cannot qualify a problem.
+- `tools/workflow.py`: `EngagementWorkflow(graph).stage(...)` combines model
+  qualification with recordings/questions and localized next-step wording.
+  These classes borrow the caller's graph; they do not open or close connections.
 - `tools/workspace.py` supplies `graph_path(client)`, `open_graph(client)`,
   `stage(client, lang)`, `gaps(client)`, `visit_files(client)`, `exists(client)`,
   `revision(client)`, and `last_modified(client)`. Consumers use short-lived
@@ -99,7 +106,7 @@ example uses an in-memory graph and does not create client files:
 ```python
 from tools.ontology.enums import TYPES
 from tools.ontology.graph import Graph
-from tools.ontology.inspection import validation
+from tools.ontology.integrity import ModelIntegrity
 
 with Graph() as graph:
     source = graph.add_node('Visit 1', TYPES.SOURCE, {
@@ -117,7 +124,7 @@ with Graph() as graph:
         'low': 12000, 'high': 12000, 'unit': 'PLN/year',
         'basis': 'stated', 'author': 'Anna',
     }, source=source.id, quote='Returns cost us 12000 PLN per year.')
-    errors, warnings = validation(graph)
+    errors, warnings = ModelIntegrity(graph).validate()
     assert not errors
 ```
 

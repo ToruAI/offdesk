@@ -4,10 +4,12 @@ from contextlib import contextmanager
 from datetime import date
 
 if __package__:
-    from .ontology import inspection
+    from .ontology.qualification import ProblemQualification
+    from .workflow import DATE_RE, EngagementWorkflow
     from .ontology.graph import Graph
 else:
-    from ontology import inspection
+    from ontology.qualification import ProblemQualification
+    from workflow import DATE_RE, EngagementWorkflow
     from ontology.graph import Graph
 
 AUDIO = {'.m4a', '.mp3', '.wav', '.webm', '.ogg', '.opus', '.mp4', '.aac', '.flac', '.aiff'}
@@ -61,7 +63,7 @@ def last_modified(client):
 
 def gaps(client):
     with open_graph(client) as graph:
-        return inspection.gaps(graph)
+        return ProblemQualification(graph).gaps()
 
 
 def visit_files(client):
@@ -78,7 +80,7 @@ def visit_files(client):
         for f in files:
             live = f.parent.name == 'live' and re.fullmatch(r'\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?\.jsonl', f.name) and f.stem not in audio_stems
             if f.suffix.lower() in AUDIO or live:
-                m = inspection.DATE_RE.search(f.name)
+                m = DATE_RE.search(f.name)
                 d = m.group(1) if m else date.fromtimestamp(f.stat().st_mtime).isoformat()
                 recordings.append((d, f.relative_to(client).as_posix()))
 
@@ -95,4 +97,4 @@ def visit_files(client):
 def stage(client, lang='pl'):
     """Inspect the graph and filesystem visit artifacts without creating a store."""
     with open_graph(client) as graph:
-        return inspection.stage(graph, lang=lang, **visit_files(client))
+        return EngagementWorkflow(graph).stage(lang=lang, **visit_files(client))

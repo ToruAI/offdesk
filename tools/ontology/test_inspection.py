@@ -3,12 +3,17 @@ import unittest
 
 from .enums import RELATIONS, TYPES
 from .graph import Graph
-from .inspection import gaps, poc_readiness, stage, validation
+from .integrity import ModelIntegrity
+from .qualification import ProblemQualification
+from ..workflow import EngagementWorkflow
 
 
 class InspectionTest(unittest.TestCase):
     def setUp(self):
         self.graph = self.enterContext(Graph())
+        self.integrity = ModelIntegrity(self.graph)
+        self.qualification = ProblemQualification(self.graph)
+        self.workflow = EngagementWorkflow(self.graph)
         self.quote = 'The export contains twelve delayed orders costing 100 PLN each.'
         self.source = self.graph.add_node('Order export', TYPES.SOURCE, {
             'kind': 'data', 'body': 'Context. ' * 400 + self.quote,
@@ -47,7 +52,7 @@ class InspectionTest(unittest.TestCase):
 
     def test_missing_conditions_and_complete_problem_use_names_and_full_source(self):
         empty = self.add('Unexplored issue', TYPES.PROBLEM)
-        self.assertEqual(poc_readiness(self.graph), [{
+        self.assertEqual(self.qualification.poc_readiness(), [{
             'id': empty.id, 'title': 'Unexplored issue',
             'missing': ['value range', 'baseline', 'frequency and cost per occurrence',
                         'owner', 'decider', 'data access (system with access)',
@@ -55,9 +60,9 @@ class InspectionTest(unittest.TestCase):
         }])
         self.graph.update_node(empty.id, {'review': 'rejected'})
         problem, _, _, _ = self.ready_problem()
-        self.assertEqual(validation(self.graph), ([], []))
-        self.assertEqual(poc_readiness(self.graph), [{'id': problem.id, 'title': problem.name, 'missing': []}])
-        self.assertEqual(stage(self.graph, lang='en')['stage'], 'poc')
+        self.assertEqual(self.integrity.validate(), ([], []))
+        self.assertEqual(self.qualification.poc_readiness(), [{'id': problem.id, 'title': problem.name, 'missing': []}])
+        self.assertEqual(self.workflow.stage(lang='en')['stage'], 'poc')
 
     def test_review_and_first_hand_are_not_confirmation(self):
         problem, person, system, values = self.ready_problem()
@@ -65,12 +70,12 @@ class InspectionTest(unittest.TestCase):
         self.graph.query('MATCH ()-[r:OWNS]->(p {id: $id}) SET r.first_hand = $value',
                          {'id': problem.id, 'value': False})
         self.graph.update_node(system.id, {'access': False})
-        missing = poc_readiness(self.graph)[0]['missing']
+        missing = self.qualification.poc_readiness()[0]['missing']
         self.assertIn('frequency or cost confirmed', missing)
         self.assertIn('owner', missing)
         self.assertIn('data access (system with access)', missing)
         self.graph.update_node(person.id, {'review': 'rejected'})
-        self.assertIn('decider', poc_readiness(self.graph)[0]['missing'])
+        self.assertIn('decider', self.qualification.poc_readiness()[0]['missing'])
 
     def test_rejecting_confirmed_value_preserves_valid_evidence_but_removes_readiness(self):
         _, _, _, values = self.ready_problem()
@@ -80,9 +85,9 @@ class InspectionTest(unittest.TestCase):
             'verification_source': self.source.id, 'verification_quote': self.quote,
         })
         self.graph.update_node(loss.id, {'review': 'rejected'})
-        self.assertEqual(validation(self.graph), ([], []))
-        self.assertIn('value range', poc_readiness(self.graph)[0]['missing'])
-        result = stage(self.graph)
+        self.assertEqual(self.integrity.validate(), ([], []))
+        self.assertIn('value range', self.qualification.poc_readiness()[0]['missing'])
+        result = self.workflow.stage()
         self.assertEqual(result['model_errors'], 0)
         self.assertEqual(result['poc_ready'], [])
 
@@ -91,22 +96,22 @@ class InspectionTest(unittest.TestCase):
         self.graph.query('MATCH ()-[r:DECIDES_ON]->(p {id: $id}) SET r.review = $review',
                          {'id': problem.id, 'review': 'rejected'})
         self.graph.update_node(values['annual_loss'].id, {'verdict': 'artifact'})
-        missing = poc_readiness(self.graph)[0]['missing']
+        missing = self.qualification.poc_readiness()[0]['missing']
         self.assertIn('decider', missing)
         self.assertIn('value range', missing)
         self.graph.update_node(self.source.id, {'review': 'rejected'})
-        missing = poc_readiness(self.graph)[0]['missing']
+        missing = self.qualification.poc_readiness()[0]['missing']
         self.assertIn('frequency or cost confirmed', missing)
         self.assertIn('owner', missing)
-        self.assertEqual(validation(self.graph), ([], []))
+        self.assertEqual(self.integrity.validate(), ([], []))
 
     def test_cypher_quote_bypass_is_an_error_and_blocks_poc_stage(self):
         problem, _, _, _ = self.ready_problem()
         self.graph.query('MATCH (p {id: $id})-[r:SOURCED_FROM]->() SET r.quote = $quote',
                          {'id': problem.id, 'quote': 'This sentence never appeared.'})
-        errors, _ = validation(self.graph)
+        errors, _ = self.integrity.validate()
         self.assertTrue(any('quote not found' in error for error in errors), errors)
-        result = stage(self.graph, lang='en')
+        result = self.workflow.stage(lang='en')
         self.assertEqual(result['stage'], 'questions')
         self.assertEqual(result['poc_ready'], [])
         self.assertGreater(result['model_errors'], 0)
@@ -119,8 +124,8 @@ class InspectionTest(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.graph.query('MATCH (v {id: $id}) SET v += $changes',
                                  {'id': frequency, 'changes': changes})
-                self.assertIn('frequency or cost confirmed', poc_readiness(self.graph)[0]['missing'])
-                self.assertTrue(validation(self.graph)[0])
+                self.assertIn('frequency or cost confirmed', self.qualification.poc_readiness()[0]['missing'])
+                self.assertTrue(self.integrity.validate()[0])
                 self.graph.update_node(frequency, {
                     'verified_by': 'reviewer', 'verification_quote': self.quote,
                 })
@@ -136,11 +141,11 @@ class InspectionTest(unittest.TestCase):
         self.graph.query('CREATE (:alien {id: $id, name: $name})', {'id': 'not-a-uuid', 'name': 'Alien'})
         self.graph.query('CREATE (:company {id: $id, name: $name, review: $review})',
                          {'id': 'invalid-identity', 'name': 'Malformed company', 'review': 'proposed'})
-        errors, _ = validation(self.graph)
+        errors, _ = self.integrity.validate()
         for fragment in ('numeric', 'review', 'invalid endpoints', 'first_hand', 'evidence source',
                          'duplicate value component', 'exactly one problem', 'unknown or ambiguous', 'UUID'):
             self.assertTrue(any(fragment in error for error in errors), (fragment, errors))
-        self.assertEqual(stage(self.graph)['poc_ready'], [])
+        self.assertEqual(self.workflow.stage()['poc_ready'], [])
 
     def test_breadth_queries_ignore_rejected_nodes_and_edges(self):
         self.add('Acme', TYPES.COMPANY)
@@ -154,7 +159,7 @@ class InspectionTest(unittest.TestCase):
         self.link(person, process, RELATIONS.OWNS, first_hand=True)
         self.link(problem, process, RELATIONS.AFFECTS)
         self.link(process, service, RELATIONS.DELIVERS)
-        initial = gaps(self.graph)
+        initial = self.qualification.gaps()
         self.assertTrue(any('order path is not mapped' in gap for gap in initial))
         self.assertTrue(any('no money flows' in gap for gap in initial))
         self.assertTrue(any('all problems sit in one place' in gap for gap in initial))
@@ -162,24 +167,24 @@ class InspectionTest(unittest.TestCase):
         self.assertFalse(any('Delivery: we do not know' in gap for gap in initial))
         self.graph.update_node(problem.id, {'review': 'rejected'})
         self.graph.query('MATCH ()-[r:DELIVERS]->() SET r.review = $review', {'review': 'rejected'})
-        widened = gaps(self.graph)
+        widened = self.qualification.gaps()
         self.assertTrue(any('Sales: nobody asked' in gap for gap in widened))
         self.assertTrue(any('Delivery: we do not know' in gap for gap in widened))
         self.graph.update_node(process.id, {'review': 'rejected'})
-        self.assertIn('Sales: no known processes in this department.', gaps(self.graph))
+        self.assertIn('Sales: no known processes in this department.', self.qualification.gaps())
 
     def test_stage_precedence_and_visit_dates_are_filesystem_free(self):
         recording = ('2026-11-02', 'raw/2026-11-02.wav')
         question = ('2026-11-03', 'questions/2026-11-03.md')
-        self.assertEqual(stage(self.graph, recordings=[recording], questions=[question])['stage'], 'start')
+        self.assertEqual(self.workflow.stage(recordings=[recording], questions=[question])['stage'], 'start')
         self.ready_problem()
-        result = stage(self.graph, recordings=[recording], questions=[question], lang='en')
+        result = self.workflow.stage(recordings=[recording], questions=[question], lang='en')
         self.assertEqual((result['stage'], result['visit'], result['visits_done']), ('after-visit', 1, 0))
         self.graph.add_node('Visit', TYPES.SOURCE, {
             'kind': 'interview', 'body': 'Consented interview transcript.', 'date': recording[0],
             'provenance': recording[1], 'consent': True,
         })
-        result = stage(self.graph, recordings=[recording], questions=[question], lang='en')
+        result = self.workflow.stage(recordings=[recording], questions=[question], lang='en')
         self.assertEqual((result['stage'], result['visit'], result['visits_done']), ('before-visit', 2, 1))
         self.assertEqual(result['recordings_without_transcript'], [])
         self.assertEqual(result['pending_questions'], question[1])
@@ -187,9 +192,9 @@ class InspectionTest(unittest.TestCase):
             'kind': 'fde_note', 'body': 'Follow-up visit notes.', 'date': question[0],
             'provenance': 'FDE notes',
         })
-        self.assertEqual(stage(self.graph, questions=[question])['stage'], 'poc')
+        self.assertEqual(self.workflow.stage(questions=[question])['stage'], 'poc')
         self.graph.query('MATCH (p:problem) SET p.stage = $stage', {'stage': 'in_trial'})
-        self.assertEqual(stage(self.graph)['stage'], 'questions')
+        self.assertEqual(self.workflow.stage()['stage'], 'questions')
 
 
 if __name__ == '__main__':
