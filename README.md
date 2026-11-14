@@ -75,9 +75,8 @@ Import the public APIs from these packages:
 - `tools.ontology.graph` exports `Graph`, `GraphReader`, and
   `node_from_record`. Graph owns persistence and transactions; GraphReader
   owns paginated summaries and source excerpts.
-- `tools.ontology.inspection` exports `ModelIntegrity`,
-  `ProblemQualification`, and `ConfirmationEvidence`. They inspect stored
-  facts and reuse the model's validity rules.
+- `tools.workflow.EngagementWorkflow` owns discovery gaps, POC qualification,
+  and stage selection. Nodes decide local requirements; Graph supplies facts.
 - `tools.ontology.nodes` exports `Node`, the 13 concrete node classes, and
   `NODE_CLASSES`. Nodes own database-independent creation and update rules.
 - `tools.ontology.enums` defines lowercase `TYPES` and uppercase `RELATIONS`.
@@ -89,7 +88,7 @@ multi-operation transaction. `find_nodes` returns concrete node objects.
 `query(statement, params)` returns eager native Cypher rows; raw writes
 bypass application validation.
 
-`GraphReader` and the inspection classes borrow a graph without opening or
+`GraphReader` and `EngagementWorkflow` borrow a graph without opening or
 closing its connection. For method contracts and migration instructions,
 see the [ontology reference](guidelines/ontology.md#public-python-api).
 
@@ -115,7 +114,6 @@ and creates no client files. Run it with `uv run python` from the framework root
 ```python
 from tools.ontology.enums import TYPES
 from tools.ontology.graph import Graph
-from tools.ontology.inspection import ModelIntegrity
 
 with Graph() as graph:
     source = graph.add_node('Visit 1', TYPES.SOURCE, {
@@ -133,7 +131,7 @@ with Graph() as graph:
         'low': 12000, 'high': 12000, 'unit': 'PLN/year',
         'basis': 'stated', 'author': 'Anna',
     }, source=source.id, quote='Returns cost us 12000 PLN per year.')
-    errors, warnings = ModelIntegrity(graph).validate()
+    errors, warnings = graph.validate()
     assert not errors
 ```
 

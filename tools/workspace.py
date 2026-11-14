@@ -4,11 +4,9 @@ from contextlib import contextmanager
 from datetime import date
 
 if __package__:
-    from .ontology.inspection import ProblemQualification
     from .workflow import DATE_RE, EngagementWorkflow
     from .ontology.graph import Graph
 else:
-    from ontology.inspection import ProblemQualification
     from workflow import DATE_RE, EngagementWorkflow
     from ontology.graph import Graph
 
@@ -63,7 +61,7 @@ def last_modified(client):
 
 def gaps(client):
     with open_graph(client) as graph:
-        return ProblemQualification(graph).gaps()
+        return EngagementWorkflow(graph).gaps()
 
 
 def visit_files(client):

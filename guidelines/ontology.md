@@ -14,7 +14,7 @@ Use `GraphReader(graph)` from `tools.ontology.graph` for `search_nodes`, `get_no
 
 Graph delegates construction to `Node.create(name, meta, *, source=None, quote=None)`. `ValueNode.create(kind, meta, *, owner=None, source=None, quote=None)` requires a `ProblemNode` owner and rejects a second `kind` in metadata. These methods enforce creation rules without database access; Graph loads the owner and persists the node, ownership edge, and citation atomically.
 
-Inspection calls `integrity_errors(properties, facts)` for structural rules separately from `validate_properties`. Nodes receive plain citation and ownership facts, never a database connection. `ModelIntegrity` loads those facts and checks malformed labels and duplicate identities. `ValueNode.matches_verification(source, quote)` supplies the shared confirmation predicate for writes and inspection; review eligibility remains a separate check.
+`Graph.validate()` calls node-owned structural and property rules with plain citation and ownership facts, never a database connection. Graph checks malformed storage labels and duplicate identities. Value nodes own confirmation matching and review eligibility; Graph loads their evidence. Write-time checks and stored-record audits reuse node rules.
 
 `tools/ontology/relations.py` owns three relationship policies: `CitationRelation`, `ValueOwnershipRelation`, and `DomainRelation`. Domain relations share the endpoint table rather than defining a class per enum. Graph authoring and raw-record inspection reuse these policies; queries, transactions, and relationship writes remain in `Graph`.
 
@@ -30,11 +30,7 @@ Use the package exports rather than importing implementation files:
 
 ```python
 from tools.ontology.graph import Graph, GraphReader, node_from_record
-from tools.ontology.inspection import (
-    ConfirmationEvidence,
-    ModelIntegrity,
-    ProblemQualification,
-)
+from tools.workflow import EngagementWorkflow
 ```
 
 ### Author and query nodes
@@ -76,15 +72,15 @@ passed to `get_source` raise `ValueError`.
 
 ### Inspect the model
 
-Inspection classes borrow the graph and do not change review or verification:
+These read operations do not change review or verification:
 
 | API | Result |
 |---|---|
-| `ModelIntegrity(graph).validate()` | `(errors, warnings)` lists, including malformed raw records and rejected evidence |
-| `ProblemQualification(graph).gaps()` | Discovery questions and missing model information as strings |
-| `ProblemQualification(graph).poc_readiness()` | Missing proof-of-concept conditions per active, open problem |
-| `ConfirmationEvidence(graph).is_valid(value)` | Boolean: a value's properties select structurally valid confirmation evidence |
-| `ConfirmationEvidence(graph).is_eligible(value)` | Boolean: confirmation is valid and the value, citation, and source are not rejected |
+| `graph.validate()` | `(errors, warnings)` lists, including malformed raw records and rejected evidence |
+| `EngagementWorkflow(graph).gaps()` | Discovery questions and missing model information as strings |
+| `EngagementWorkflow(graph).poc_readiness()` | Missing proof-of-concept conditions per active, open problem |
+| `graph.confirmation_valid(value)` | Boolean: a value's properties select structurally valid confirmation evidence |
+| `graph.confirmation_eligible(value)` | Boolean: confirmation is valid and the value, citation, and source are not rejected |
 
 Pass a value's `properties` dictionary to the evidence methods, not a
 `ValueNode` object. A rejected citation can remain structurally valid without
@@ -97,9 +93,10 @@ To update Python callers without changing stored data:
 
 1. Replace imports from `tools.ontology.reader` with
    `from tools.ontology.graph import GraphReader`.
-2. Replace imports from `tools.ontology.evidence`, `.integrity`, and
-   `.qualification` with the corresponding exports from
-   `tools.ontology.inspection`. The old modules have no compatibility shims.
+2. Remove imports from `tools.ontology.inspection` (or the former `.evidence`,
+   `.integrity`, and `.qualification` modules). Replace integrity and evidence
+   calls with the Graph methods above; replace qualification calls with
+   `EngagementWorkflow(graph)` from `tools.workflow`. No compatibility shims remain.
 3. Replace `graph.search_nodes(...)`, `graph.get_node(...)`, and
    `graph.get_source(...)` with calls on `GraphReader(graph)`. Keep the graph
    open for the reader's lifetime.

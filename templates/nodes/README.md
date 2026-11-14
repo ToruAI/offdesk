@@ -95,7 +95,6 @@ source excerpt, and check integrity:
 uv run python - <<'PY'
 from tools.ontology.enums import TYPES
 from tools.ontology.graph import Graph, GraphReader
-from tools.ontology.inspection import ModelIntegrity
 
 with Graph() as graph:
     source = graph.add_node("Fictional note", TYPES.SOURCE, {
@@ -113,15 +112,15 @@ with Graph() as graph:
     assert detail["relationships"] == []
     excerpt = reader.get_source(source.id, limit=8)
     assert excerpt["next_offset"] == 8
-    errors, warnings = ModelIntegrity(graph).validate()
+    errors, warnings = graph.validate()
     assert not errors and not warnings
     print(excerpt["body"])
 PY
 ```
 
 Expected output: `Repeated`. To fetch the next excerpt, pass the returned
-`next_offset` as `offset`. Stop when `next_offset` is `None`. GraphReader and
-inspection objects borrow the open graph; do not use them after it closes.
+`next_offset` as `offset`. Stop when `next_offset` is `None`. GraphReader
+borrows the open graph; do not use it after the graph closes.
 
 
 ## Use a client store

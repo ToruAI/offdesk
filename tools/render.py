@@ -21,12 +21,10 @@ from pathlib import Path
 
 if __package__:
     from . import workspace
-    from .ontology.inspection import ModelIntegrity, ProblemQualification
     from .workflow import EngagementWorkflow
     from .ontology.nodes.value import VALUE_KEYS, number
 else:
     import workspace
-    from ontology.inspection import ModelIntegrity, ProblemQualification
     from workflow import EngagementWorkflow
     from ontology.nodes.value import VALUE_KEYS, number
 
@@ -225,7 +223,7 @@ def render(client, graph, mode, lang):
     payload = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     gap_html = ''
     if mode == 'work':
-        gaps = ProblemQualification(graph).gaps()
+        gaps = EngagementWorkflow(graph).gaps()
         gap_html = f'<section><h2>{L["gaps"]} ({len(gaps)})</h2><ul>' + ''.join(f'<li>{esc(x)}</li>' for x in gaps) + '</ul></section>'
     n_sources = len({c['source'] for entries in citations.values() for c in entries})
     return f'''<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -292,8 +290,8 @@ def main():
                 print(json.dumps(stage, ensure_ascii=False))
                 print(stage['sentence'])
                 return 1 if stage['model_errors'] else 0
-            errors, warnings = ModelIntegrity(graph).validate()
-            gaps = ProblemQualification(graph).gaps()
+            errors, warnings = graph.validate()
+            gaps = EngagementWorkflow(graph).gaps()
             print(f'{len(errors)} errors, {len(warnings)} warnings, {len(gaps)} gaps')
             for error in errors:
                 print('ERROR  ', error)

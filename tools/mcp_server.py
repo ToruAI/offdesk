@@ -11,7 +11,7 @@ if __package__:
     from . import workspace
     from .ontology.enums import RELATIONS, TYPES
     from .ontology.graph import Graph, GraphReader
-    from .ontology.inspection import ModelIntegrity, ProblemQualification
+    from .workflow import EngagementWorkflow
     from .ontology.nodes.base import RESERVED, REVIEW
     from .ontology.nodes.source import SOURCE_KINDS
     from .ontology.nodes.value import BASIS, VALUE_KEYS, VERDICT
@@ -20,7 +20,7 @@ else:
     import workspace
     from ontology.enums import RELATIONS, TYPES
     from ontology.graph import Graph, GraphReader
-    from ontology.inspection import ModelIntegrity, ProblemQualification
+    from workflow import EngagementWorkflow
     from ontology.nodes.base import RESERVED, REVIEW
     from ontology.nodes.source import SOURCE_KINDS
     from ontology.nodes.value import BASIS, VALUE_KEYS, VERDICT
@@ -139,10 +139,10 @@ def create_server(client: Path) -> FastMCP:
                 return workspace.stage(client)
         with graph_call() as graph:
             if section == 'integrity':
-                errors, warnings = ModelIntegrity(graph).validate()
+                errors, warnings = graph.validate()
                 return {'errors': errors, 'warnings': warnings}
-            qualification = ProblemQualification(graph)
-            return {section: qualification.gaps() if section == 'gaps' else qualification.poc_readiness()}
+            workflow = EngagementWorkflow(graph)
+            return {section: workflow.gaps() if section == 'gaps' else workflow.poc_readiness()}
 
     @server.tool()
     def add_node(name: str, type: TYPES, meta: dict[str, Any],

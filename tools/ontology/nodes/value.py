@@ -72,33 +72,67 @@ class ValueNode(Node):
         return super().updated(changes)
 
     @staticmethod
-    def validate_owners(owners):
-        if len(owners) != 1:
+    def has_one_owner(count):
+        return count == 1
+
+    @classmethod
+    def validate_owners(cls, count):
+        if not cls.has_one_owner(count):
             raise ValueError('A value component must have exactly one owner')
 
     def validate_confirmation(self, citations):
-        if self.properties.get('verdict') != 'confirmed':
-            return
-        if not any(self.matches_verification(source, quote) for source, quote in citations):
+        if self.properties.get('verdict') == 'confirmed' and not self.confirmation_valid(self.properties, citations):
             raise ValueError('Confirmation needs its verification citation with matching document/data basis')
 
     def matches_verification(self, source, quote):
-        return (self.is_confirmed(self.properties)
-                and source.get('id') == self.properties['verification_source']
-                and source.get('kind') == self.properties['basis']
-                and quote == self.properties['verification_quote']
+        return self.verification_matches(self.properties, source, quote)
+
+    @classmethod
+    def verification_matches(cls, properties, source, quote):
+        return (cls.is_confirmed(properties)
+                and source.get('id') == properties['verification_source']
+                and source.get('kind') == properties['basis']
+                and quote == properties['verification_quote']
                 and quote_found(source.get('body'), quote)
                 and not SourceNode.validate_properties(source))
 
     @classmethod
+    def confirmation_valid(cls, properties, citations):
+        return any(cls.verification_matches(properties, source, quote) for source, quote in citations)
+
+    @classmethod
+    def confirmation_eligible(cls, properties, citations):
+        return bool(properties and properties.get('review') != 'rejected' and any(
+            row['review'] != 'rejected'
+            and row['source'].get('review') != 'rejected'
+            and cls.verification_matches(properties, row['source'], row['quote'])
+            for row in citations
+        ))
+
+    @staticmethod
+    def gaps(properties, *, confirmed):
+        if properties.get('basis') in ('stated', 'estimate') and not confirmed:
+            return [f'{properties["kind"]} rests on {properties.get("basis")} — find a document or data to confirm it.']
+        return []
+
+    @staticmethod
+    def current_components(values):
+        """Exclude ambiguous components and values dismissed as artifacts."""
+        components, counts = {}, {}
+        for value in values:
+            kind = value.get('kind')
+            if isinstance(kind, str):
+                components[kind] = value
+                counts[kind] = counts.get(kind, 0) + 1
+        return {kind: value for kind, value in components.items()
+                if ProblemNode.component_available(counts[kind]) and value.get('verdict') != 'artifact'}
+
+    @classmethod
     def integrity_errors(cls, properties, facts):
         errors = super().integrity_errors(properties, facts)
-        if properties.get('verdict') == 'confirmed':
-            node = cls.__new__(cls)
-            node.properties = properties
-            if not any(node.matches_verification(source, quote) for source, quote in facts['citations']):
-                errors.append('confirmed value needs matching document or data evidence with a valid quote')
-        if 'owner_count' in facts and facts['owner_count'] != 1:
+        if properties.get('verdict') == 'confirmed' and not cls.confirmation_valid(properties, facts.get('citations', ())):
+            errors.append('confirmed value needs matching document or data evidence with a valid quote')
+        if 'owner_count' in facts and not cls.has_one_owner(facts['owner_count']):
             errors.append(f'value must belong to exactly one problem (found {facts["owner_count"]})')
         return errors
 

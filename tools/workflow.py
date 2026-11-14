@@ -3,10 +3,10 @@ import re
 
 if __package__:
     from .ontology.enums import TYPES
-    from .ontology.inspection import ModelIntegrity, ProblemQualification
+    from .ontology.nodes import NODE_CLASSES, DepartmentNode, ProblemNode, ServiceNode
 else:
     from ontology.enums import TYPES
-    from ontology.inspection import ModelIntegrity, ProblemQualification
+    from ontology.nodes import NODE_CLASSES, DepartmentNode, ProblemNode, ServiceNode
 
 DATE_RE = re.compile(r'(\d{4}-\d{2}-\d{2})')
 STAGE_TEXT = {
@@ -34,16 +34,43 @@ STAGE_TEXT = {
 class EngagementWorkflow:
     def __init__(self, graph):
         self.graph = graph
-        self.integrity = ModelIntegrity(graph)
-        self.qualification = ProblemQualification(graph)
+
+    def gaps(self):
+        """Combine per-node depth gaps with cross-company discovery priorities."""
+        out = []
+        facts = self.graph.discovery_facts()
+        if not facts['company']:
+            out.append('No company node yet: start with guidelines/start.md.')
+        departments = self.graph.qualification_facts(TYPES.DEPARTMENT)
+        for kind in (TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.PROBLEM, TYPES.PERSON):
+            records = departments if kind == TYPES.DEPARTMENT else self.graph.qualification_facts(kind)
+            for properties, node_facts in records:
+                out.extend(NODE_CLASSES[kind].gaps(properties, node_facts))
+        if facts['company'] and facts['journey_steps'] < 3:
+            out.append('WIDEN: the order path is not mapped (inquiry → offer → order → delivery → invoice → payment); walk through it step by step (guidelines/first-visit.md).')
+        for properties, node_facts in departments:
+            out.extend(DepartmentNode.discovery_gaps(properties, node_facts))
+        for properties, node_facts in self.graph.qualification_facts(TYPES.SERVICE):
+            out.extend(ServiceNode.discovery_gaps(properties, node_facts))
+        if facts['company'] and not facts['money_flows']:
+            out.append('WIDEN: no money flows: where does the money come from (main services, channels) and where does it go (largest costs)?')
+        if facts['problems'] and facts['affected_places'] <= 1:
+            out.append('WIDEN: all problems sit in one place; ask about other departments before going deeper.')
+        return out
+
+    def poc_readiness(self):
+        """Return missing POC conditions for each active, open problem."""
+        out = []
+        for properties, facts in self.graph.qualification_facts(TYPES.PROBLEM):
+            readiness = ProblemNode.poc_readiness(properties, facts)
+            if readiness is not None:
+                out.append(readiness)
+        return out
 
     def stage(self, *, recordings=(), questions=(), lang='pl'):
         """Choose start > after-visit > before-visit > POC > questions, without filesystem I/O."""
         text = STAGE_TEXT.get(lang, STAGE_TEXT['en'])
-        nodes = self.graph.query('''MATCH (n) WHERE ($company IN labels(n) OR $source IN labels(n))
-            AND (n.review IS NULL OR n.review <> $rejected)
-            RETURN properties(n) AS properties, labels(n) AS labels ORDER BY n.name, n.id''',
-            {'company': TYPES.COMPANY, 'source': TYPES.SOURCE, 'rejected': 'rejected'})
+        nodes = self.graph.stage_nodes()
         companies = [row['properties'] for row in nodes if TYPES.COMPANY in row['labels']]
         visits, interviews = set(), set()
         for source in (row['properties'] for row in nodes if TYPES.SOURCE in row['labels']):
@@ -58,8 +85,8 @@ class EngagementWorkflow:
         visit_dates = sorted(visits)
         recordings = sorted((d, f) for d, f in recordings if d not in interviews)
         pending = sorted((d, f) for d, f in questions if not any(v >= d for v in visit_dates))
-        errors, _ = self.integrity.validate()
-        poc = self.qualification.poc_readiness() if not errors else []
+        errors, _ = self.graph.validate()
+        poc = self.poc_readiness() if not errors else []
         ready = [problem for problem in poc if not problem['missing']]
         out = {'stage': None, 'visit': len(visit_dates) + 1, 'visits_done': len(visit_dates),
                'company': companies[0].get('name') if companies else None,
