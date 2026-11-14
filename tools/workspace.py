@@ -13,10 +13,10 @@ from datetime import date
 
 if __package__:
     from . import model
-    from .ontology.graph import TYPES
+    from .ontology.enums import TYPES
 else:
     import model
-    from ontology.graph import TYPES
+    from ontology.enums import TYPES
 
 MODEL_DIRS = ['model', 'evidence']
 AUDIO = {'.m4a', '.mp3', '.wav', '.webm', '.ogg', '.opus', '.mp4', '.aac', '.flac', '.aiff'}

@@ -1,14 +1,36 @@
-"""Run the graph contract checks: uv run python tools/test_graph.py"""
+"""Run the graph contract checks: uv run python -m tools.ontology.test_graph"""
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import relate
 
-if __package__:
-    from .ontology.graph import Graph, RELATIONS, TYPES
-else:
-    from ontology.graph import Graph, RELATIONS, TYPES
+from .enums import RELATIONS, TYPES
+from .graph import Graph
+from .node import GraphNode
+
+
+class GraphNodeTest(unittest.TestCase):
+    def test_constructor_enforces_new_node_rules_without_mutating_metadata(self):
+        meta = {'role': 'CFO'}
+        node = GraphNode('Ada', TYPES.PERSON, meta, source='visit', quote='Observation.')
+        self.assertEqual(node.properties, {
+            'role': 'CFO', 'name': 'Ada', 'id': node.id, 'review': 'proposed',
+        })
+        self.assertEqual(meta, {'role': 'CFO'})
+        self.assertNotEqual(
+            node.id,
+            GraphNode('Ada', TYPES.PERSON, meta, source='visit', quote='Observation.').id,
+        )
+
+        for changes in ({'id': 'injected'}, {'name': 'Other'}, {'type': 'source'},
+                        {'review': 'approved'}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                GraphNode('Ada', TYPES.PERSON, changes, source='visit', quote='Observation.')
+
+        for source, quote in ((None, None), ('visit', ' '), (None, 'Observation.')):
+            with self.subTest(source=source, quote=quote), self.assertRaises(ValueError):
+                GraphNode('Ada', TYPES.PERSON, {}, source=source, quote=quote)
 
 
 class ConnectTest(unittest.TestCase):
@@ -49,7 +71,7 @@ class ConnectTest(unittest.TestCase):
                             graph._conn.execute("CREATE (:company {name:'first', id:'duplicate'})")
 
                     with Graph(path, read_only=True) as graph:
-                        self.assertEqual([n['name'] for n in graph.find_nodes()], ['first'] * len(TYPES))
+                        self.assertEqual([n.name for n in graph.find_nodes()], ['first'] * len(TYPES))
 
                         with self.assertRaises(relate.OperationalError):
                             graph.add_node('second', TYPES.SOURCE, {})
@@ -64,10 +86,7 @@ class ConnectTest(unittest.TestCase):
                 rows = graph._conn.execute('MATCH (n:company) RETURN n.name AS name').data()
                 self.assertEqual(rows, [{'name': 'same'}, {'name': 'same'}])
 
-                nodes, errors = graph.load()
-                self.assertEqual(nodes, {})
-                self.assertEqual(len(errors), 2)
-                self.assertTrue(all('missing application id' in error for error in errors))
+                self.assertEqual([node.name for node in graph.find_nodes()], ['same', 'same'])
 
     def test_read_only_does_not_create_missing_store(self):
         with TemporaryDirectory() as tmp:
@@ -81,9 +100,8 @@ class ConnectTest(unittest.TestCase):
 
 class GraphTest(unittest.TestCase):
     def setUp(self):
-        self.graph = Graph()
+        self.graph = self.enterContext(Graph())
         self.conn = self.graph._conn
-        self.addCleanup(self.graph.close)
         self.evidence = self.graph.add_node('visit-1', TYPES.SOURCE, {
             'title': 'Visit', 'kind': 'interview',
             '_body': 'First observation. Second observation.',
@@ -91,7 +109,7 @@ class GraphTest(unittest.TestCase):
 
     def add(self, name, type, **meta):
         return self.graph.add_node(name, type, meta,
-                                   source=self.evidence['id'], quote='First observation.')
+                                   source=self.evidence.id, quote='First observation.')
 
     def count(self, pattern):
         return self.conn.execute(f'MATCH {pattern} RETURN count(*) AS n').single()['n']
@@ -100,31 +118,28 @@ class GraphTest(unittest.TestCase):
 class AddNodeTest(GraphTest):
     def test_creates_sourced_node_with_properties_and_no_duplicate_type(self):
         node = self.add('Acme', TYPES.COMPANY, title='Acme Ltd', summary='Client')
-        self.assertIsInstance(node, dict)
-        self.assertEqual((node['title'], node['review']), ('Acme Ltd', 'proposed'))
-        self.assertEqual(node['type'], 'company')
-        self.assertEqual(node['sources'], [
-            {'source': self.evidence['id'], 'quote': 'First observation.'},
-        ])
+        self.assertIsInstance(node, GraphNode)
+        self.assertEqual((node.properties['title'], node.properties['review']), ('Acme Ltd', 'proposed'))
+        self.assertEqual(node.type, 'company')
         evidence = self.conn.execute(
             'MATCH (:company)-[r:SOURCED_FROM]->(s:source) RETURN r.quote AS quote, s.name AS name'
         ).single()
         self.assertEqual(dict(evidence), {'quote': 'First observation.', 'name': 'visit-1'})
 
     def test_source_bootstraps_without_self_evidence(self):
-        self.assertEqual(self.evidence['_body'], 'First observation. Second observation.')
+        self.assertEqual(self.evidence.properties['_body'], 'First observation. Second observation.')
         self.assertEqual(self.count('(:source)-[]->()'), 0)
 
     def test_invalid_evidence_creates_nothing(self):
         wrong_type = self.add('Acme', TYPES.COMPANY)
         missing = self.graph.add_node('removed', TYPES.SOURCE, {})
-        self.conn.execute('MATCH (n {id: $id}) DELETE n', {'id': missing['id']})
+        self.conn.execute('MATCH (n {id: $id}) DELETE n', {'id': missing.id})
         for source, quote in (
             (None, None), (self.evidence, ''), (self.evidence, '   '),
             (self.evidence, None), (None, 'First observation.'),
             (missing, 'First observation.'), (wrong_type, 'First observation.'),
         ):
-            source_id = source['id'] if source is not None else None
+            source_id = source.id if source is not None else None
             with self.subTest(source=source_id, quote=quote), self.assertRaises(ValueError):
                 self.graph.add_node('Ada', TYPES.PERSON, {}, source=source_id, quote=quote)
         self.assertEqual(self.graph.find_nodes(name='Ada'), [])
@@ -145,17 +160,17 @@ class AddNodeTest(GraphTest):
         name = "O'Brien\") DETACH DELETE n //"
         self.add('Acme', TYPES.COMPANY)
         self.add(name, TYPES.PERSON)
-        self.assertEqual([n['name'] for n in self.graph.find_nodes(type=TYPES.PERSON)], [name])
+        self.assertEqual([n.name for n in self.graph.find_nodes(type=TYPES.PERSON)], [name])
         self.assertEqual(self.count('(n)'), 3)
 
     def test_replay_preserves_review_properties_and_distinct_quotes(self):
         first = self.add('John', TYPES.PERSON, role='CFO')
-        self.graph.update_node(first['id'], {'review': 'approved'})
+        self.graph.update_node(first.id, {'review': 'approved'})
         for _ in range(2):
             second = self.graph.add_node('John', TYPES.PERSON, {'role': 'CEO'},
-                                         source=self.evidence['id'], quote='Second observation.')
-        self.assertEqual(first['id'], second['id'])
-        self.assertEqual((second['role'], second['review']), ('CFO', 'approved'))
+                                         source=self.evidence.id, quote='Second observation.')
+        self.assertEqual(first.id, second.id)
+        self.assertEqual((second.properties['role'], second.properties['review']), ('CFO', 'approved'))
         quotes = self.conn.execute(
             'MATCH (:person)-[r:SOURCED_FROM]->() RETURN r.quote AS quote ORDER BY quote'
         ).data()
@@ -169,7 +184,7 @@ class AddNodeTest(GraphTest):
             with self.subTest(query=query), self.assertRaises(relate.IntegrityError):
                 self.conn.execute(query)
         self.add('John', TYPES.SYSTEM)
-        self.assertEqual(sorted(n['type'] for n in self.graph.find_nodes(name='John')),
+        self.assertEqual(sorted(n.type for n in self.graph.find_nodes(name='John')),
                          ['person', 'system'])
 
 
@@ -179,16 +194,17 @@ class LinkNodeTest(GraphTest):
         self.add('John', TYPES.SYSTEM)
         source = self.graph.find_nodes(name='John', type=TYPES.PERSON)[0]
         target = self.graph.find_nodes(name='John', type=TYPES.SYSTEM)[0]
-        returned = self.graph.link_node(source['id'], target['id'], RELATIONS.USES)
+        returned = self.graph.link_node(source.id, target.id, RELATIONS.USES)
         self.conn.execute("MATCH ()-[r:USES]->() SET r.note = 'visit 1'")
-        self.graph.link_node(source['id'], target['id'], RELATIONS.USES)
-        self.assertEqual(returned['id'], source['id'])
+        self.graph.link_node(source.id, target.id, RELATIONS.USES)
+        self.assertIsInstance(returned, GraphNode)
+        self.assertEqual(returned, source)
         edge = self.conn.execute(
             'MATCH (a)-[r:USES]->(b) '
             'RETURN a.id AS a, b.id AS b, r.note AS note'
         ).single()
-        self.assertEqual(dict(edge), {'a': source['id'], 'b': target['id'], 'note': 'visit 1'})
-        self.graph.link_node(source['id'], target['id'], RELATIONS.OWNS)
+        self.assertEqual(dict(edge), {'a': source.id, 'b': target.id, 'note': 'visit 1'})
+        self.graph.link_node(source.id, target.id, RELATIONS.OWNS)
         self.assertEqual(self.count('()-[:USES]->()'), 1)
         self.assertEqual(self.count('()-[:OWNS]->()'), 1)
 
@@ -196,7 +212,7 @@ class LinkNodeTest(GraphTest):
         source = self.add('Ada', TYPES.PERSON)
         for relation in ('invented', 'ADRESSES', 'MONEY_FLOW'):
             with self.subTest(relation=relation), self.assertRaises(ValueError):
-                self.graph.link_node(source['id'], self.evidence['id'], relation)
+                self.graph.link_node(source.id, self.evidence.id, relation)
         self.assertEqual(self.count('()-[]->()'), 1)
 
     def test_deleted_endpoint_does_not_create_nodes_or_links(self):
@@ -205,18 +221,18 @@ class LinkNodeTest(GraphTest):
             target = self.add('Acme', TYPES.COMPANY)
             self.conn.execute('MATCH (n:$($type)) DETACH DELETE n', {'type': missing_type})
             with self.assertRaisesRegex(ValueError, 'must both exist'):
-                self.graph.link_node(source['id'], target['id'], RELATIONS.WORKS_IN)
+                self.graph.link_node(source.id, target.id, RELATIONS.WORKS_IN)
             self.assertEqual(self.count('()-[:WORKS_IN]->()'), 0)
 
     def test_evidence_links_preserve_quotes_and_validate_target(self):
         node = self.add('Ada', TYPES.PERSON)
         for quote in ('Second observation.', 'Second observation.'):
-            self.graph.link_node(node['id'], self.evidence['id'], RELATIONS.SOURCED_FROM, quote=quote)
+            self.graph.link_node(node.id, self.evidence.id, RELATIONS.SOURCED_FROM, quote=quote)
         self.assertEqual(self.count('()-[:SOURCED_FROM]->()'), 2)
         for target, quote in ((node, 'First observation.'), (self.evidence, None),
                               (self.evidence, ' ')):
             with self.subTest(target=target, quote=quote), self.assertRaises(ValueError):
-                self.graph.link_node(node['id'], target['id'], RELATIONS.SOURCED_FROM, quote=quote)
+                self.graph.link_node(node.id, target.id, RELATIONS.SOURCED_FROM, quote=quote)
         self.assertEqual(self.count('()-[:SOURCED_FROM]->()'), 2)
 
     def test_money_endpoints_and_addresses_use_domain_vocabulary(self):
@@ -225,9 +241,9 @@ class LinkNodeTest(GraphTest):
         service = self.add('Installation', TYPES.SERVICE)
         solution = self.add('Checklist', TYPES.SOLUTION)
         problem = self.add('Rework', TYPES.PROBLEM)
-        self.graph.link_node(flow['id'], company['id'], RELATIONS.FROM)
-        self.graph.link_node(flow['id'], service['id'], RELATIONS.TO)
-        self.graph.link_node(solution['id'], problem['id'], RELATIONS.ADDRESSES)
+        self.graph.link_node(flow.id, company.id, RELATIONS.FROM)
+        self.graph.link_node(flow.id, service.id, RELATIONS.TO)
+        self.graph.link_node(solution.id, problem.id, RELATIONS.ADDRESSES)
         rows = self.conn.execute(
             'MATCH (m:money_flow)-[r]->(t) WHERE NOT t:source '
             'RETURN type(r) AS rel, t.name AS target ORDER BY rel'
@@ -244,19 +260,20 @@ class FindNodesTest(GraphTest):
         field_sales = self.add('Field Sales', TYPES.DEPARTMENT)
         john = self.add('John', TYPES.PERSON)
         self.add('John', TYPES.SYSTEM)
-        self.graph.link_node(sales['id'], acme['id'], RELATIONS.PART_OF)
-        self.graph.link_node(field_sales['id'], sales['id'], RELATIONS.PART_OF)
-        self.graph.link_node(john['id'], field_sales['id'], RELATIONS.WORKS_IN)
+        self.graph.link_node(sales.id, acme.id, RELATIONS.PART_OF)
+        self.graph.link_node(field_sales.id, sales.id, RELATIONS.PART_OF)
+        self.graph.link_node(john.id, field_sales.id, RELATIONS.WORKS_IN)
 
     def find(self, **filters):
-        return [n['name'] for n in self.graph.find_nodes(**filters)]
+        return [n.name for n in self.graph.find_nodes(**filters)]
 
     def test_name_and_type(self):
         nodes = self.graph.find_nodes(name='John', type=TYPES.PERSON)
-        self.assertEqual([(n['name'], n['type']) for n in nodes], [('John', 'person')])
+        self.assertIsInstance(nodes[0], GraphNode)
+        self.assertEqual([(n.name, n.type) for n in nodes], [('John', TYPES.PERSON)])
 
     def test_name_only_returns_every_type(self):
-        self.assertEqual([n['type'] for n in self.graph.find_nodes(name='John')], ['person', 'system'])
+        self.assertEqual([n.type for n in self.graph.find_nodes(name='John')], ['person', 'system'])
 
     def test_type_only(self):
         self.assertEqual(self.find(type=TYPES.DEPARTMENT), ['Field Sales', 'Sales'])
@@ -295,42 +312,48 @@ class UpdateNodeTest(GraphTest):
         self.john = self.add('John', TYPES.PERSON)
         self.add('John', TYPES.SYSTEM)
         self.john = self.graph.find_nodes(name='John', type=TYPES.PERSON)[0]
-        self.graph.link_node(self.john['id'], acme['id'], RELATIONS.WORKS_IN)
+        self.graph.link_node(self.john.id, acme.id, RELATIONS.WORKS_IN)
         self.conn.execute("MATCH ()-[r:WORKS_IN]->() SET r.note = 'visit 1'")
         self.john = self.graph.find_nodes(name='John', type=TYPES.PERSON)[0]
 
     def test_sets_and_removes_properties(self):
-        john = self.graph.update_node(self.john['id'], {'name': 'Johnny', 'role': 'CFO'})
-        self.assertIsInstance(john, dict)
-        self.assertEqual(john, {**self.john, 'name': 'Johnny', 'role': 'CFO'})
-        john = self.graph.update_node(john['id'], {'role': None})
-        self.assertEqual(john, {**self.john, 'name': 'Johnny'})
+        john = self.graph.update_node(self.john.id, {'name': 'Johnny', 'role': 'CFO'})
+        self.assertIsInstance(john, GraphNode)
+        self.assertEqual(john.type, self.john.type)
+        self.assertEqual(john.properties, {
+            **self.john.properties, 'name': 'Johnny', 'role': 'CFO',
+        })
+        john = self.graph.update_node(john.id, {'role': None})
+        self.assertEqual(john.type, self.john.type)
+        self.assertEqual(john.properties, {
+            **self.john.properties, 'name': 'Johnny',
+        })
 
     def test_type_change_moves_label_without_storing_type(self):
-        john = self.graph.update_node(self.john['id'], {'type': TYPES.PROCESS})
-        self.assertEqual(john['type'], 'process')
-        self.assertEqual(john['id'], self.john['id'])
+        john = self.graph.update_node(self.john.id, {'type': TYPES.PROCESS})
+        self.assertEqual(john.type, 'process')
+        self.assertEqual(john.id, self.john.id)
         self.assertEqual(self.graph.find_nodes(type=TYPES.PERSON), [])
 
     def test_invalid_type_changes_leave_node_unchanged(self):
         for changes in ({'type': 'invented', 'name': 'Johnny'}, {'type': 'source'}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                self.graph.update_node(self.john['id'], changes)
+                self.graph.update_node(self.john.id, changes)
         self.assertEqual(self.graph.find_nodes(type=TYPES.PERSON)[0], self.john)
         with self.assertRaises(ValueError):
-            self.graph.update_node(self.evidence['id'], {'type': 'person'})
+            self.graph.update_node(self.evidence.id, {'type': 'person'})
 
     def test_missing_node_raises_without_creating_anything(self):
         self.conn.execute('MATCH (n {id: $id}) DETACH DELETE n',
-                          {'id': self.john['id']})
+                          {'id': self.john.id})
         before = self.graph.find_nodes()
         with self.assertRaises(ValueError):
-            self.graph.update_node(self.john['id'], {'name': 'Johnny'})
+            self.graph.update_node(self.john.id, {'name': 'Johnny'})
         self.assertEqual(self.graph.find_nodes(), before)
 
     def test_changes_only_that_node_and_keeps_links(self):
-        self.graph.update_node(self.john['id'], {'name': 'Johnny'})
-        self.assertEqual([n['type'] for n in self.graph.find_nodes(name='John')], ['system'])
+        self.graph.update_node(self.john.id, {'name': 'Johnny'})
+        self.assertEqual([n.type for n in self.graph.find_nodes(name='John')], ['system'])
         edge = self.conn.execute(
             'MATCH (a)-[r:WORKS_IN]->(b) RETURN a.name AS a, r.note AS note, b.name AS b'
         ).single()
@@ -342,115 +365,74 @@ class UpdateNodeTest(GraphTest):
         for changes in ({'type': TYPES.SYSTEM, 'role': 'CEO'}, {'name': 'Jane', 'review': 'approved'},
                         {'name': None}):
             with self.subTest(changes=changes), self.assertRaises(relate.IntegrityError):
-                self.graph.update_node(self.john['id'], changes)
+                self.graph.update_node(self.john.id, changes)
             current = self.graph.find_nodes(name='John', type=TYPES.PERSON)[0]
             self.assertEqual(current, self.john)
             self.assertEqual(self.count('(:person)-[:WORKS_IN]->(:company)'), 1)
 
 
-class LoadTest(GraphTest):
-    def test_load_reconstructs_evidence_values_and_domain_links(self):
-        evidence = [
-            {'source': self.evidence['id'], 'quote': 'First observation.'},
-            {'source': 'requests/analysis', 'quote': 'Export result', 'verdict': 'artifact',
-             'reason': 'Duplicate orders'},
-            {'query': 'count completed orders', 'result': 12},
-        ]
-        value = {
-            'baseline': 'No rework',
-            'unit_of_occurrence': 'One return visit',
-            'annual_loss': {
-                'low': 1000, 'high': 2000, 'unit': 'PLN/year',
-                'basis': 'stated', 'verdict': 'unverified', 'evidence': evidence,
-            },
+class StoredNodeTest(GraphTest):
+    def test_reads_native_properties_without_decoding_them(self):
+        properties = {
+            'body': 'Native body',
+            '_body': 'Separate property',
+            'value_annual_loss_evidence': 'not JSON',
+            'value_annual_loss_low': 1000,
+            'tags': ['visit', 'rework'],
         }
-        company = self.add('Acme', TYPES.COMPANY, title='Acme')
-        problem = self.add('Rework', TYPES.PROBLEM, title='Rework', value=value)
-        self.graph.link_node(problem['id'], company['id'], RELATIONS.AFFECTS)
+        problem = self.add('Rework', TYPES.PROBLEM, **properties)
+        nodes = self.graph.find_nodes()
+        loaded = next(node for node in nodes if node.id == problem.id)
 
-        nodes, errors = self.graph.load()
-        self.assertEqual(errors, [])
-        self.assertEqual(nodes[problem['id']]['value'], value)
-        self.assertEqual(nodes[self.evidence['id']]['_body'], self.evidence['_body'])
-
-        self.assertEqual(nodes[problem['id']]['links'],
-                         [{'rel': 'affects', 'to': company['id']}])
-
-        amount = self.conn.execute(
-            'MATCH (n:problem) RETURN n.value_annual_loss_low AS low'
-        ).single()
-        self.assertEqual(amount['low'], 1000)
-
-    def test_value_replacement_removes_old_fields_and_evidence(self):
-        problem = self.add('Rework', TYPES.PROBLEM, value={
-            'baseline': 'Original baseline',
-            'annual_loss': {'low': 1000, 'high': 2000, 'evidence': [{'query': 'old export'}]},
+        self.assertIsInstance(loaded, GraphNode)
+        self.assertEqual(loaded, problem)
+        self.assertEqual(loaded.properties, {
+            **properties, 'id': problem.id, 'name': 'Rework', 'review': 'proposed',
         })
-        replacement = {'frequency': {'low': 0, 'high': 3, 'unit': 'per year'}}
-
-        updated = self.graph.update_node(problem['id'], {'value': replacement})
-        self.assertEqual(updated['value'], replacement)
-        self.assertEqual(updated['sources'], problem['sources'])
-
-        cleared = self.graph.update_node(problem['id'], {'value': None})
-        self.assertNotIn('value', cleared)
-
-    def test_invalid_records_are_reported_without_losing_valid_nodes(self):
-        valid = self.add('Acme', TYPES.COMPANY)
-        self.conn.execute("CREATE (:unknown {name:'wrong type', id:'unknown'})")
-        self.conn.execute(
-            "CREATE (:problem {name:'broken value', id:'bad', value_annual_loss_evidence:'invalid JSON'})"
-        )
-
-        nodes, errors = self.graph.load()
-        self.assertEqual(set(nodes), {self.evidence['id'], valid['id']})
-        self.assertTrue(any('unknown or ambiguous type' in error for error in errors))
-        self.assertTrue(any('evidence is not valid JSON' in error for error in errors))
-
-    def test_duplicate_application_ids_are_reported_not_overwritten(self):
-        company = self.add('Acme', TYPES.COMPANY)
-        self.conn.execute(
-            'CREATE (:person {name: "Duplicate", id: $id})',
-            {'id': company['id']},
-        )
-
-        nodes, errors = self.graph.load()
-        self.assertNotIn(company['id'], nodes)
-        self.assertTrue(any('duplicate application id' in error for error in errors))
-        self.assertEqual(nodes[self.evidence['id']], self.evidence)
+        stored = self.conn.execute(
+            'MATCH (n:problem) RETURN properties(n) AS properties',
+        ).single()['properties']
+        self.assertEqual(loaded.properties, dict(stored))
 
     def test_application_ids_and_links_survive_rename_type_change_and_reopen(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / 'graph.rl'
 
             with Graph(path) as graph:
-                source = graph.add_node('visit', TYPES.SOURCE, {'_body': 'An observation.'})
+                source = graph.add_node('visit', TYPES.SOURCE, {'body': 'An observation.'})
                 person = graph.add_node(
-                    'Ada', TYPES.PERSON, {}, source=source['id'], quote='An observation.',
+                    'Ada', TYPES.PERSON, {}, source=source.id, quote='An observation.',
                 )
-                renamed = graph.update_node(person['id'], {'name': 'Operations', 'type': TYPES.DEPARTMENT})
+                renamed = graph.update_node(person.id, {'name': 'Operations', 'type': TYPES.DEPARTMENT})
                 replacement = graph.add_node(
-                    'Ada', TYPES.PERSON, {}, source=source['id'], quote='An observation.',
+                    'Ada', TYPES.PERSON, {}, source=source.id, quote='An observation.',
                 )
 
             with Graph(path, read_only=True) as graph:
-                nodes, errors = graph.load()
+                nodes = graph.find_nodes()
+                stored = next(node for node in nodes if node.id == person.id)
+                evidence = graph._conn.execute(
+                    'MATCH (n {id: $id})-[r:SOURCED_FROM]->(s) '
+                    'RETURN s.id AS source, r.quote AS quote', {'id': person.id},
+                ).single()
 
-            self.assertEqual(errors, [])
-            self.assertEqual(nodes[person['id']], renamed)
-            self.assertNotEqual(replacement['id'], person['id'])
-            self.assertEqual(nodes[person['id']]['sources'], person['sources'])
+            self.assertEqual(stored, renamed)
+            self.assertNotEqual(replacement.id, person.id)
+            self.assertEqual(dict(evidence), {'source': source.id, 'quote': 'An observation.'})
 
-    def test_metadata_cannot_override_identity_or_relationships(self):
-        for properties in ({'id': 'injected'}, {'name': 'Other'}, {'type': 'source'},
-                           {'sources': []}, {'links': []}, {'value_annual_loss_low': 10}):
+    def test_metadata_cannot_override_identity(self):
+        for properties in ({'id': 'injected'}, {'name': 'Other'}, {'type': 'source'}):
             with self.subTest(properties=properties), self.assertRaises(ValueError):
                 self.graph.add_node(
                     'Ada', TYPES.PERSON, properties,
-                    source=self.evidence['id'], quote='First observation.',
+                    source=self.evidence.id, quote='First observation.',
                 )
 
         self.assertEqual(self.graph.find_nodes(name='Ada'), [])
+        node = self.add('Ada', TYPES.PERSON)
+        with self.assertRaises(ValueError):
+            self.graph.update_node(node.id, {'id': 'injected'})
+        self.assertEqual(self.graph.find_nodes(name='Ada'), [node])
 
 
 if __name__ == '__main__':

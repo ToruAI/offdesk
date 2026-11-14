@@ -1,44 +1,10 @@
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import relate
 
-from .serialize import _properties, _record
-
-
-class TYPES(StrEnum):
-    COMPANY = 'company'
-    DEPARTMENT = 'department'
-    PERSON = 'person'
-    PROCESS = 'process'
-    SYSTEM = 'system'
-    SERVICE = 'service'
-    METRIC = 'metric'
-    MONEY_FLOW = 'money_flow'
-    PROBLEM = 'problem'
-    SOLUTION = 'solution'
-    TRIAL = 'trial'
-    SOURCE = 'source'
-
-
-class RELATIONS(StrEnum):
-    PART_OF = 'part_of'
-    WORKS_IN = 'works_in'
-    OWNS = 'owns'
-    DECIDES_ON = 'decides_on'
-    USES = 'uses'
-    FEEDS = 'feeds'
-    DELIVERS = 'delivers'
-    MEASURES = 'measures'
-    FROM = 'from'
-    TO = 'to'
-    AFFECTS = 'affects'
-    CAUSED_BY = 'caused_by'
-    ADDRESSES = 'addresses'
-    TESTS = 'tests'
-    SOURCED_FROM = 'sourced_from'
+from .enums import RELATIONS, TYPES
+from .node import GraphNode
 
 
 class Graph:
@@ -72,69 +38,7 @@ class Graph:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        self.close()
-
-    def close(self):
-        """Close the connection and flush durable writes; safe to call twice."""
         self._conn.close()
-
-    def _snapshot(self, query, params=None):
-        nodes, errors, ambiguous = {}, [], set()
-
-        for row in self._conn.execute(query, params):
-            node = row['n']
-
-            try:
-                record = _record(node)
-            except ValueError as exc:
-                errors.append(f'{node.properties.get("name", "unnamed node")}: {exc}')
-                continue
-
-            node_id = record['id']
-            if node_id in nodes or node_id in ambiguous:
-                errors.append(f'{node_id}: duplicate application id')
-                nodes.pop(node_id, None)
-                ambiguous.add(node_id)
-                continue
-
-            nodes[node_id] = record
-
-        query = """
-        MATCH (a)-[r]->(b)
-        WHERE a.id IN $ids
-        RETURN a.id AS source, type(r) AS relation, properties(r) AS properties,
-               b.id AS target
-        ORDER BY source, relation, target
-        """
-
-        for row in self._conn.execute(query, {'ids': list(nodes)}):
-            source, target = row['source'], row['target']
-            if not isinstance(target, str) or not target:
-                errors.append(f'{source}: relationship target has no application id')
-                continue
-
-            relation = row['relation'].lower()
-            properties = dict(row['properties'])
-
-            if relation == RELATIONS.SOURCED_FROM:
-                nodes[source]['sources'].append({**properties, 'source': target})
-            else:
-                nodes[source]['links'].append({**properties, 'rel': relation, 'to': target})
-
-        return nodes, errors
-
-    def _get(self, node_id):
-        nodes, errors = self._snapshot('MATCH (n {id: $id}) RETURN n', {'id': node_id})
-        if errors:
-            raise ValueError('; '.join(errors))
-
-        if node_id not in nodes:
-            raise ValueError('Node must exist in this store')
-
-        return nodes[node_id]
-
-    def load(self) -> tuple[dict[str, dict[str, Any]], list[str]]:
-        return self._snapshot('MATCH (n) RETURN n ORDER BY n.name, labels(n)[0]')
 
     def add_node(
         self,
@@ -144,28 +48,8 @@ class Graph:
         *,
         source: str | None = None,
         quote: str | None = None,
-    ) -> dict[str, Any]:
-        type = TYPES(type)
-
-        if 'name' in meta:
-            raise ValueError('Pass name as the argument, not inside metadata')
-
-        if 'review' in meta and meta['review'] != 'proposed':
-            raise ValueError('New nodes must start with review proposed')
-
-        if (type != TYPES.SOURCE or source is not None or quote is not None) and (
-            not isinstance(source, str)
-            or not source
-            or not isinstance(quote, str)
-            or not quote.strip()
-        ):
-            raise ValueError('Model nodes need a source and quote')
-
-        properties = _properties(meta)
-        properties['id'] = uuid4().hex
-
-        if type != TYPES.SOURCE:
-            properties['review'] = 'proposed'
+    ) -> GraphNode:
+        node = GraphNode(name, type, meta, source=source, quote=quote)
 
         # Match evidence before MERGE: an invalid source creates no node.
         query = 'MATCH (s:source {id: $source}) ' if source is not None else ''
@@ -176,17 +60,17 @@ class Graph:
 
         params = {
             'name': name,
-            'type': type,
-            'meta': properties,
+            'type': node.type,
+            'meta': node.properties,
             'source': source,
             'quote': quote,
         }
-        row = next(iter(self._conn.execute(query + 'RETURN n.id AS id', params)), None)
+        row = next(iter(self._conn.execute(query + 'RETURN n', params)), None)
 
         if row is None:
             raise ValueError('Evidence source must be an existing source node')
 
-        return self._get(row['id'])
+        return GraphNode.from_record(row['n'])
 
     def link_node(
         self,
@@ -195,12 +79,10 @@ class Graph:
         relation: RELATIONS,
         *,
         quote: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> GraphNode:
         relation = RELATIONS(relation)
 
-        if relation == RELATIONS.SOURCED_FROM and (
-            not isinstance(quote, str) or not quote.strip()
-        ):
+        if relation == RELATIONS.SOURCED_FROM and (not quote or not quote.strip()):
             raise ValueError('Evidence links need a quote')
 
         evidence_filter = 'AND t:source' if relation == RELATIONS.SOURCED_FROM else ''
@@ -209,13 +91,13 @@ class Graph:
         MATCH (n {{id: $source}}), (t {{id: $target}})
         WHERE true {evidence_filter}
         MERGE (n)-[r:$($relation){properties}]->(t)
-        RETURN n.id AS id;
+        RETURN n;
         """
 
         params = {
             'source': source,
             'target': target,
-            'relation': relation.value.upper(),
+            'relation': relation,
             'quote': quote,
         }
         row = next(iter(self._conn.execute(query, params)), None)
@@ -223,7 +105,7 @@ class Graph:
         if row is None:
             raise ValueError('Source and target must both exist; evidence target must be a source')
 
-        return self._get(row['id'])
+        return GraphNode.from_record(row['n'])
 
     def find_nodes(
         self,
@@ -232,7 +114,7 @@ class Graph:
         type: TYPES | None = None,
         relation: RELATIONS | None = None,
         related_to: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[GraphNode]:
         if type is not None:
             type = TYPES(type)
 
@@ -246,7 +128,7 @@ class Graph:
             'name': name,
             'type': type,
             'related_to': related_to,
-            'relation': relation.value.upper() if relation is not None else None,
+            'relation': relation,
         }
         query = """
         MATCH (n)
@@ -259,45 +141,39 @@ class Graph:
         RETURN n
         ORDER BY n.name, labels(n)[0];
         """
-        nodes, errors = self._snapshot(query, params)
-
-        if errors:
-            raise ValueError('; '.join(errors))
-
-        return list(nodes.values())
+        return [
+            GraphNode.from_record(row['n'])
+            for row in self._conn.execute(query, params)
+        ]
 
     def update_node(
         self,
         node: str,
         changes: dict[str, Any],
-    ) -> dict[str, Any]:
+    ) -> GraphNode:
         query = 'MATCH (n {id: $id}) RETURN n'
         row = next(iter(self._conn.execute(query, {'id': node})), None)
 
         if row is None:
             raise ValueError('Node must exist in this store')
 
-        current = row['n']
-        current_type = TYPES(current.labels[0])
+        current_type = TYPES(row['n'].labels[0])
         type = TYPES(changes.get('type', current_type))
 
         if (type == TYPES.SOURCE) != (current_type == TYPES.SOURCE):
             raise ValueError('Cannot change between source and model node types')
 
-        properties = {}
-        if 'value' in changes:
-            properties = {key: None for key in current.properties if key.startswith('value_')}
-
-        metadata = {key: value for key, value in changes.items() if key != 'type'}
-        properties.update(_properties(metadata))
+        properties = {key: value for key, value in changes.items() if key != 'type'}
 
         query = """
         MATCH (n {id: $id})
         REMOVE n:$(labels(n))
         SET n:$($type)
         SET n += $changes
-        RETURN n.id AS id;
+        RETURN n;
         """
-        self._conn.execute(query, {'id': node, 'type': type, 'changes': properties}).consume()
+        row = self._conn.execute(
+            query, {'id': node, 'type': type, 'changes': properties},
+        ).single()
 
-        return self._get(node)
+        return GraphNode.from_record(row['n'])
