@@ -13,8 +13,10 @@ from datetime import date
 
 if __package__:
     from . import model
+    from .ontology.graph import TYPES
 else:
     import model
+    from ontology.graph import TYPES
 
 MODEL_DIRS = ['model', 'evidence']
 AUDIO = {'.m4a', '.mp3', '.wav', '.webm', '.ogg', '.opus', '.mp4', '.aac', '.flac', '.aiff'}
@@ -75,8 +77,8 @@ def load(client):
                 continue
             nid = str(rel.with_suffix('')).replace('\\', '/')
             meta['id'] = nid
-            if meta.get('type') not in model.TYPES:
-                errors.append(f'{rel}: unknown type {meta.get("type")!r}; allowed: {", ".join(model.TYPES)}')
+            if meta.get('type') not in TYPES:
+                errors.append(f'{rel}: unknown type {meta.get("type")!r}; allowed: {", ".join(TYPES)}')
                 continue
             nodes[nid] = meta
     return nodes, errors

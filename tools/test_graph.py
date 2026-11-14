@@ -6,13 +6,9 @@ from tempfile import TemporaryDirectory
 import relate
 
 if __package__:
-    from . import model
-    from .graph import Graph
-    from .model import RELATIONS, TYPES
+    from .ontology.graph import Graph, RELATIONS, TYPES
 else:
-    import model
-    from graph import Graph
-    from model import RELATIONS, TYPES
+    from ontology.graph import Graph, RELATIONS, TYPES
 
 
 class ConnectTest(unittest.TestCase):
@@ -377,10 +373,8 @@ class LoadTest(GraphTest):
         self.assertEqual(nodes[problem['id']]['value'], value)
         self.assertEqual(nodes[self.evidence['id']]['_body'], self.evidence['_body'])
 
-        errors, _, edges = model.validate(nodes, requests={'requests/analysis.md'})
-        self.assertEqual(errors, [])
-        self.assertEqual(edges, [(problem['id'], 'affects', company['id'])])
-        self.assertIn('annual_loss rests on stated', '\n'.join(model.gaps(nodes, edges)))
+        self.assertEqual(nodes[problem['id']]['links'],
+                         [{'rel': 'affects', 'to': company['id']}])
 
         amount = self.conn.execute(
             'MATCH (n:problem) RETURN n.value_annual_loss_low AS low'

@@ -12,40 +12,11 @@ not run an LLM.
 """
 import math
 import re
-from enum import StrEnum
 
-
-class TYPES(StrEnum):
-    COMPANY = 'company'
-    DEPARTMENT = 'department'
-    PERSON = 'person'
-    PROCESS = 'process'
-    SYSTEM = 'system'
-    SERVICE = 'service'
-    METRIC = 'metric'
-    MONEY_FLOW = 'money_flow'
-    PROBLEM = 'problem'
-    SOLUTION = 'solution'
-    TRIAL = 'trial'
-    SOURCE = 'source'
-
-
-class RELATIONS(StrEnum):
-    PART_OF = 'part_of'
-    WORKS_IN = 'works_in'
-    OWNS = 'owns'
-    DECIDES_ON = 'decides_on'
-    USES = 'uses'
-    FEEDS = 'feeds'
-    DELIVERS = 'delivers'
-    MEASURES = 'measures'
-    FROM = 'from'
-    TO = 'to'
-    AFFECTS = 'affects'
-    CAUSED_BY = 'caused_by'
-    ADDRESSES = 'addresses'
-    TESTS = 'tests'
-    SOURCED_FROM = 'sourced_from'
+if __package__:
+    from .graph import RELATIONS, TYPES
+else:
+    from graph import RELATIONS, TYPES
 
 
 _MONEY_ENDS = {TYPES.COMPANY, TYPES.SERVICE, TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.SYSTEM}
