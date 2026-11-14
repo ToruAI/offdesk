@@ -1,0 +1,96 @@
+import math
+from uuid import UUID
+
+from ..enums import TYPES
+from .base import Node
+from .source import SourceNode, quote_found
+
+
+BASIS = {'stated', 'document', 'data', 'estimate'}
+VERDICT = {'unverified', 'confirmed', 'artifact'}
+VALUE_KEYS = ('frequency', 'cost_per_occurrence', 'annual_loss', 'annual_gain')
+
+
+def number(value):
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+class ValueNode(Node):
+    type = TYPES.VALUE
+    fixed_type = True
+
+    def _creation_properties(self, name, meta):
+        if meta.get('verdict', 'unverified') != 'unverified':
+            raise ValueError('New values must start unverified')
+        return {**super()._creation_properties(name, meta), 'verdict': 'unverified'}
+
+    @classmethod
+    def validate_properties(cls, properties):
+        errors = super().validate_properties(properties)
+        if properties.get('kind') not in VALUE_KEYS:
+            errors.append('unknown value kind')
+        low, high = properties.get('low'), properties.get('high')
+        if not number(low) or not number(high) or low > high:
+            errors.append('value needs finite numeric low <= high')
+        for key in ('unit', 'author'):
+            if not isinstance(properties.get(key), str) or not properties[key].strip():
+                errors.append(f'value {key} must be a nonempty string')
+        if not isinstance(properties.get('basis'), str) or properties['basis'] not in BASIS:
+            errors.append('unknown value basis')
+        if not isinstance(properties.get('verdict'), str) or properties['verdict'] not in VERDICT:
+            errors.append('unknown value verdict')
+        if properties.get('verdict') == 'confirmed':
+            if properties.get('basis') not in ('document', 'data'):
+                errors.append('confirmed values require document or data basis')
+            author, verifier = properties.get('author'), properties.get('verified_by')
+            if (not isinstance(verifier, str) or not verifier.strip()
+                    or not isinstance(author, str) or verifier.strip().casefold() == author.strip().casefold()):
+                errors.append('confirmation requires verified_by distinct from author')
+            try:
+                UUID(properties.get('verification_source', ''))
+            except (ValueError, TypeError, AttributeError):
+                errors.append('confirmation requires a verification_source UUID')
+            quote = properties.get('verification_quote')
+            if not isinstance(quote, str) or not quote.strip():
+                errors.append('confirmation requires a verification_quote')
+        return errors
+
+    def updated(self, changes):
+        self.validate_changes(changes)
+        if changes.get('author', self.properties['author']) != self.properties['author']:
+            raise ValueError('Value author is immutable')
+        return super().updated(changes)
+
+    @staticmethod
+    def validate_owners(owners):
+        if len(owners) != 1:
+            raise ValueError('A value component must have exactly one owner')
+
+    def validate_confirmation(self, citations):
+        if self.properties.get('verdict') != 'confirmed':
+            return
+        if not any(
+            source.get('id') == self.properties['verification_source']
+            and source.get('kind') == self.properties['basis']
+            and quote == self.properties['verification_quote']
+            and quote_found(source.get('body'), quote)
+            and not SourceNode.validate_properties(source)
+            for source, quote in citations
+        ):
+            raise ValueError('Confirmation needs its verification citation with matching document/data basis')
+
+    @staticmethod
+    def has_range(properties):
+        return bool(properties and number(properties.get('low')) and number(properties.get('high'))
+                    and properties['low'] <= properties['high'] and isinstance(properties.get('unit'), str)
+                    and properties['unit'].strip() and properties.get('verdict') != 'artifact')
+
+    @classmethod
+    def is_confirmed(cls, properties):
+        return bool(properties and properties.get('verdict') == 'confirmed'
+                    and not cls.validate_properties(properties))

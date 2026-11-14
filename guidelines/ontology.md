@@ -4,9 +4,11 @@ Use this reference when you record client knowledge with `tools.ontology.graph.G
 
 ## Identity and persistence
 
-Every node has the shared `FdeNode` label and exactly one lowercase ontology type label. `Graph` generates a UUID `id`; retain that identity when names change. `name` is display text, not an identifier. Resolve existing nodes with `find_nodes` or parameterized `query` before creating another. Names can repeat: never pick a person solely because their name matches.
+Every node has the shared `FdeNode` label and exactly one lowercase ontology type label. New nodes receive a UUID `id`; retain that identity when names change. `name` is display text, not an identifier. Resolve existing nodes with `find_nodes` or parameterized `query` before creating another. Names can repeat: never pick a person solely because their name matches.
 
-Create nodes through `add_node`; create value components through `add_value`. Returned `GraphNode` objects expose `id`, `name`, `type`, and `properties`. Metadata cannot supply identity fields, `sources`, or `links`. Relationships are native edges, not nested properties. `query` returns eager rows; raw Cypher writes bypass application validation.
+Create nodes through `add_node`; create value components through `add_value`. These methods and `find_nodes` return concrete subclasses of `Node`, exposing `id`, `name`, `type`, and `properties`. The `Graph` authoring interface and durable schema are unchanged. Metadata cannot supply identity fields, `sources`, or `links`. Relationships are native edges, not nested properties. `query` returns eager rows; raw Cypher writes bypass application validation.
+
+`tools/ontology/nodes/` owns database-independent domain behavior. Its shared `Node` base owns identity and common validation; concrete classes own their type-specific rules. Constructors accept `(name, meta, *, source=None, quote=None)` but do not write to the graph. Class-level `validate_properties(properties)` returns a list of errors and also accepts invalid raw persisted properties for inspection. `Graph` owns Relate queries, transaction boundaries, and checks that require stored nodes or edges. Each authoring operation commits atomically; the graph context is not a multi-operation transaction. The module-level `node_from_record(record)` in `graph.py` restores concrete classes without creation defaults or revalidation.
 
 All nodes start with `review: proposed`. Use `update_node` for FDE review (`approved` or `rejected`). Review records acceptance into the model; it does not confirm a number. Keep rejected evidence available for audit.
 
@@ -16,27 +18,27 @@ Close the writer before committing the complete `graph/` directory. Ignore only 
 
 ## Node types
 
-These are the closed set of ontology types. Domain fields describe the workflow; source and value requirements are enforced by the API.
+These are the closed set of ontology types. All classes are explicit subclasses of `Node` exported by `tools.ontology.nodes`; `NODE_CLASSES` maps `TYPES` members to them. Domain fields describe the workflow; source and value requirements are enforced by the API.
 
-| Type | Meaning | Domain fields |
-|---|---|---|
-| `company` | Client or related company | Registry identifiers and sourced business context |
-| `department` | Part of an organization | `summary` |
-| `person` | First name and role only | `role`, `influence`: decider / user / blocker / informant |
-| `process` | Repeated work | `journey_step`, `summary` |
-| `system` | Software, spreadsheet, or tool | `kind`, `access` (never credentials) |
-| `service` | What the client sells | `summary` |
-| `metric` | A tracked number | `definition` with numerator, denominator, and period |
-| `money_flow` | Money entering or leaving | `FROM` and `TO` edges |
-| `problem` | Cost or lost revenue | `stage`, `kind`, `symptom`, `baseline`, `unit_of_occurrence` |
-| `solution` | Proposed change | `summary`, `ADDRESSES` edge |
-| `trial` | Test of a solution | `metric` UUID, `baseline_value`, `threshold`, `deadline`, `accepted_by` UUID, `status` |
-| `source` | Evidence body | `kind`, `body`, `date`, `provenance`, interview `consent` |
-| `value` | One problem's numeric component | `kind`, `low`, `high`, `unit`, `author`, `basis`, `verdict` |
+| Type | Class | Meaning | Domain fields |
+|---|---|---|---|
+| `company` | `CompanyNode` | Client or related company | Registry identifiers and sourced business context |
+| `department` | `DepartmentNode` | Part of an organization | `summary` |
+| `person` | `PersonNode` | First name and role only | `role`, `influence`: decider / user / blocker / informant |
+| `process` | `ProcessNode` | Repeated work | `journey_step`, `summary` |
+| `system` | `SystemNode` | Software, spreadsheet, or tool | `kind`, `access` (never credentials) |
+| `service` | `ServiceNode` | What the client sells | `summary` |
+| `metric` | `MetricNode` | A tracked number | `definition` with numerator, denominator, and period |
+| `money_flow` | `MoneyFlowNode` | Money entering or leaving | `FROM` and `TO` edges |
+| `problem` | `ProblemNode` | Cost or lost revenue | `stage`, `kind`, `symptom`, `baseline`, `unit_of_occurrence` |
+| `solution` | `SolutionNode` | Proposed change | `summary`, `ADDRESSES` edge |
+| `trial` | `TrialNode` | Test of a solution | `metric` UUID, `baseline_value`, `threshold`, `deadline`, `accepted_by` UUID, `status` |
+| `source` | `SourceNode` | Evidence body | `kind`, `body`, `date`, `provenance`, interview `consent` |
+| `value` | `ValueNode` | One problem's numeric component | `kind`, `low`, `high`, `unit`, `author`, `basis`, `verdict` |
 
 ## Relations
 
-Relation names are uppercase. Each domain edge requires `source_id` and a quote from that source's body. Set `first_hand=True` only for direct testimony; owner and decider readiness requires first-hand evidence.
+Relation names are uppercase; `tools/ontology/relations.py` owns the allowed endpoint types. Each domain edge requires `source_id` and a quote from that source's body. Set `first_hand=True` only for direct testimony; owner and decider readiness requires first-hand evidence.
 
 | Relation | From → to | Meaning |
 |---|---|---|

@@ -10,8 +10,12 @@ from uuid import UUID, uuid4
 import relate
 
 from .enums import RELATIONS, TYPES
-from .graph import Graph
-from .node import GraphNode, quote_found
+from .graph import Graph, node_from_record
+from .nodes import (
+    CompanyNode, DepartmentNode, PersonNode, ProcessNode, SystemNode, ServiceNode,
+    MetricNode, MoneyFlowNode, ProblemNode, SolutionNode, TrialNode, SourceNode, ValueNode,
+)
+from .nodes.source import quote_found
 
 
 SOURCE = {
@@ -19,6 +23,73 @@ SOURCE = {
     'date': '2026-11-14', 'provenance': 'Visit recording 1', 'consent': True,
 }
 VALUE = {'low': 1, 'high': 2, 'unit': 'events/year', 'basis': 'stated', 'author': 'fde-agent'}
+NODE_CASES = (
+    (TYPES.COMPANY, CompanyNode), (TYPES.DEPARTMENT, DepartmentNode),
+    (TYPES.PERSON, PersonNode), (TYPES.PROCESS, ProcessNode),
+    (TYPES.SYSTEM, SystemNode), (TYPES.SERVICE, ServiceNode),
+    (TYPES.METRIC, MetricNode), (TYPES.MONEY_FLOW, MoneyFlowNode),
+    (TYPES.PROBLEM, ProblemNode), (TYPES.SOLUTION, SolutionNode),
+    (TYPES.TRIAL, TrialNode), (TYPES.SOURCE, SourceNode), (TYPES.VALUE, ValueNode),
+)
+
+
+class NodeTest(unittest.TestCase):
+    def test_concrete_construction_and_updates_without_database(self):
+        source = SourceNode('Visit', SOURCE)
+        for node_type, node_class in NODE_CASES:
+            with self.subTest(node_type=node_type):
+                meta = {'description': 'Original'}
+                evidence = {'source': source.id, 'quote': 'First observation.'}
+                if node_type == TYPES.SOURCE:
+                    meta.update(SOURCE)
+                    evidence = {}
+                elif node_type == TYPES.VALUE:
+                    meta.update(VALUE, kind='frequency')
+                node = node_class('Original', meta, **evidence)
+                self.assertEqual(node.type, node_type)
+                self.assertEqual(node_class.validate_properties(node.properties), [])
+                original = dict(node.properties)
+                updated = node.updated({'name': 'Renamed', 'description': None, 'review': 'approved'})
+                self.assertIs(type(updated), node_class)
+                self.assertEqual(updated.id, node.id)
+                self.assertEqual(updated.name, 'Renamed')
+                self.assertEqual(updated.properties['review'], 'approved')
+                self.assertNotIn('description', updated.properties)
+                self.assertEqual(node.properties, original)
+                with self.assertRaises(ValueError):
+                    node.updated({'id': str(uuid4())})
+                self.assertEqual(node.properties, original)
+
+    def test_type_change_validates_destination_properties_without_database(self):
+        person = PersonNode('Ada', {'role': 'CFO'}, source=str(uuid4()), quote='Observation')
+        department = person.updated({'type': TYPES.DEPARTMENT})
+        self.assertIs(type(department), DepartmentNode)
+        self.assertEqual(department.properties, person.properties)
+        for node_type in (TYPES.SOURCE, TYPES.VALUE):
+            with self.subTest(node_type=node_type), self.assertRaises(ValueError):
+                person.updated({'type': node_type})
+        self.assertIs(type(person), PersonNode)
+
+    def test_source_and_value_validation_without_database(self):
+        source = SourceNode('Visit', SOURCE)
+        value = ValueNode('Frequency', {**VALUE, 'kind': 'frequency'},
+                          source=source.id, quote='First observation.')
+        for changes in ({'low': True}, {'high': float('inf')}, {'low': 3}, {'unit': ''},
+                        {'basis': 'invented'}, {'verdict': 'confirmed'}):
+            with self.subTest(changes=changes):
+                self.assertTrue(ValueNode.validate_properties({**value.properties, **changes}))
+                with self.assertRaises(ValueError):
+                    value.updated(changes)
+        for changes in ({'body': ''}, {'date': '2026-02-30'}, {'consent': False}):
+            with self.subTest(changes=changes):
+                self.assertTrue(SourceNode.validate_properties({**source.properties, **changes}))
+                with self.assertRaises(ValueError):
+                    source.updated(changes)
+        for evidence in ({}, {'source': source.id, 'quote': '  '}):
+            with self.subTest(evidence=evidence), self.assertRaises(ValueError):
+                PersonNode('Ada', {}, **evidence)
+        with self.assertRaises(ValueError):
+            SourceNode('Visit', SOURCE, source=source.id, quote='First observation.')
 
 
 class GraphTest(unittest.TestCase):
@@ -61,8 +132,8 @@ class GraphTest(unittest.TestCase):
                        {'labels': ['source']}, {'source_id': self.evidence.id},
                        {'sources': []}, {'links': []}, {'review': 'approved'}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
-                GraphNode('Ada', TYPES.PERSON, fields,
-                          source=self.evidence.id, quote='First observation.')
+                PersonNode('Ada', fields,
+                           source=self.evidence.id, quote='First observation.')
         for changes in ({'id': node.id}, {'id': None}, {'name': ''},
                         {'name': None}, {'review': 'invented'}, {'type': 'invented'}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
@@ -172,6 +243,8 @@ class GraphTest(unittest.TestCase):
         department = self.graph.update_node(company.id, {'type': TYPES.DEPARTMENT})
         self.assertEqual(department.id, company.id)
         self.assertEqual(department.type, TYPES.DEPARTMENT)
+        self.assertIs(department.__class__, DepartmentNode)
+        self.assertIs(self.graph.find_nodes(name=company.name)[0].__class__, DepartmentNode)
         with self.assertRaises(ValueError):
             self.graph.update_node(self.evidence.id, {'type': TYPES.PERSON})
 
@@ -277,7 +350,7 @@ class GraphTest(unittest.TestCase):
         node = self.add("O'Brien\") DETACH DELETE n //", TYPES.PROBLEM, tags=['native', 'data'])
         rows = self.graph.query('MATCH (n {id: $id}) RETURN n', {'id': node.id})
         self.assertIsInstance(rows, list)
-        self.assertEqual(GraphNode.from_record(rows[0]['n']), node)
+        self.assertEqual(node_from_record(rows[0]['n']), node)
         updated = self.graph.update_node(node.id, {'tags': None})
         self.assertNotIn('tags', updated.properties)
         self.assertEqual(updated.id, node.id)
@@ -410,6 +483,49 @@ class GraphTest(unittest.TestCase):
 
 
 class PersistenceTest(unittest.TestCase):
+    def test_all_concrete_nodes_survive_creation_hydration_and_reopen(self):
+        with TemporaryDirectory() as tmp:
+            for path in (Path(tmp) / 'all-nodes', Path(tmp) / 'all-nodes.rl'):
+                with self.subTest(path=path):
+                    expected = {}
+                    with Graph(path) as graph:
+                        source = graph.add_node('Evidence', TYPES.SOURCE, SOURCE)
+                        problem = graph.add_node('Owner', TYPES.PROBLEM, {},
+                                                 source=source.id, quote='First observation.')
+                        for node_type, node_class in NODE_CASES:
+                            with self.subTest(node_type=node_type):
+                                meta = {'description': f'{node_type} details', 'tags': ['native', 'data']}
+                                if node_type == TYPES.SOURCE:
+                                    meta.update(SOURCE)
+                                    node = graph.add_node(node_type, node_type, meta)
+                                elif node_type == TYPES.VALUE:
+                                    meta.update(VALUE)
+                                    node = graph.add_value(problem.id, 'frequency', meta,
+                                                           source=source.id, quote='First observation.')
+                                else:
+                                    node = graph.add_node(node_type, node_type, meta,
+                                                          source=source.id, quote='First observation.')
+                                properties = {**meta, 'id': node.id, 'name': node.name, 'review': 'proposed'}
+                                if node_type == TYPES.VALUE:
+                                    properties.update(kind='frequency', verdict='unverified')
+                                self.assertIs(type(node), node_class)
+                                self.assertEqual(str(UUID(node.id)), node.id)
+                                self.assertEqual(node.name, 'frequency' if node_type == TYPES.VALUE else node_type)
+                                self.assertEqual(node.properties, properties)
+                                record = graph.query('MATCH (n {id: $id}) RETURN n', {'id': node.id})[0]['n']
+                                hydrated = node_from_record(record)
+                                self.assertIs(type(hydrated), node_class)
+                                self.assertEqual(hydrated.properties, properties)
+                                expected[node.id] = (node_class, node_type, properties)
+                    with Graph(path, read_only=True) as graph:
+                        actual = {node.id: node for node in graph.find_nodes()}
+                        for identity, (node_class, node_type, properties) in expected.items():
+                            with self.subTest(node_type=node_type):
+                                node = actual[identity]
+                                self.assertIs(type(node), node_class)
+                                self.assertEqual(node.type, node_type)
+                                self.assertEqual(node.properties, properties)
+
     def test_identity_evidence_and_values_survive_reopen(self):
         with TemporaryDirectory() as tmp:
             for path in (Path(tmp) / 'graph', Path(tmp) / 'graph.rl'):

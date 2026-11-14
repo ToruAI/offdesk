@@ -1,6 +1,8 @@
 """Structural and evidence integrity, regardless of review eligibility."""
 from .enums import RELATIONS, TYPES
-from .node import RELATION_ENDPOINTS, quote_found, validate_properties
+from .nodes import NODE_CLASSES
+from .nodes.source import quote_found
+from .relations import RELATION_ENDPOINTS
 from .evidence import ConfirmationEvidence
 
 
@@ -22,7 +24,7 @@ class ModelIntegrity:
                 errors.append(f'{nid}: unknown or ambiguous node type {kinds!r}')
                 continue
             kind = TYPES(kinds[0])
-            errors.extend(f'{nid}: {error}' for error in validate_properties(kind, props))
+            errors.extend(f'{nid}: {error}' for error in NODE_CLASSES[kind].validate_properties(props))
             if kind != TYPES.SOURCE and not self.graph.query(
                     'MATCH (n {id: $id})-[:SOURCED_FROM]->(:source) RETURN 1 AS found LIMIT 1',
                     {'id': nid}):

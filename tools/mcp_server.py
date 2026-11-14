@@ -12,14 +12,20 @@ if __package__:
     from .ontology.enums import RELATIONS, TYPES
     from .ontology.graph import Graph
     from .ontology.integrity import ModelIntegrity
-    from .ontology.node import BASIS, RELATION_ENDPOINTS, RESERVED, REVIEW, SOURCE_KINDS, VALUE_KEYS, VERDICT
+    from .ontology.nodes.base import RESERVED, REVIEW
+    from .ontology.nodes.source import SOURCE_KINDS
+    from .ontology.nodes.value import BASIS, VALUE_KEYS, VERDICT
+    from .ontology.relations import RELATION_ENDPOINTS
     from .ontology.qualification import ProblemQualification
 else:
     import workspace
     from ontology.enums import RELATIONS, TYPES
     from ontology.graph import Graph
     from ontology.integrity import ModelIntegrity
-    from ontology.node import BASIS, RELATION_ENDPOINTS, RESERVED, REVIEW, SOURCE_KINDS, VALUE_KEYS, VERDICT
+    from ontology.nodes.base import RESERVED, REVIEW
+    from ontology.nodes.source import SOURCE_KINDS
+    from ontology.nodes.value import BASIS, VALUE_KEYS, VERDICT
+    from ontology.relations import RELATION_ENDPOINTS
     from ontology.qualification import ProblemQualification
 
 

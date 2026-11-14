@@ -5,6 +5,7 @@ from .enums import RELATIONS, TYPES
 from .graph import Graph
 from .integrity import ModelIntegrity
 from .qualification import ProblemQualification
+from .nodes import SourceNode, ValueNode
 from ..workflow import EngagementWorkflow
 
 
@@ -144,6 +145,26 @@ class InspectionTest(unittest.TestCase):
         errors, _ = self.integrity.validate()
         for fragment in ('numeric', 'review', 'invalid endpoints', 'first_hand', 'evidence source',
                          'duplicate value component', 'exactly one problem', 'unknown or ambiguous', 'UUID'):
+            self.assertTrue(any(fragment in error for error in errors), (fragment, errors))
+        self.assertEqual(self.workflow.stage()['poc_ready'], [])
+
+    def test_hydration_preserves_invalid_properties_for_inspection(self):
+        _, _, _, values = self.ready_problem()
+        value = values['annual_loss']
+        self.graph.query('MATCH (v {id: $id}) SET v.low = $low REMOVE v.verdict, v.review',
+                         {'id': value.id, 'low': True})
+        self.graph.query('MATCH (s {id: $id}) REMOVE s.body', {'id': self.source.id})
+        hydrated_value = self.graph.find_nodes(name=value.name)[0]
+        hydrated_source = self.graph.find_nodes(name=self.source.name)[0]
+        self.assertIs(type(hydrated_value), ValueNode)
+        self.assertIs(type(hydrated_source), SourceNode)
+        self.assertEqual(hydrated_value.id, value.id)
+        self.assertIs(hydrated_value.properties['low'], True)
+        self.assertNotIn('verdict', hydrated_value.properties)
+        self.assertNotIn('review', hydrated_value.properties)
+        self.assertNotIn('body', hydrated_source.properties)
+        errors, _ = self.integrity.validate()
+        for fragment in ('numeric', 'verdict', 'review', 'source body'):
             self.assertTrue(any(fragment in error for error in errors), (fragment, errors))
         self.assertEqual(self.workflow.stage()['poc_ready'], [])
 

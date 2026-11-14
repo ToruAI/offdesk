@@ -24,13 +24,13 @@ if __package__:
     from .ontology.integrity import ModelIntegrity
     from .ontology.qualification import ProblemQualification
     from .workflow import EngagementWorkflow
-    from .ontology.node import VALUE_KEYS, number
+    from .ontology.nodes.value import VALUE_KEYS, number
 else:
     import workspace
     from ontology.integrity import ModelIntegrity
     from ontology.qualification import ProblemQualification
     from workflow import EngagementWorkflow
-    from ontology.node import VALUE_KEYS, number
+    from ontology.nodes.value import VALUE_KEYS, number
 
 FRAMEWORK = Path(__file__).resolve().parent.parent
 

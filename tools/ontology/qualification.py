@@ -1,6 +1,7 @@
 """Discovery gaps and evidence-backed qualification of problems for a POC."""
 from .enums import RELATIONS, TYPES
-from .node import quote_found, number
+from .nodes import ProblemNode, ValueNode
+from .nodes.source import quote_found
 from .evidence import ConfirmationEvidence
 
 
@@ -36,12 +37,6 @@ class ProblemQualification:
         return {kind: value for kind, value in values.items()
                 if value is not None and value.get('verdict') != 'artifact'}
 
-    @staticmethod
-    def _range(value):
-        return bool(value and number(value.get('low')) and number(value.get('high'))
-                    and value['low'] <= value['high'] and isinstance(value.get('unit'), str)
-                    and value['unit'].strip() and value.get('verdict') != 'artifact')
-
     def _responsible(self, problem, relation):
         rows = self._query(f'''MATCH (p:person)-[r]->(n {{id: $id}}), (s:source)
             WHERE type(r) = $relation AND r.first_hand = $first_hand AND s.id = r.source_id
@@ -69,7 +64,7 @@ class ProblemQualification:
             values = self._values(pid)
             if not values.get('annual_loss') and not values.get('annual_gain'):
                 out.append(f'{name}: problem without a value estimate.')
-            if self._missing_baseline(problem):
+            if ProblemNode.missing_baseline(problem):
                 out.append(f'{name}: no baseline (what it would be without the problem).')
             if not problem.get('unit_of_occurrence'):
                 out.append(f'{name}: what counts as one occurrence is not defined.')
@@ -101,11 +96,6 @@ class ProblemQualification:
             out.append('WIDEN: all problems sit in one place; ask about other departments before going deeper.')
         return out
 
-    @staticmethod
-    def _missing_baseline(problem):
-        baseline = str(problem.get('baseline') or '').strip().lower()
-        return not baseline or baseline.startswith(('unknown', 'nieznan', '?'))
-
     def poc_readiness(self):
         """Return missing POC conditions per active, open problem; names populate title."""
         out = []
@@ -114,12 +104,12 @@ class ProblemQualification:
                 continue
             pid, missing = problem['id'], []
             values = self._values(pid)
-            if not self._range(values.get('annual_loss')):
+            if not ValueNode.has_range(values.get('annual_loss')):
                 missing.append('value range')
-            if self._missing_baseline(problem):
+            if ProblemNode.missing_baseline(problem):
                 missing.append('baseline')
             frequency, cost = values.get('frequency'), values.get('cost_per_occurrence')
-            if not (self._range(frequency) and self._range(cost)):
+            if not (ValueNode.has_range(frequency) and ValueNode.has_range(cost)):
                 missing.append('frequency and cost per occurrence')
             elif not (self.evidence.is_eligible(frequency) or self.evidence.is_eligible(cost)):
                 missing.append('frequency or cost confirmed')
