@@ -256,9 +256,11 @@ to a source of that kind. Estimates cannot be confirmed. Use first names and
 roles only, including provenance and quotes.
 
 Close the writer before staging and committing the **whole durable `graph/`
-directory**, including its store metadata. Exclude transient lease files using
-the client template's ignore rules. Do not copy selected record files or use a
-single `.rl` store: directory storage supports live read-only consumers.
+directory**, including its store metadata and the `.cypherlite.lock` files: they
+mark each storage directory's role, and a clone without them cannot be opened.
+The only transient file is the writer lease `.cypherlite.writer`, which the
+client template ignores. Do not copy selected record files or use a single `.rl`
+store: directory storage supports live read-only consumers.
 
 ### Run checks
 

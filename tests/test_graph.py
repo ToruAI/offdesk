@@ -1,5 +1,6 @@
 """Run graph mutation and paginated read contracts: uv run python -m unittest tests.test_graph."""
 import json
+import shutil
 import subprocess
 import sys
 import unittest
@@ -995,6 +996,26 @@ class PersistenceTest(unittest.TestCase):
             with Graph(path, read_only=True) as graph:
                 self.assertEqual(graph.query('SHOW CONSTRAINTS'), [])
                 self.assertEqual(graph.query('MATCH (n) RETURN n.name AS name')[0]['name'], 'untouched')
+
+    def test_committed_template_client_reopens_after_clone(self):
+        """The template's ignore rules must keep every file Relate needs, and only drop the lease."""
+        git = ['git', '-c', 'user.name=test', '-c', 'user.email=test@example.invalid',
+               '-c', 'commit.gpgsign=false']
+        with TemporaryDirectory() as tmp:
+            origin, clone = Path(tmp) / 'origin', Path(tmp) / 'clone'
+            shutil.copytree(Path(__file__).parents[1] / 'templates' / 'client', origin)
+            with Graph(origin / 'graph') as graph:
+                source = graph.add_node('Visit', TYPES.SOURCE, SOURCE)
+            for command in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'graph']):
+                subprocess.run([*git, *command], cwd=origin, check=True, capture_output=True)
+            subprocess.run([*git, 'clone', '-q', str(origin), str(clone)], check=True, capture_output=True)
+            with Graph(clone / 'graph', read_only=True) as graph:
+                self.assertEqual(graph.find_nodes(), [source])
+            with Graph(clone / 'graph'):
+                pass
+            status = subprocess.run([*git, 'status', '--porcelain'], cwd=clone, check=True,
+                                    capture_output=True, text=True).stdout
+            self.assertEqual(status, '', 'opening a clone must not dirty the working tree')
 
 
 if __name__ == '__main__':

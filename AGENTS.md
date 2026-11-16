@@ -56,5 +56,5 @@ Use Python 3.13+ and the project environment: `uv sync`, then `uv run python …
 - Open `<client>/graph/` with `Graph(path, read_only=True)` for inspection. Only a genuinely absent store may be represented by an empty in-memory graph; never hide a corrupt existing store.
 - Use `Graph.query(statement, params)` for native Cypher rows, not a reconstructed snapshot. Pass values as `$parameters`, never interpolate them into statements.
 - Prefer `add_node`, `link_node`, `add_value`, and `update_node` for writes: raw Cypher bypasses application validation.
-- Close writers before Git operations. Commit the entire durable directory, including metadata, but not transient lease files. Do not use `.rl` stores or selectively copy graph records.
+- Close writers before Git operations. Commit the entire durable directory, including metadata and the `.cypherlite.lock` role markers, but not the transient writer lease `.cypherlite.writer`. Do not use `.rl` stores or selectively copy graph records.
 - Checks: `uv run python -m unittest tests.test_graph tests.test_workflow`.

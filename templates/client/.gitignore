@@ -10,8 +10,8 @@ raw/
 *.xlsx
 *.csv
 
-# Relate transient locks/leases only. Commit all other graph files, including WAL.
+# Relate: commit every graph file, including the WAL and the .cypherlite.lock role
+# markers (a store without them cannot be opened). Only the writer lease is transient.
 !/graph/
 !/graph/**
-/graph/**/.cypherlite.lock
 /graph/**/.cypherlite.writer
