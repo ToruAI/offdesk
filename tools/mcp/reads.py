@@ -12,7 +12,7 @@ import anyio
 from mcp.server.fastmcp.utilities.func_metadata import func_metadata
 from mcp.types import CallToolResult
 
-from .. import workspace
+from .. import search, workspace
 from ..ontology.context import AgentContext
 
 
@@ -51,6 +51,8 @@ class ReadSessions:
         self.clock = clock
         self._snapshots = {}
         self._executor = None
+        # Runs on the single read thread, so the loaded model is never shared across threads.
+        self._semantic = search.searcher(client)
 
     @asynccontextmanager
     async def lifespan(self):
@@ -124,7 +126,8 @@ class ReadSessions:
             try:
                 graph = stack.enter_context(workspace.open_graph(self.client))
                 reader = AgentContext(graph, max_bytes=self.max_bytes,
-                                      cursor_prefix=prefix + '.', response_size=response_size)
+                                      cursor_prefix=prefix + '.', response_size=response_size,
+                                      semantic=self._semantic)
                 result = getattr(reader, method)(**arguments)
             except BaseException:
                 stack.close()

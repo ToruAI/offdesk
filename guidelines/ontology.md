@@ -68,7 +68,7 @@ methods return dictionaries, not domain node objects:
 | Method | Result and selection |
 |---|---|
 | `search_nodes(*, name=None, type=None, limit=50, offset=0)` | Compact `nodes` and `next_offset`; case-insensitive name or alias substring search. Each identity has `id`, `type`, `name`, `aliases`, and `review`, without full properties or source text. |
-| `get_context(*, query=None, nodes=None, cursor=None)` | Connected evidence selected by query or node UUIDs. With no selector, returns an exhaustive workspace overview across pages. |
+| `get_context(*, query=None, nodes=None, cursor=None)` | Connected evidence selected by query or node UUIDs. With no selector, returns an exhaustive workspace overview across pages. A query matches literal text; `AgentContext(graph, semantic=...)`, as the MCP server builds it, also adds search candidates from the client's index. |
 | `get_sources(*, nodes=None, cursor=None)` | Full source bodies selected by source UUIDs, or continued from a source cursor. |
 | `has_pending` | Boolean property indicating whether continuation tokens remain. |
 
@@ -76,6 +76,12 @@ Start with `get_context()`; reading does not require `get_schema`. Reuse returne
 UUIDs rather than guessing identities. Queries can discover evidence in source
 text; matching bodies seed cited entities and evidenced domain-edge endpoints
 before domain-hop expansion, rather than returning only isolated sources.
+With a search index (README, "Refresh the semantic search index"), a query also
+seeds the most similar nodes, and the nodes whose evidence quote lies inside one
+of the most similar source passages. `coverage.semantic` reports those
+candidates and their scores, or why search was unavailable; it is `None` for
+other selections. Candidates are ranked by similarity and are not evidence that
+a match exists.
 Selected context expands at most two domain hops; attached values and
 citations retain their evidence. Follow every `next_cursor` until `None` to
 exhaust the selection, including high-degree nodes. A bounded page is not a

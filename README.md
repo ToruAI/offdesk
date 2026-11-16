@@ -55,6 +55,7 @@ What is saved where (all in the client folder): audio `raw/<date>-<hhmm>.webm`; 
 - `tools/ontology/` — native graph authoring, ontology types, and Cypher inspection.
 - `tools/mcp/` — shared stdio MCP server and bounded snapshot reads.
 - `tools/workspace.py` — read-only graph access, visit artifacts, and change detection.
+- `tools/search.py` — rebuildable semantic search index beside a client graph; refreshed by its own command.
 - `tools/render.py` — CLI and HTML presentation over the graph.
 - `internal/` — ToruAI-only resources (sales knowledge, skills). Removed before any public release.
 - `skills/fde/` — the skill your agent runs.
@@ -157,6 +158,40 @@ client folder. `--directory` makes package discovery independent of the caller's
 working directory. Live chat uses this command without changing its own working
 directory. Python integrations import `create_server` from `tools.mcp.server`;
 snapshot helpers live in `tools.mcp.reads`. The package root has no re-exports.
+
+### Refresh the semantic search index
+
+The search index is derived data, not part of the company model. Authoring or
+reviewing the graph never updates it; refresh it as a separate step when you want
+new or changed graph content to become searchable:
+
+```bash
+uv sync --extra search
+uv run --extra search python -m tools.search clients/CLIENT_SLUG
+```
+
+Replace `CLIENT_SLUG` with the client folder name. The first run downloads the
+pinned `BAAI/bge-m3` model (about 2.3 GB) into the Hugging Face cache; embedding
+runs locally and no client text leaves the machine. The command prints how many
+nodes it read, embedded, and removed, for example
+`{"nodes": 20, "embedded": 20, "deleted": 0}`. Unchanged nodes are not embedded
+again.
+
+The index lives in `CLIENT/.search/`, which ignores itself in Git. It stores
+vectors, node UUIDs, and source passage offsets, never text. Deleting the folder
+loses nothing; the next refresh rebuilds it.
+
+With an index, `get_context(query=...)` adds the 5 most similar nodes and the 5
+most similar source passages to its literal matches. A similar node becomes a
+seed; a similar passage brings its source, with the excerpt starting at that
+passage, and seeds only the nodes whose evidence quote lies inside it.
+`coverage.semantic` lists the candidates with their scores. Every query returns
+candidates, so a hit alone does not show that relevant evidence exists.
+
+Without an index or the `search` extra, reads use literal matching only and
+`coverage.semantic` gives the reason. Content added since the last refresh is
+found by literal matching only. An MCP server that has answered a query with an
+index keeps the model loaded, about 2 GiB of memory.
 
 ### Author evidence and values
 

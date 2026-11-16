@@ -7,6 +7,7 @@ from .enums import RELATIONS, TYPES
 from .graph import Graph
 from .graph.graph import READ_BATCH
 from .graph.records import metadata, metadata_projection, node_type
+from .nodes.evidence import normalize_quote
 
 MAX_CURSORS = 128
 CONTEXT_CHARS = 4000
@@ -16,7 +17,9 @@ SOURCE_CHARS = 16000
 class AgentContext:
     """Own read selection, Cypher projections, pagination, and continuation state."""
 
-    def __init__(self, graph: Graph, *, max_bytes=65536, cursor_prefix='', response_size=None):
+    def __init__(self, graph: Graph, *, max_bytes=65536, cursor_prefix='', response_size=None,
+                 semantic=None):
+        """`semantic(query)` returns search candidates (see tools.search.searcher); None means literal matching only."""
         if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
             raise ValueError('max_bytes must be a positive integer')
         if not isinstance(cursor_prefix, str):
@@ -28,6 +31,7 @@ class AgentContext:
         self._prefix = cursor_prefix
         self._response_size = response_size or self._json_size
         self._cursors = {}
+        self._semantic = semantic
 
     @property
     def has_pending(self):
@@ -69,6 +73,8 @@ class AgentContext:
             state = {'method': 'context', 'selection': selection,
                      'query': query.lower() if query is not None else None, 'ids': ids,
                      'phase': 'nodes', 'offset': 0, 'page': 0}
+            if selection == 'query' and self._semantic is not None:
+                state['semantic'] = self._semantic(query)
             if selection != 'overview':
                 state.update(self._resolve_context(state))
         return self._context_page(state, cursor)
@@ -194,6 +200,7 @@ class AgentContext:
             'nodes': [], 'relationships': [], 'sources': [],
             'coverage': {
                 'selection': state['selection'], 'query': state.get('query'),
+                'semantic': state.get('semantic'),
                 'seed_ids': list(state['ids']), 'domain_hops': 2,
                 'page': state['page'], 'expansion_complete': False,
                 'continuation': 'next_cursor',
@@ -306,11 +313,14 @@ class AgentContext:
                  'aliases': row['aliases'], 'review': row['review']} for row in rows]
 
     def _resolve_context(self, selection):
-        direct = 'n.id IN $ids' if selection['selection'] == 'nodes' else self._lexical('n')
+        semantic = selection.get('semantic') or {}
+        direct = ('n.id IN $ids' if selection['selection'] == 'nodes'
+                  else f'({self._lexical("n")} OR n.id IN $hits)')
         seeds, sources = set(), set()
         for row in self._read_batches(
             f'MATCH (n:FdeNode) WHERE {direct} '
-            'RETURN n.id AS id, "source" IN labels(n) AS source ORDER BY n.id', selection,
+            'RETURN n.id AS id, "source" IN labels(n) AS source ORDER BY n.id',
+            {**selection, 'hits': [hit['id'] for hit in semantic.get('nodes', [])]},
         ):
             (sources if row['source'] else seeds).add(row['id'])
         source_ids = sorted(sources)
@@ -327,6 +337,10 @@ class AgentContext:
                     if not row[f'{endpoint}_is_evidence']:
                         seeds.add(row[endpoint])
 
+        # A literal source match seeds every node citing it; a similar passage only the nodes quoting it.
+        cited, excerpts = self._follow_passages(semantic.get('passages', []))
+        seeds.update(cited)
+        sources.update(excerpts)
         members, frontier = set(seeds), sorted(seeds)
         for _ in range(2):
             neighbors = set()
@@ -354,7 +368,43 @@ class AgentContext:
                 {**selection, **resolved, 'citation': RELATIONS.SOURCED_FROM},
             ):
                 sources.add(row['id'])
-        return {**resolved, 'source_ids': sorted(sources)}
+        return {**resolved, 'source_ids': sorted(sources), 'excerpts': excerpts}
+
+    def _follow_passages(self, passages):
+        """Return nodes whose evidence quote lies inside a hit passage, and each hit source's best start.
+
+        Citing the source is not enough: one long source backs many unrelated nodes. Offsets come
+        from an index that may be older than this snapshot; ones past the body are dropped.
+        """
+        texts = {}
+        for row in self.graph.query(
+            'UNWIND $passages AS hit MATCH (n:FdeNode:source {id: hit.id}) WHERE hit.start < size(n.body) '
+            'RETURN hit.id AS id, substring(n.body, hit.start, hit.end - hit.start) AS text',
+            {'passages': passages},
+        ):
+            texts.setdefault(row['id'], []).append(normalize_quote(row['text']))
+        excerpts = {}
+        for hit in passages:  # best first
+            if hit['id'] in texts:
+                excerpts.setdefault(hit['id'], hit['start'])
+        cited = set()
+        if texts:
+            # ponytail: a quote longer than the passage overlap that straddles two passages is missed;
+            # match on character ranges if that shows up.
+            for row in self._read_batches(
+                'MATCH (a:FdeNode)-[r]->(b:FdeNode) '
+                'WHERE (type(r) = $citation AND b.id IN $ids) OR r.source_id IN $ids '
+                'RETURN a.id AS source, b.id AS target, type(r) = $citation AS citation, '
+                'CASE WHEN type(r) = $citation THEN b.id ELSE r.source_id END AS evidence, '
+                'r.quote AS quote ORDER BY elementId(r)',
+                {'ids': sorted(texts), 'citation': RELATIONS.SOURCED_FROM},
+            ):
+                quote = normalize_quote(row['quote'] or '')
+                if quote and any(quote in text for text in texts[row['evidence']]):
+                    cited.add(row['source'])
+                    if not row['citation']:
+                        cited.add(row['target'])
+        return cited, excerpts
 
     def _read_batches(self, statement, params):
         offset = 0
@@ -401,22 +451,25 @@ class AgentContext:
             'WHERE id IN $page_ids RETURN id, min(quote) AS quote',
             {**selection, 'citation': RELATIONS.SOURCED_FROM, 'page_ids': ids},
         )}
+        starts = selection.get('excerpts') or {}
         seed = ('true' if selection['selection'] == 'overview' else
-                'n.id IN $ids' if selection['selection'] == 'nodes' else self._lexical('n'))
+                'n.id IN $ids' if selection['selection'] == 'nodes' else
+                f'({self._lexical("n")} OR hit IS NOT NULL)')
         rows = self.graph.query(
             'UNWIND $sources AS selected MATCH (n:FdeNode:source {id: selected.id}) '
-            'WITH n, selected.quote AS quote '
-            'WITH n, CASE WHEN $query IS NOT NULL AND toLower(n.body) CONTAINS $query '
-            'THEN $query WHEN quote IS NOT NULL AND toLower(n.body) CONTAINS toLower(quote) '
+            'WITH n, selected.quote AS quote, selected.start AS hit '
+            # A literal match is exact, a similar passage is a candidate, the first quote is the fallback.
+            'WITH n, hit, CASE WHEN $query IS NOT NULL AND toLower(n.body) CONTAINS $query '
+            'THEN $query WHEN hit IS NULL AND quote IS NOT NULL AND toLower(n.body) CONTAINS toLower(quote) '
             "THEN toLower(quote) ELSE '' END AS needle "
-            "WITH n, CASE WHEN needle = '' THEN 0 "
-            'ELSE size(split(toLower(n.body), needle)[0]) END AS position '
-            'WITH n, CASE WHEN size(n.body) <= $chars THEN 0 '
-            'WHEN position > 160 THEN position - 160 ELSE 0 END AS start '
+            "WITH n, hit, CASE WHEN needle <> '' THEN size(split(toLower(n.body), needle)[0]) - 160 "
+            'ELSE coalesce(hit, 0) END AS position '
+            'WITH n, hit, CASE WHEN size(n.body) <= $chars OR position < 0 THEN 0 ELSE position END AS start '
             f'RETURN {metadata_projection("n")} AS node, '
             'substring(n.body, start, $chars) AS body, start AS offset, '
             f'size(n.body) AS length, {seed} AS seed ORDER BY n.id',
-            {**selection, 'sources': [{'id': identity, 'quote': quotes.get(identity)} for identity in ids],
+            {**selection, 'sources': [{'id': identity, 'quote': quotes.get(identity),
+                                       'start': starts.get(identity)} for identity in ids],
              'chars': chars},
         )
         return [(self._source_record(row), row['seed']) for row in rows]
