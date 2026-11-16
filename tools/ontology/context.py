@@ -8,7 +8,6 @@ from .graph import Graph
 from .graph.graph import READ_BATCH
 from .graph.records import metadata, metadata_projection, node_type
 
-
 MAX_CURSORS = 128
 CONTEXT_CHARS = 4000
 SOURCE_CHARS = 16000
@@ -463,4 +462,3 @@ class AgentContext:
             f'((type(r) = "SOURCED_FROM" AND "source" IN labels(b)) OR '
             f'(type(r) <> "SOURCED_FROM" AND {cls._context_member("b", selection)})))'
         )
-

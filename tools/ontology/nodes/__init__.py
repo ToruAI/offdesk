@@ -1,5 +1,6 @@
 from ..enums import TYPES
 from .base import Node
+from .evidence import SourceNode
 from .organisation import (
     CompanyNode,
     DepartmentNode,
@@ -10,9 +11,7 @@ from .organisation import (
     ServiceNode,
     SystemNode,
 )
-from .evidence import SourceNode
 from .valuation import ProblemNode, SolutionNode, TrialNode, ValueNode
-
 
 NODE_CLASSES = {
     TYPES.COMPANY: CompanyNode,
@@ -31,7 +30,19 @@ NODE_CLASSES = {
 }
 
 __all__ = [
-    'Node', 'CompanyNode', 'DepartmentNode', 'PersonNode', 'ProcessNode', 'SystemNode',
-    'ServiceNode', 'MetricNode', 'MoneyFlowNode', 'ProblemNode', 'SolutionNode', 'TrialNode',
-    'SourceNode', 'ValueNode', 'NODE_CLASSES',
+    'NODE_CLASSES',
+    'CompanyNode',
+    'DepartmentNode',
+    'MetricNode',
+    'MoneyFlowNode',
+    'Node',
+    'PersonNode',
+    'ProblemNode',
+    'ProcessNode',
+    'ServiceNode',
+    'SolutionNode',
+    'SourceNode',
+    'SystemNode',
+    'TrialNode',
+    'ValueNode',
 ]

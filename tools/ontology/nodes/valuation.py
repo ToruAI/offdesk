@@ -6,7 +6,6 @@ from ..enums import TYPES
 from .base import Node
 from .evidence import SourceNode, quote_found
 
-
 BASIS = {'stated', 'document', 'data', 'estimate'}
 VERDICT = {'unverified', 'confirmed', 'artifact'}
 VALUE_KEYS = ('frequency', 'cost_per_occurrence', 'annual_loss', 'annual_gain')
@@ -190,12 +189,9 @@ class ValueOwnershipRelation:
     def evidence_id(target, source_id, quote, first_hand):
         if source_id is not None or quote is not None or first_hand:
             raise ValueError('HAS_VALUE is structural; cite the value itself')
-        return None
 
     @classmethod
     def errors(cls, row):
         if not cls.valid_endpoints(row['relation'], row['start'], row['end']):
             return ['invalid HAS_VALUE endpoints']
         return []
-
-

@@ -2,7 +2,6 @@ from .enums import RELATIONS, TYPES
 from .nodes.evidence import CitationRelation, quote_found
 from .nodes.valuation import ValueOwnershipRelation
 
-
 _MONEY_ENDS = {TYPES.COMPANY, TYPES.SERVICE, TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.SYSTEM}
 RELATION_ENDPOINTS = {
     RELATIONS.PART_OF: ({TYPES.COMPANY, TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.SERVICE, TYPES.SYSTEM},

@@ -3,7 +3,6 @@ from uuid import UUID, uuid4
 
 from ..enums import TYPES
 
-
 REVIEW = {'proposed', 'approved', 'rejected'}
 RESERVED = {'id', 'name', 'type', 'labels', 'sources', 'links', 'source', 'source_id', 'quote', 'first_hand'}
 
@@ -93,4 +92,3 @@ class Node:
 
     def _creation_properties(self, name, meta):
         return {**meta, 'id': str(uuid4()), 'name': name, 'review': 'proposed'}
-

@@ -10,21 +10,39 @@ from uuid import UUID, uuid4
 
 import relate
 
-from ..enums import RELATIONS, TYPES
-from . import Graph
-from .records import node_from_record
 from ..context import AgentContext
+from ..enums import RELATIONS, TYPES
 from ..nodes import (
-    CompanyNode, DepartmentNode, PersonNode, ProcessNode, SystemNode, ServiceNode,
-    MetricNode, MoneyFlowNode, ProblemNode, SolutionNode, TrialNode, ValueNode,
+    CompanyNode,
+    DepartmentNode,
+    MetricNode,
+    MoneyFlowNode,
+    PersonNode,
+    ProblemNode,
+    ProcessNode,
+    ServiceNode,
+    SolutionNode,
+    SystemNode,
+    TrialNode,
+    ValueNode,
 )
-from ..nodes.evidence import quote_found, SourceNode, CitationRelation, validate_evidence
+from ..nodes.evidence import (
+    CitationRelation,
+    SourceNode,
+    quote_found,
+    validate_evidence,
+)
 from ..nodes.valuation import ValueOwnershipRelation
 from ..relations import (
-    RELATION_ENDPOINTS, RELATION_POLICIES,
-    DomainRelation, relation_errors, validate_endpoints, validate_first_hand,
+    RELATION_ENDPOINTS,
+    RELATION_POLICIES,
+    DomainRelation,
+    relation_errors,
+    validate_endpoints,
+    validate_first_hand,
 )
-
+from . import Graph
+from .records import node_from_record
 
 SOURCE = {
     'kind': 'interview', 'body': 'First observation. Second observation.',

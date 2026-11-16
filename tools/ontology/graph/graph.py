@@ -18,7 +18,6 @@ from ..relations import (
 )
 from .records import metadata, metadata_projection, node_from_record
 
-
 READ_BATCH = 100
 
 
@@ -264,4 +263,3 @@ class Graph:
         node.validate_confirmation(
             (row['source'], row['quote']) for row in self.verification_citations(node.properties)
         )
-

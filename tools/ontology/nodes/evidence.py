@@ -4,7 +4,6 @@ from datetime import date
 from ..enums import TYPES
 from .base import Node
 
-
 SOURCE_KINDS = {'interview', 'fde_note', 'document', 'data'}
 SOURCE_CONTENT = {'body', 'provenance', 'date', 'kind', 'consent'}
 
@@ -94,5 +93,3 @@ def validate_evidence(source, quote):
     if not isinstance(source, SourceNode):
         raise ValueError('Evidence needs an existing source and a quote found in its body')
     source.validate_evidence(quote)
-
-
