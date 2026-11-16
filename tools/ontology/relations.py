@@ -1,5 +1,5 @@
 from .enums import RELATIONS, TYPES
-from .nodes.evidence import CitationRelation, quote_found
+from .nodes.evidence import CitationRelation
 from .nodes.valuation import ValueOwnershipRelation
 
 _MONEY_ENDS = {TYPES.COMPANY, TYPES.SERVICE, TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.SYSTEM}
@@ -38,20 +38,6 @@ class DomainRelation:
     def evidence_id(target, source_id, quote, first_hand):
         return source_id
 
-    @classmethod
-    def errors(cls, row):
-        relation, props = row['relation'], row['properties']
-        errors = []
-        if not cls.valid_endpoints(relation, row['start'], row['end']):
-            errors.append(f'invalid endpoints for {relation}')
-        if not isinstance(props.get('first_hand'), bool):
-            errors.append(f'{relation} needs boolean first_hand')
-        if row['source'] is None:
-            errors.append(f'{relation} evidence source does not exist')
-        elif not quote_found(row['source_body'], props.get('quote')):
-            errors.append(f'{relation} quote not found in {row["source"]}')
-        return errors
-
 
 RELATION_POLICIES = {
     **dict.fromkeys(RELATION_ENDPOINTS, DomainRelation),
@@ -68,17 +54,3 @@ def validate_first_hand(first_hand):
 def validate_endpoints(source, target, relation):
     if not RELATION_POLICIES[relation].valid_endpoints(relation, (source.type,), (target.type,)):
         raise ValueError(f'Invalid endpoints for {relation}: {source.type} -> {target.type}')
-
-
-def relation_errors(row):
-    """Inspect a raw relationship row without constructing or validating new nodes."""
-    relation = row['relation']
-    errors = []
-    if row['properties'].get('review', 'proposed') not in ('proposed', 'approved', 'rejected'):
-        errors.append(f'invalid relationship review for {relation}')
-    policy = RELATION_POLICIES.get(relation)
-    if policy is None:
-        errors.append(f'unknown relation {relation!r}')
-    else:
-        errors.extend(policy.errors(row))
-    return errors

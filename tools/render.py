@@ -4,7 +4,7 @@
 Usage:
   uv run python tools/render.py <client-dir>                 # FDE work view
   uv run python tools/render.py <client-dir> --mode client   # approved, confirmed values
-  uv run python tools/render.py <client-dir> --check         # read-only validation and gaps
+  uv run python tools/render.py <client-dir> --check         # read-only discovery gaps
   uv run python tools/render.py <client-dir> --stage         # read-only JSON stage + sentence
 
 The graph lives in <client-dir>/graph/. The former --json snapshot export is removed;
@@ -22,13 +22,11 @@ from pathlib import Path
 if __package__:
     from . import workspace
     from .workflow import EngagementWorkflow
-    from .ontology.validation import validate_graph
     from .ontology.nodes.valuation import VALUE_KEYS, number
 else:
     import workspace
     from workflow import EngagementWorkflow
     from ontology.nodes.valuation import VALUE_KEYS, number
-    from ontology.validation import validate_graph
 
 FRAMEWORK = Path(__file__).resolve().parent.parent
 
@@ -276,7 +274,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('client', type=Path)
     ap.add_argument('--mode', choices=['work', 'client'], default='work')
-    ap.add_argument('--check', action='store_true', help='print errors, warnings and gaps only')
+    ap.add_argument('--check', action='store_true', help='print discovery gaps only')
     ap.add_argument('--stage', action='store_true', help='print the work stage and next step (JSON line + sentence), write nothing')
     ap.add_argument('--out', type=Path)
     args = ap.parse_args()
@@ -291,20 +289,13 @@ def main():
                 stage = EngagementWorkflow(graph).stage(lang=lang, **workspace.visit_files(client))
                 print(json.dumps(stage, ensure_ascii=False))
                 print(stage['sentence'])
-                return 1 if stage['model_errors'] else 0
-            errors, warnings = validate_graph(graph)
+                return 0
             gaps = EngagementWorkflow(graph).gaps()
-            print(f'{len(errors)} errors, {len(warnings)} warnings, {len(gaps)} gaps')
-            for error in errors:
-                print('ERROR  ', error)
-            for warning in warnings:
-                print('WARNING', warning)
+            print(f'{len(gaps)} gaps')
             if args.check:
                 for gap in gaps:
                     print('GAP    ', gap)
-                return 1 if errors else 0
-            if errors:
-                return 1
+                return 0
             document = render(client, graph, args.mode, lang)
         out = args.out or client / 'view' / ('index.html' if args.mode == 'work' else 'client.html')
         out.parent.mkdir(parents=True, exist_ok=True)

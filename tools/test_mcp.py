@@ -103,8 +103,9 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             await self.error(session, 'get_sources', 'nodes', nodes=[True])
             await self.error(session, 'get_sources', 'nodes')
             self.assertEqual((await self.call(session, 'inspect', section='stage'))['stage'], 'start')
-            self.assertEqual((await self.call(session, 'inspect', section='integrity'))['errors'], [])
-            await self.call(session, 'inspect', section='gaps')
+            await self.error(session, 'inspect', 'section', section='integrity')
+            self.assertIn('No company node yet: start with guidelines/start.md.',
+                          (await self.call(session, 'inspect', section='gaps'))['gaps'])
             await self.call(session, 'inspect', section='poc')
             await self.error(session, 'inspect', 'section', section='unknown')
         self.assertFalse(workspace.exists(self.client))
@@ -157,7 +158,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(citation['properties']['quote'], 'Delays')
             self.assertEqual(citation['target'], source)
             self.assertEqual(detail['sources'][0]['body'], BODY)
-            self.assertEqual((await self.call(session, 'inspect', section='integrity'))['errors'], [])
+            self.assertEqual((await self.call(session, 'inspect', section='stage'))['company'], 'Acme')
             self.assertTrue((await self.call(session, 'inspect', section='gaps'))['gaps'])
             self.assertEqual((await self.call(session, 'inspect', section='poc'))['poc'][0]['id'], problem)
             # An external writer can acquire the store after each completed MCP call.
@@ -404,7 +405,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 company = await self.entity(session, source, 'Acme', 'company')
                 self.assertEqual((await self.call(session, 'get_context', nodes=[company]))['nodes'][0]['name'], 'Acme')
                 self.assertEqual((await self.call(session, 'get_sources', nodes=[source]))['sources'][0]['body'], BODY)
-                self.assertEqual((await self.call(session, 'inspect', section='integrity'))['errors'], [])
+                self.assertEqual((await self.call(session, 'inspect', section='stage'))['company'], 'Acme')
         with workspace.open_graph(self.client) as graph:
             self.assertEqual(AgentContext(graph).get_sources(nodes=[source])['sources'][0]['body'], BODY)
         self.assertFalse((elsewhere / 'graph').exists())

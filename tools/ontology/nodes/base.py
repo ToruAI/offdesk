@@ -41,13 +41,6 @@ class Node:
             errors.append('review must be proposed, approved or rejected')
         return errors
 
-    @classmethod
-    def integrity_errors(cls, properties, facts):
-        """Inspect supplied structural facts; validate_properties checks record fields separately."""
-        if facts.get('has_source') is False:
-            return ['no sources — every node needs at least one source with a quote']
-        return []
-
     @staticmethod
     def validate_changes(changes):
         if (RESERVED - {'name', 'type'}).intersection(changes):

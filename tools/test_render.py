@@ -98,8 +98,12 @@ class GraphCLIContract(unittest.TestCase):
 
     def test_missing_store_is_empty_start_and_json_is_removed(self):
         revision = workspace.revision(self.client)
-        self.assertEqual(self.stage()['stage'], 'start')
-        self.run_cli('--check')
+        stage = self.stage()
+        self.assertEqual(stage['stage'], 'start')
+        self.assertNotIn('model_errors', stage)
+        lines = self.run_cli('--check').stdout.splitlines()
+        self.assertEqual(lines[0], f'{len(lines) - 1} gaps')
+        self.assertTrue(all(line.startswith('GAP    ') for line in lines[1:]))
         nodes, edges, document = self.html('work')
         self.assertEqual((nodes, edges), ({}, []))
         self.assertIn('No problems yet.', document)
@@ -227,18 +231,6 @@ class GraphCLIContract(unittest.TestCase):
         with Graph(workspace.graph_path(self.client)):
             self.run_cli('--check')
             self.assertEqual(self.stage()['stage'], 'poc')
-
-    def test_invalid_native_writes_fail_checks_stage_and_render(self):
-        self.populate()
-        with Graph(workspace.graph_path(self.client)) as graph:
-            graph.query('MATCH (p {id: $id})-[r:SOURCED_FROM]->() SET r.quote = $quote',
-                        {'id': self.problem, 'quote': 'An invented sentence never spoken.'})
-        result = self.run_cli('--check', status=1)
-        self.assertIn('quote not found', result.stdout)
-        self.assertGreater(self.stage(status=1)['model_errors'], 0)
-        result = self.run_cli(status=1)
-        self.assertNotIn('Written', result.stdout)
-        self.assertFalse((self.client / 'view').exists())
 
     def test_corrupt_store_never_falls_back_to_empty_success(self):
         workspace.graph_path(self.client).write_text('This is not a Relate store', encoding='utf-8')

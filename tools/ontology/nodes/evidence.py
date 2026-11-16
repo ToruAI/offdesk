@@ -40,10 +40,6 @@ class SourceNode(Node):
             errors.append('interview consent must be true')
         return errors
 
-    @classmethod
-    def integrity_errors(cls, properties, facts):
-        return []
-
     def matches_quote(self, quote):
         return quote_found(self.properties.get('body'), quote)
 
@@ -77,16 +73,6 @@ class CitationRelation:
         if source_id is not None or first_hand:
             raise ValueError('Citation evidence is its target; first_hand belongs to domain links')
         return target
-
-    @classmethod
-    def errors(cls, row):
-        errors = []
-        if not cls.valid_endpoints(row['relation'], row['start'], row['end']):
-            errors.append('invalid SOURCED_FROM endpoints')
-        quote = row['properties'].get('quote')
-        if not quote_found(row['body'], quote):
-            errors.append(f'quote not found in {row["target"]}: {str(quote)[:60]!r}')
-        return errors
 
 
 def validate_evidence(source, quote):

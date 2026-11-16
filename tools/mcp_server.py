@@ -16,7 +16,6 @@ if __package__:
     from .ontology.nodes.evidence import SOURCE_KINDS
     from .ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
     from .ontology.relations import RELATION_ENDPOINTS
-    from .ontology.validation import validate_graph
     from .workflow import EngagementWorkflow
     from .mcp_reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
 else:
@@ -27,7 +26,6 @@ else:
     from ontology.nodes.evidence import SOURCE_KINDS
     from ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
     from ontology.relations import RELATION_ENDPOINTS
-    from ontology.validation import validate_graph
     from workflow import EngagementWorkflow
     from mcp_reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
 
@@ -155,15 +153,12 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
             'get_sources', nodes=nodes, cursor=cursor)
 
     @server.tool()
-    def inspect(section: Literal['integrity', 'gaps', 'poc', 'stage']) -> dict[str, Any]:
-        """Inspect structural/evidence integrity, discovery gaps, POC readiness or the workspace's next workflow stage."""
+    def inspect(section: Literal['gaps', 'poc', 'stage']) -> dict[str, Any]:
+        """Inspect discovery gaps, POC readiness or the workspace's next workflow stage."""
         if section == 'stage':
             with _LOCK:
                 return workspace.stage(client)
         with graph_call() as graph:
-            if section == 'integrity':
-                errors, warnings = validate_graph(graph)
-                return {'errors': errors, 'warnings': warnings}
             workflow = EngagementWorkflow(graph)
             return {section: workflow.gaps() if section == 'gaps' else workflow.poc_readiness()}
 

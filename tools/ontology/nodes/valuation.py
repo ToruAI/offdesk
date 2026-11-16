@@ -23,13 +23,6 @@ def number(value):
 class ProblemNode(Node):
     type = TYPES.PROBLEM
 
-    @classmethod
-    def integrity_errors(cls, properties, facts):
-        errors = super().integrity_errors(properties, facts)
-        errors.extend(f'duplicate value component {kind}'
-                      for kind, count in facts.get('components', ()) if not cls.component_available(count))
-        return errors
-
     @staticmethod
     def validate_value_owner(owner):
         if not isinstance(owner, ProblemNode):
@@ -146,15 +139,6 @@ class ValueNode(Node):
         return {kind: value for kind, value in components.items()
                 if ProblemNode.component_available(counts[kind]) and value.get('verdict') != 'artifact'}
 
-    @classmethod
-    def integrity_errors(cls, properties, facts):
-        errors = super().integrity_errors(properties, facts)
-        if properties.get('verdict') == 'confirmed' and not cls.confirmation_valid(properties, facts.get('citations', ())):
-            errors.append('confirmed value needs matching document or data evidence with a valid quote')
-        if 'owner_count' in facts and not cls.has_one_owner(facts['owner_count']):
-            errors.append(f'value must belong to exactly one problem (found {facts["owner_count"]})')
-        return errors
-
     @staticmethod
     def has_range(properties):
         return bool(properties and number(properties.get('low')) and number(properties.get('high'))
@@ -189,9 +173,3 @@ class ValueOwnershipRelation:
     def evidence_id(target, source_id, quote, first_hand):
         if source_id is not None or quote is not None or first_hand:
             raise ValueError('HAS_VALUE is structural; cite the value itself')
-
-    @classmethod
-    def errors(cls, row):
-        if not cls.valid_endpoints(row['relation'], row['start'], row['end']):
-            return ['invalid HAS_VALUE endpoints']
-        return []

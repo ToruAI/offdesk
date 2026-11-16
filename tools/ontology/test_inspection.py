@@ -3,8 +3,7 @@ import unittest
 
 from .enums import RELATIONS, TYPES
 from .graph import Graph
-from .nodes import SourceNode, ValueNode
-from .validation import validate_graph
+from .nodes import ValueNode
 from ..workflow import EngagementWorkflow
 
 
@@ -58,7 +57,6 @@ class InspectionTest(unittest.TestCase):
         }])
         self.graph.update_node(empty.id, {'review': 'rejected'})
         problem, _, _, _ = self.ready_problem()
-        self.assertEqual(validate_graph(self.graph), ([], []))
         self.assertEqual(self.workflow.poc_readiness(), [{'id': problem.id, 'title': problem.name, 'missing': []}])
         self.assertEqual(self.workflow.stage(lang='en')['stage'], 'poc')
 
@@ -83,10 +81,9 @@ class InspectionTest(unittest.TestCase):
             'verification_source': self.source.id, 'verification_quote': self.quote,
         })
         self.graph.update_node(loss.id, {'review': 'rejected'})
-        self.assertEqual(validate_graph(self.graph), ([], []))
         self.assertIn('value range', self.workflow.poc_readiness()[0]['missing'])
         result = self.workflow.stage()
-        self.assertEqual(result['model_errors'], 0)
+        self.assertEqual(result['stage'], 'questions')
         self.assertEqual(result['poc_ready'], [])
 
     def test_rejected_edges_sources_and_artifacts_do_not_make_problem_ready(self):
@@ -101,76 +98,24 @@ class InspectionTest(unittest.TestCase):
         missing = self.workflow.poc_readiness()[0]['missing']
         self.assertIn('frequency or cost confirmed', missing)
         self.assertIn('owner', missing)
-        self.assertEqual(validate_graph(self.graph), ([], []))
-
-    def test_cypher_quote_bypass_is_an_error_and_blocks_poc_stage(self):
-        problem, _, _, _ = self.ready_problem()
-        self.graph.query('MATCH (p {id: $id})-[r:SOURCED_FROM]->() SET r.quote = $quote',
-                         {'id': problem.id, 'quote': 'This sentence never appeared.'})
-        errors, _ = validate_graph(self.graph)
-        self.assertTrue(any('quote not found' in error for error in errors), errors)
-        result = self.workflow.stage(lang='en')
-        self.assertEqual(result['stage'], 'questions')
-        self.assertEqual(result['poc_ready'], [])
-        self.assertGreater(result['model_errors'], 0)
 
     def test_confirmation_requires_independent_verifier_and_selected_citation(self):
         _, _, _, values = self.ready_problem()
-        frequency = values['frequency'].id
+        frequency = self.graph.find_nodes(name=values['frequency'].name)[0]
         for changes in ({'verified_by': ' ANALYST '},
                         {'verification_quote': 'A different quote not in the source.'}):
             with self.subTest(changes=changes):
-                self.graph.query('MATCH (v {id: $id}) SET v += $changes',
-                                 {'id': frequency, 'changes': changes})
-                self.assertIn('frequency or cost confirmed', self.workflow.poc_readiness()[0]['missing'])
-                self.assertTrue(validate_graph(self.graph)[0])
-                self.graph.update_node(frequency, {
-                    'verified_by': 'reviewer', 'verification_quote': self.quote,
-                })
+                with self.assertRaises(ValueError):
+                    self.graph.update_node(frequency.id, changes)
+                current = self.graph.find_nodes(name=frequency.name)[0]
+                self.assertEqual(current.properties, frequency.properties)
+                self.assertEqual(self.workflow.poc_readiness()[0]['missing'], [])
 
-    def test_direct_cypher_invalid_properties_endpoints_and_duplicate_components(self):
-        problem, _, system, values = self.ready_problem()
-        self.graph.query('''MATCH (p {id: $problem}), (s {id: $system}), (v {id: $value})
-            CREATE (p)-[:OWNS]->(s), (p)-[:HAS_VALUE]->(v)
-            SET v.low = $low, v.review = $review''', {
-                'problem': problem.id, 'system': system.id, 'value': values['frequency'].id,
-                'low': True, 'review': 'invalid',
-            })
-        self.graph.query('CREATE (:alien {id: $id, name: $name})', {'id': 'not-a-uuid', 'name': 'Alien'})
-        self.graph.query('CREATE (:company {id: $id, name: $name, review: $review})',
-                         {'id': 'invalid-identity', 'name': 'Malformed company', 'review': 'proposed'})
-        errors, _ = validate_graph(self.graph)
-        for fragment in ('numeric', 'review', 'invalid endpoints', 'first_hand', 'evidence source',
-                         'duplicate value component', 'exactly one problem', 'unknown or ambiguous', 'UUID'):
-            self.assertTrue(any(fragment in error for error in errors), (fragment, errors))
-        self.assertEqual(self.workflow.stage()['poc_ready'], [])
-
-    def test_hydration_preserves_invalid_properties_for_inspection(self):
-        _, _, _, values = self.ready_problem()
-        value = values['annual_loss']
-        self.graph.query('MATCH (v {id: $id}) SET v.low = $low REMOVE v.verdict, v.review',
-                         {'id': value.id, 'low': True})
-        self.graph.query('MATCH (s {id: $id}) REMOVE s.body', {'id': self.source.id})
-        hydrated_value = self.graph.find_nodes(name=value.name)[0]
-        hydrated_source = self.graph.find_nodes(name=self.source.name)[0]
-        self.assertIs(type(hydrated_value), ValueNode)
-        self.assertIs(type(hydrated_source), SourceNode)
-        self.assertEqual(hydrated_value.id, value.id)
-        self.assertIs(hydrated_value.properties['low'], True)
-        self.assertNotIn('verdict', hydrated_value.properties)
-        self.assertNotIn('review', hydrated_value.properties)
-        self.assertNotIn('body', hydrated_source.properties)
-        errors, _ = validate_graph(self.graph)
-        for fragment in ('numeric', 'verdict', 'review', 'source body'):
-            self.assertTrue(any(fragment in error for error in errors), (fragment, errors))
-        self.assertEqual(self.workflow.stage()['poc_ready'], [])
-
-    def test_confirmation_matching_is_shared_by_mutation_and_inspection(self):
+    def test_confirmation_requires_matching_document_or_data_citation(self):
         _, _, _, values = self.ready_problem()
         value = self.graph.find_nodes(name=values['frequency'].name)[0]
         cases = (
             ({'verification_source': values['annual_loss'].id}, {}, self.quote),
-            ({'verified_by': ' ANALYST '}, {}, self.quote),
             ({}, {'kind': 'document'}, self.quote),
             ({}, {'body': 'A different export.'}, self.quote),
             ({}, {'date': 'invalid'}, self.quote),
@@ -178,28 +123,11 @@ class InspectionTest(unittest.TestCase):
         )
         for changes, source_changes, quote in cases:
             with self.subTest(changes=changes, source_changes=source_changes, quote=quote):
-                self.graph.query('''MATCH (v {id: $value})-[r:SOURCED_FROM]->(s {id: $source})
-                    SET v += $changes, s += $source_changes, r.quote = $quote''', {
-                        'value': value.id, 'source': self.source.id, 'changes': changes,
-                        'source_changes': source_changes, 'quote': quote,
-                    })
-                current = self.graph.find_nodes(name=value.name)[0]
+                current = value.updated(changes)
                 source = {**self.source.properties, **source_changes}
                 with self.assertRaisesRegex(ValueError, 'Confirmation needs its verification citation'):
                     current.validate_confirmation([(source, quote)])
-                self.assertFalse(ValueNode.confirmation_valid(
-                    current.properties,
-                    ((row['source'], row['quote']) for row in self.graph.verification_citations(current.properties)),
-                ))
-                self.assertIn(
-                    f'{value.id}: confirmed value needs matching document or data evidence with a valid quote',
-                    validate_graph(self.graph)[0],
-                )
-                self.graph.query('''MATCH (v {id: $value})-[r:SOURCED_FROM]->(s {id: $source})
-                    SET v += $properties, s += $source_properties, r.quote = $quote''', {
-                        'value': value.id, 'source': self.source.id, 'properties': value.properties,
-                        'source_properties': self.source.properties, 'quote': self.quote,
-                    })
+                self.assertFalse(ValueNode.confirmation_valid(current.properties, [(source, quote)]))
 
     def test_rejected_verification_citation_remains_valid_but_ineligible(self):
         _, _, _, values = self.ready_problem()
@@ -212,38 +140,6 @@ class InspectionTest(unittest.TestCase):
             value.properties, ((row['source'], row['quote']) for row in citations),
         ))
         self.assertFalse(ValueNode.confirmation_eligible(value.properties, citations))
-        self.assertEqual(validate_graph(self.graph), ([], []))
-
-    def test_malformed_labels_preserve_component_owner_and_identity_diagnostics(self):
-        problem, _, _, values = self.ready_problem()
-        value = values['frequency']
-        self.graph.query('''MATCH (p {id: $problem}), (v {id: $value})
-            SET p:alien, v:alien CREATE (p)-[:HAS_VALUE]->(v)''',
-                         {'problem': problem.id, 'value': value.id})
-        self.graph.query('CREATE (:value:alien {name: $name}), (:alien {id: $id})',
-                         {'name': 'Malformed orphan', 'id': self.source.id})
-        errors, _ = validate_graph(self.graph)
-        for expected in (
-                f'{problem.id}: duplicate value component frequency',
-                f'{value.id}: value must belong to exactly one problem (found 2)',
-                'None: value must belong to exactly one problem (found 0)',
-                f'{self.source.id}: duplicate identity (2 nodes)',
-                '<missing id>: missing FdeNode identity label'):
-            self.assertIn(expected, errors)
-        for nid in (problem.id, value.id, '<missing id>'):
-            self.assertTrue(any(error.startswith(f'{nid}: unknown or ambiguous node type')
-                                for error in errors), errors)
-
-    def test_malformed_unhashable_identity_still_inspects_its_citations(self):
-        self.graph.query('''MATCH (s {id: $source})
-            CREATE (n:company {id: $id, name: $name, review: $review}),
-                (n)-[:SOURCED_FROM {quote: $quote}]->(s)''', {
-                    'source': self.source.id, 'id': ['invalid'], 'name': 'Malformed identity',
-                    'review': 'proposed', 'quote': self.quote,
-                })
-        errors, _ = validate_graph(self.graph)
-        self.assertIn("['invalid']: id must be a UUID", errors)
-        self.assertFalse(any('no sources' in error for error in errors), errors)
 
     def test_breadth_queries_ignore_rejected_nodes_and_edges(self):
         self.add('Acme', TYPES.COMPANY)
@@ -257,7 +153,6 @@ class InspectionTest(unittest.TestCase):
         self.link(person, process, RELATIONS.OWNS, first_hand=True)
         self.link(problem, process, RELATIONS.AFFECTS)
         self.link(process, service, RELATIONS.DELIVERS)
-        self.assertEqual(validate_graph(self.graph), ([], []))
         initial = self.workflow.gaps()
         self.assertTrue(any('order path is not mapped' in gap for gap in initial))
         self.assertTrue(any('no money flows' in gap for gap in initial))

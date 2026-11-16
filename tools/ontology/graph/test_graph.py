@@ -37,7 +37,6 @@ from ..relations import (
     RELATION_ENDPOINTS,
     RELATION_POLICIES,
     DomainRelation,
-    relation_errors,
     validate_endpoints,
     validate_first_hand,
 )
@@ -119,18 +118,6 @@ class NodeTest(unittest.TestCase):
 
 
 class RelationPolicyTest(unittest.TestCase):
-    def row(self, relation, **changes):
-        starts, ends = RELATION_ENDPOINTS[relation]
-        return {
-            'id': 'start', 'relation': relation,
-            'start': ['FdeNode', next(iter(starts))],
-            'end': ['FdeNode', next(iter(ends))],
-            'properties': {'first_hand': False, 'quote': 'First observation.'},
-            'body': SOURCE['body'], 'target': 'target',
-            'source': 'evidence', 'source_body': SOURCE['body'],
-            **changes,
-        }
-
     def test_three_policies_cover_all_relations_and_share_endpoints(self):
         self.assertEqual(set(RELATION_POLICIES), set(RELATIONS))
         self.assertEqual(set(RELATION_POLICIES.values()),
@@ -138,38 +125,11 @@ class RelationPolicyTest(unittest.TestCase):
         node_classes = dict(NODE_CASES)
         for relation, (starts, ends) in RELATION_ENDPOINTS.items():
             with self.subTest(relation=relation):
-                self.assertEqual(relation_errors(self.row(relation)), [])
                 for start in starts:
                     for end in ends:
                         validate_endpoints(node_classes[start], node_classes[end], relation)
         with self.assertRaisesRegex(ValueError, 'Invalid endpoints for USES: system -> person'):
             validate_endpoints(SystemNode, PersonNode, RELATIONS.USES)
-
-    def test_raw_domain_diagnostics_preserve_order_and_missing_evidence(self):
-        row = self.row(RELATIONS.USES, start=['system'], end=['person'], source=None,
-                       properties={'review': 'invented', 'first_hand': 1})
-        self.assertEqual(relation_errors(row), [
-            'invalid relationship review for USES', 'invalid endpoints for USES',
-            'USES needs boolean first_hand', 'USES evidence source does not exist',
-        ])
-        self.assertEqual(relation_errors(self.row(RELATIONS.USES, source_body=None)),
-                         ['USES quote not found in evidence'])
-        self.assertEqual(relation_errors({**row, 'relation': 'INVENTED'}), [
-            'invalid relationship review for INVENTED', "unknown relation 'INVENTED'",
-        ])
-
-    def test_raw_citations_and_ownership_keep_distinct_inspection_rules(self):
-        row = self.row(RELATIONS.SOURCED_FROM, start=['FdeNode', 'unrecognized'],
-                       properties={'quote': 'First observation.'}, source=None)
-        self.assertEqual(relation_errors(row), [])
-        self.assertEqual(relation_errors({
-            **row, 'start': ['source'], 'end': ['person'], 'body': None,
-        }), [
-            'invalid SOURCED_FROM endpoints', "quote not found in target: 'First observation.'",
-        ])
-        row = self.row(RELATIONS.HAS_VALUE, properties={'first_hand': 'ignored'}, source=None)
-        self.assertEqual(relation_errors(row), [])
-        self.assertEqual(relation_errors({**row, 'end': ['system']}), ['invalid HAS_VALUE endpoints'])
 
     def test_evidence_selection_and_source_validation_without_database(self):
         source = SourceNode('Visit', SOURCE)

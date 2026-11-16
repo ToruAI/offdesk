@@ -5,12 +5,10 @@ if __package__:
     from .ontology.enums import RELATIONS, TYPES
     from .ontology.nodes import ProblemNode, ValueNode
     from .ontology.nodes.evidence import quote_found
-    from .ontology.validation import validate_graph
 else:
     from ontology.enums import RELATIONS, TYPES
     from ontology.nodes import ProblemNode, ValueNode
     from ontology.nodes.evidence import quote_found
-    from ontology.validation import validate_graph
 
 DATE_RE = re.compile(r'(\d{4}-\d{2}-\d{2})')
 STAGE_TEXT = {
@@ -89,16 +87,14 @@ class EngagementWorkflow:
         visit_dates = sorted(visits)
         recordings = sorted((d, f) for d, f in recordings if d not in interviews)
         pending = sorted((d, f) for d, f in questions if not any(v >= d for v in visit_dates))
-        errors, _ = validate_graph(self.graph)
-        poc = self.poc_readiness() if not errors else []
+        poc = self.poc_readiness()
         ready = [problem for problem in poc if not problem['missing']]
         out = {'stage': None, 'visit': len(visit_dates) + 1, 'visits_done': len(visit_dates),
                'company': companies[0].get('name') if companies else None,
                'recordings_without_transcript': [f for _, f in recordings],
                'pending_questions': pending[-1][1] if pending else None,
                'poc_ready': [problem['title'] for problem in ready],
-               'poc_closest': sorted((problem for problem in poc if problem['missing']), key=lambda problem: len(problem['missing']))[:3],
-               'model_errors': len(errors)}
+               'poc_closest': sorted((problem for problem in poc if problem['missing']), key=lambda problem: len(problem['missing']))[:3]}
         if not companies:
             out['stage'], out['visit'] = 'start', 1
             sentence, command = text['start']
