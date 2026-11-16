@@ -10,17 +10,17 @@ Create nodes through `add_node`; create value components through `add_value`. Th
 
 Use `AgentContext(graph)` from `tools.ontology.context` for compact `search_nodes`, connected `get_context`, and full-text `get_sources`; these methods are not on `Graph`. AgentContext owns selection queries, bounded pagination, and continuation state, and borrows the caller's connection through `query` and `read_nodes`. `find_nodes` and raw `query` remain on Graph; MCP `find_nodes` is a compact lookup, not Graph's full-object authoring API.
 
-`tools/ontology/nodes/` owns database-independent, intrinsic domain behavior. The shared `Node` base owns identity and common validation; concrete classes own type-specific rules, not discovery or qualification policy. Constructors accept `(name, meta, *, source=None, quote=None)` but do not persist objects. `validate_properties(properties)` returns a list of errors, including for invalid raw persisted properties. Graph loads stored facts and delegates validity decisions to nodes and relationship policies. It owns Relate queries, transaction boundaries, and writes. Each authoring operation commits atomically; the graph context is not a multi-operation transaction. The private persistence mapper `node_from_record(record)` in `tools/ontology/graph/records.py` restores the concrete class without creation defaults or property revalidation; it rejects ambiguous or unknown type labels. It is not a public authoring API or a graph package export.
+`tools/ontology/nodes/` owns database-independent, intrinsic domain behavior. The shared `Node` base owns identity and common validation; concrete classes own type-specific rules, not discovery or qualification policy. Constructors accept `(name, meta, *, source=None, quote=None)` but do not persist objects. `validate_properties(properties)` returns a list of property errors for authoring checks. Graph loads stored facts needed for authoring and delegates validity decisions to nodes and relationship policies. It owns Relate queries, transaction boundaries, and writes. Each authoring operation commits atomically; the graph context is not a multi-operation transaction. The private persistence mapper `node_from_record(record)` in `tools/ontology/graph/records.py` restores the concrete class without creation defaults or property revalidation; it rejects ambiguous or unknown type labels. It is not a public authoring API or a graph package export.
 
 Graph delegates construction to `Node.create(name, meta, *, source=None, quote=None)`. `ValueNode.create(kind, meta, *, owner=None, source=None, quote=None)` requires a `ProblemNode` owner and rejects a second `kind` in metadata. These methods enforce creation rules without database access; Graph loads the owner and persists the node, ownership edge, and citation atomically.
 
-`validate_graph(graph)` from `tools.ontology.validation` calls node-owned structural and property rules with plain citation and ownership facts, never a database connection. It audits all stored records, including malformed storage labels, duplicate identities, and rejected evidence. Value nodes own confirmation matching and review eligibility; Graph reads their selected evidence through `verification_citations`. Write-time checks and stored-record audits reuse node rules.
+Authoring methods validate writes, including evidence and confirmation requirements. `Graph.query` remains arbitrary eager Cypher and bypasses those application checks; there is no post-hoc stored-graph audit service. Value nodes own confirmation matching and review eligibility; Graph reads their selected evidence through `verification_citations`.
 
-`tools/ontology/nodes/organisation.py` contains company, department, person, process, system, service, metric, and money-flow classes. `nodes/evidence.py` owns `SourceNode`, quote helpers, `CitationRelation`, and `validate_evidence`; `nodes/valuation.py` owns `ProblemNode`, `ValueNode`, `SolutionNode`, `TrialNode`, `ValueOwnershipRelation`, and intrinsic value predicates and constants. `tools/ontology/relations.py` keeps the endpoint definitions, `DomainRelation`, and policy dispatch, importing the specialized citation and value-ownership policies. Graph authoring and raw-record validation reuse these policies; transaction boundaries and relationship writes remain in `Graph`.
+`tools/ontology/nodes/organisation.py` contains company, department, person, process, system, service, metric, and money-flow classes. `nodes/evidence.py` owns `SourceNode`, quote helpers, `CitationRelation`, and `validate_evidence`; `nodes/valuation.py` owns `ProblemNode`, `ValueNode`, `SolutionNode`, `TrialNode`, `ValueOwnershipRelation`, and intrinsic value predicates and constants. `tools/ontology/relations.py` keeps the endpoint definitions, `DomainRelation`, and policy dispatch, importing the specialized citation and value-ownership policies. Graph authoring uses these policies; transaction boundaries and relationship writes remain in `Graph`.
 
-Keep dependencies inward: nodes and relationship policies use no database or delivery framework. `EngagementWorkflow` owns all discovery, gaps, proof-of-concept (POC) readiness, and stage policies, including their private supporting queries. Use its public `gaps()`, `poc_readiness()`, and `stage()` methods, not its private queries. Graph owns connection lifetime and atomic writes; `validate_graph` owns stored-record audits; AgentContext owns bounded evidence selection. Private record mapping lives in `tools/ontology/graph/records.py`; AgentContext does not import Graph's private methods. MCP snapshot lifetime and response sizing stay in `tools/mcp_reads.py`.
+Keep dependencies inward: nodes and relationship policies use no database or delivery framework. `EngagementWorkflow` owns all discovery, gaps, proof-of-concept (POC) readiness, and stage policies, including their private supporting queries. Use its public `gaps()`, `poc_readiness()`, and `stage()` methods, not its private queries. Graph owns connection lifetime and atomic writes; AgentContext owns bounded evidence selection. Private record mapping lives in `tools/ontology/graph/records.py`; AgentContext does not import Graph's private methods. MCP snapshot lifetime and response sizing stay in `tools/mcp/reads.py`.
 
-All nodes start with `review: proposed`. Use `update_node` for FDE review (`approved` or `rejected`). Review records acceptance into the model; it does not confirm a number. Keep rejected evidence available for audit.
+All nodes start with `review: proposed`. Use `update_node` for FDE review (`approved` or `rejected`). Review records acceptance into the model; it does not confirm a number. Keep rejected evidence available for investigation.
 
 Initialize a client graph through the API when you have real evidence to record. Don't commit empty codec files or create a parallel model tree. Use short-lived `Graph(path, read_only=True)` connections for existing stores. An absent store can be represented by disposable `Graph()` for a start/read operation; a corrupt existing store must surface an error.
 
@@ -34,7 +34,6 @@ Use the package exports rather than importing implementation files:
 from tools.ontology.context import AgentContext
 from tools.ontology.graph import Graph
 from tools.ontology.nodes import ProblemNode, SourceNode, ValueNode
-from tools.ontology.validation import validate_graph
 from tools.workflow import EngagementWorkflow
 ```
 
@@ -154,19 +153,17 @@ call sees fresh state.
 
 ### Inspect the model
 
-Use `validate_graph(graph)` for stored-record integrity, `ValueNode` for
-confirmation decisions, and `EngagementWorkflow(graph)` for qualification.
-These operations do not write, close the borrowed graph, or change review or
-verification:
+Use `ValueNode` for confirmation decisions and `EngagementWorkflow(graph)` for
+qualification. These operations do not write, close the borrowed graph, or
+change review or verification:
 
 | API | Result |
 |---|---|
-| `validate_graph(graph)` | `(errors, warnings)` lists for all stored records, including malformed raw records and rejected evidence |
 | `ValueNode.confirmation_valid(props, citations)` | Boolean: the value's properties select structurally valid confirmation evidence; `citations` contains `(source_properties, quote)` pairs |
 | `ValueNode.confirmation_eligible(props, citations)` | Boolean: confirmation is valid and the value, citation, and source are not rejected; `citations` contains complete rows from `graph.verification_citations(props)` |
 | `EngagementWorkflow(graph).gaps()` | Discovery questions and missing model information as strings |
 | `EngagementWorkflow(graph).poc_readiness()` | Missing POC conditions per active, open problem |
-| `EngagementWorkflow(graph).stage(*, recordings=(), questions=(), lang='pl')` | Next engagement stage and supporting visit, question, readiness, and integrity information |
+| `EngagementWorkflow(graph).stage(*, recordings=(), questions=(), lang='pl')` | Next engagement stage and supporting visit, question, and readiness information; computes POC readiness directly, with no `model_errors` field |
 
 Pass a value's `properties` dictionary as `props`, not a `ValueNode` object.
 For validity, pass `((r["source"], r["quote"]) for r in
@@ -178,24 +175,29 @@ qualifying a problem. Database errors propagate rather than becoming empty
 inspection results. Workflow supporting queries are private; there is no
 public fact-query API.
 
+MCP `inspect` accepts only `gaps`, `poc`, and `stage`; `integrity` is no longer
+a valid argument. Renderer `--check` prints `{N} gaps` followed by `GAP` lines,
+without integrity counts. `--stage` returns the workflow stage on normal reads;
+database and store-open errors still fail.
+
 ### Migrate imports
 
 To update Python callers without changing stored data:
 
-1. Replace the removed graph-package inspection and reader imports with their
-   public replacements:
+1. Replace removed reader and confirmation imports and calls as follows:
 
    | Before (removed) | After |
    |---|---|
    | `from tools.ontology.graph import GraphReader` | `from tools.ontology.context import AgentContext` |
-   | `from tools.ontology.graph import GraphInspector` | `from tools.ontology.validation import validate_graph` and `from tools.ontology.nodes import ValueNode` |
+   | `from tools.ontology.graph import GraphInspector` | `from tools.ontology.nodes import ValueNode` for confirmation decisions |
    | `GraphReader(graph)` | `AgentContext(graph)` |
-   | `GraphInspector(graph).validate()` | `validate_graph(graph)` |
+   | `GraphInspector(graph).validate()` or `validate_graph(graph)` | Remove the call; no replacement |
    | `GraphInspector(graph).confirmation_valid(props)` | `ValueNode.confirmation_valid(props, ((r["source"], r["quote"]) for r in graph.verification_citations(props)))` |
    | `GraphInspector(graph).confirmation_eligible(props)` | `ValueNode.confirmation_eligible(props, graph.verification_citations(props))` |
 
-   Former `tools.ontology.reader` and `tools.ontology.inspection` imports are
-   removed too. There are no compatibility wrappers.
+   Former `tools.ontology.reader`, `tools.ontology.inspection`, and
+   `tools.ontology.validation` imports are removed too. There are no
+   compatibility wrappers or replacement stored-graph auditor.
 2. Replace concrete imports from the removed `tools.ontology.nodes.entities`,
    `.source`, `.problem`, and `.value` modules with package exports. For example,
    replace `from tools.ontology.nodes.value import ValueNode` with
@@ -221,9 +223,14 @@ To update Python callers without changing stored data:
 6. For callers predating the bounded MCP API, replace removed `get_node` and
    `get_source` calls with `get_context` and `get_sources` and consume the
    normalized envelope and opaque cursors. MCP `find_nodes` returns compact
-   identities, not full node properties. The domain refactor changes no MCP
-   response shape or snapshot behavior.
-7. Run the [Graph API examples](../templates/nodes/README.md) and confirm their
+   identities, not full node properties. Bounded-read response shapes and
+   snapshot behavior are unchanged.
+7. Remove integrity-result handling and consumption of `stage()["model_errors"]`.
+   Audit-only `Node.integrity_errors`, relationship `.errors`, and
+   `relation_errors` APIs are removed without replacement. Use MCP `inspect`
+   only with `gaps`, `poc`, or `stage`, and consume renderer `--check` as gaps
+   only, not integrity counts.
+8. Run the [Graph API examples](../templates/nodes/README.md) and confirm their
    expected output.
 
 `GraphInspector`, `GraphReader`, and singular `get_node` and `get_source` reads

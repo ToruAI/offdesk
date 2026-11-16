@@ -30,15 +30,15 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 
 ## Graph ownership
 
-The canonical store is the native Relate directory `clients/<slug>/graph/`, not a `.rl` bundle. Chat reads and authors through the shared `fde` stdio MCP server; never edit storage files. Trusted FDE review uses the existing Python `Graph.update_node` API outside MCP. Only one process owns the writer. Each MCP call opens and closes its connection; calls are serialized within that process, and conflicts with another writer fail visibly without blanket retries. The screen opens short-lived read-only connections, including while a writer owns the directory. A missing store gives the start workflow without creating files; corrupt stores surface errors, not empty data.
+The canonical store is the native Relate directory `clients/<slug>/graph/`, not a `.rl` bundle. Chat reads and authors through the shared `fde` stdio MCP server; never edit storage files. Trusted FDE review uses the existing Python `Graph.update_node` API outside MCP. Only one process owns the writer. MCP writes close their connections before returning and are serialized within the process; conflicts with another writer fail visibly without blanket retries. Paginated MCP reads retain bounded, expiring read-only snapshots until their cursors finish. The screen opens short-lived read-only connections, including while a writer owns the directory. A missing store gives the start workflow without creating files; corrupt stores surface errors, not empty data.
 
 Close writers before rendering, staging, or committing. If a call reports a writer conflict, release the other writer before retrying. Commit the complete durable directory: snapshots, metadata, and write-ahead log (WAL) together. WAL is data, not a disposable cache. Ignore process lease and lock files. Don't switch branches, replace the directory, or merge database files while a writer is open.
 
 The watcher compares durable file metadata, excluding leases, locks, and access times. Read opens don't refresh the map. A failed renderer doesn't count an old HTML file as success; the watcher retries and publishes a map refresh only after success. Stage and analysis errors remain errors, not “no gaps.”
 
-Chat receives an inline `--mcp-config` with `mcpServers.fde`: command `uv`, arguments `--project FRAMEWORK python FRAMEWORK/tools/mcp_server.py CLIENT`. The framework, script, and selected client paths are absolute, so the child does not depend on the chat working directory. The allowed tools name exactly `mcp__fde__get_schema`, `mcp__fde__find_nodes`, `mcp__fde__get_node`, `mcp__fde__get_source`, `mcp__fde__inspect`, `mcp__fde__add_node`, `mcp__fde__add_value`, `mcp__fde__link_node`, and `mcp__fde__update_node`; no wildcard MCP permission is granted. Analysis remains a separate tool-free call (`--tools ""` and `--strict-mcp-config` when supported), without the graph MCP configuration.
+Chat receives an inline `--mcp-config` with `mcpServers.fde`: command `uv`, arguments `run --directory FRAMEWORK python -m tools.mcp CLIENT`. The framework and selected client paths are absolute. `--directory` resolves the package from the framework root without changing the chat working directory, so the MCP child can start from any directory. The allowed tools name exactly `mcp__fde__get_schema`, `mcp__fde__find_nodes`, `mcp__fde__get_context`, `mcp__fde__get_sources`, `mcp__fde__inspect`, `mcp__fde__add_node`, `mcp__fde__add_value`, `mcp__fde__link_node`, and `mcp__fde__update_node`; no wildcard MCP permission is granted. Analysis remains a separate tool-free call (`--tools ""` and `--strict-mcp-config` when supported), without the graph MCP configuration.
 
-For manual stdio setup from any directory, tool parameters, pagination, and evidence rules, see [Agent graph access](../../README.md#agent-graph-access). Search/detail pages default to 50 entries and cap at 100; source body slices default to 4000 characters and cap at 16000. Follow `next_offset`; summaries never substitute for full source text. Sources, quotes, and UUID links preserve the evidence behind nodes, relationships, and values.
+For manual stdio setup from any directory, tool parameters, pagination, and evidence rules, see [Agent graph access](../../README.md#agent-graph-access). Compact identity search defaults to 50 entries and caps at 100; follow its `next_offset`. Context and source pages fit a 64 KiB serialized response budget; follow `next_cursor`, and use `coverage.sources_cursor` for incomplete attached source text. Summaries never substitute for full source text. Sources, quotes, and UUID links preserve the evidence behind nodes, relationships, and values.
 
 MCP rejects agent-supplied review, confirmation, and verification identity. Content edits to approved or rejected nodes return them to proposed; material value edits clear verification and return the value to unverified. FDE approval is separate from independent confirmation.
 
@@ -47,7 +47,7 @@ Chat still allows project Python commands (`uv run python` and `uv run --project
 Run the local, network-free checks from the framework root:
 
 ```bash
-uv run python -m unittest tools.test_live
+uv run python -m unittest tests.test_live
 ```
 
 ## Endpoints

@@ -1,4 +1,5 @@
 """Network-free workspace and live refresh checks using real Relate stores."""
+import asyncio
 import json
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ from unittest.mock import Mock, patch
 
 from tools import workspace
 from tools.live import server
+from tools.mcp.server import create_server
 from tools.ontology.enums import TYPES
 from tools.ontology.graph import Graph
 
@@ -120,22 +122,19 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.app.claude = 'claude'
         self.app.claude_help = '--permission-prompts'
         self.app.repo = self.client.parent
+        tools = asyncio.run(create_server(self.client).list_tools())
+        expected_mcp = {f'mcp__fde__{tool.name}' for tool in tools}
         for client in (self.client, self.client / 'another client'):
             self.app.client = client
             cmd = self.app.chat_cmd({'session_id': 'test-session', 'started': False})
             config = json.loads(cmd[cmd.index('--mcp-config') + 1])
             self.assertEqual(config, {'mcpServers': {'fde': {
                 'command': 'uv',
-                'args': ['--project', str(server.FRAMEWORK), 'python',
-                         str(server.FRAMEWORK / 'tools' / 'mcp_server.py'),
-                         str(client.resolve())],
+                'args': ['run', '--directory', str(server.FRAMEWORK), 'python', '-m',
+                         'tools.mcp', str(client.resolve())],
             }}})
             allowed = cmd[cmd.index('--allowedTools') + 1:cmd.index('--disallowedTools')]
-            self.assertEqual({tool for tool in allowed if tool.startswith('mcp__')}, {
-                'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_node',
-                'mcp__fde__get_source', 'mcp__fde__inspect', 'mcp__fde__add_node',
-                'mcp__fde__add_value', 'mcp__fde__link_node', 'mcp__fde__update_node',
-            })
+            self.assertEqual({tool for tool in allowed if tool.startswith('mcp__')}, expected_mcp)
             self.assertEqual(cmd[cmd.index('--permission-prompts') + 1], 'none')
             self.assertNotIn('--dangerously-skip-permissions', cmd)
 

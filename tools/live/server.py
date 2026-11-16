@@ -32,9 +32,9 @@ from urllib.parse import urlparse
 HERE = Path(__file__).resolve().parent
 FRAMEWORK = HERE.parent.parent
 STATIC = HERE / 'static'
-sys.path.insert(0, str(FRAMEWORK / 'tools'))
-import workspace  # noqa: E402  (read-only graph access and visit artifacts)
-import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
+sys.path.insert(0, str(FRAMEWORK))
+from tools import workspace  # noqa: E402  (read-only graph access and visit artifacts)
+from tools import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
 STAMP_RE = re.compile(r'^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$')
@@ -45,8 +45,8 @@ CARD_STATES = {'open', 'asked', 'later', 'skipped'}
 # the repository (cwd); Bash runs only what is listed; anything else is denied, never prompted.
 ALLOWED_TOOLS = [
     'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebFetch',
-    'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_node',
-    'mcp__fde__get_source', 'mcp__fde__inspect', 'mcp__fde__add_node',
+    'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_context',
+    'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__add_node',
     'mcp__fde__add_value', 'mcp__fde__link_node', 'mcp__fde__update_node',
     'Bash(uv run python *)', f'Bash(uv run --project {FRAMEWORK} python *)',
     'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
@@ -69,8 +69,8 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 ```
   The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
 - When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client graph/, each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); unknowns are "nie wiemy", never guessed.
-- Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_schema, then find_nodes (name or aliases), get_node (UUID, relationships and evidence), and get_source (bounded source text). Follow next_offset for more results. Use inspect for gaps, poc or stage. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
-- MCP calls close their graph connections before returning. Finish writes before rendering with `uv run --project {framework} python {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
+- Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc or stage. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
+- MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `uv run --project {framework} python {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
 - Keep it light: no long analyses here; heavy work goes to requests/.
 """
@@ -382,8 +382,8 @@ class Live:
     def chat_cmd(self, sess):
         mcp_config = {'mcpServers': {'fde': {
             'command': 'uv',
-            'args': ['--project', str(FRAMEWORK), 'python',
-                     str(FRAMEWORK / 'tools' / 'mcp_server.py'), str(self.client.resolve())],
+            'args': ['run', '--directory', str(FRAMEWORK), 'python', '-m',
+                     'tools.mcp', str(self.client.resolve())],
         }}}
         cmd = [self.claude, '-p', '--output-format', 'stream-json', '--verbose',
                '--permission-mode', 'acceptEdits', '--allowedTools', *ALLOWED_TOOLS, '--disallowedTools', *DENIED_TOOLS,

@@ -1,9 +1,9 @@
 import unittest
 from uuid import UUID
 
-from .nodes import PersonNode, ProblemNode, SourceNode, ValueNode
-from .nodes.base import RESERVED
-from .nodes.valuation import VALUE_KEYS
+from tools.ontology.nodes import PersonNode, ProblemNode, SourceNode, ValueNode
+from tools.ontology.nodes.base import RESERVED
+from tools.ontology.nodes.valuation import VALUE_KEYS
 
 
 SOURCE = {

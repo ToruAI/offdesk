@@ -53,6 +53,7 @@ What is saved where (all in the client folder): audio `raw/<date>-<hhmm>.webm`; 
 - `templates/client/` — the empty client workspace; [graph authoring examples](templates/nodes/README.md) show the node API.
 - `examples/sample-client/` — unconverted legacy illustrative data, not a supported executable example or active client template.
 - `tools/ontology/` — native graph authoring, ontology types, and Cypher inspection.
+- `tools/mcp/` — shared stdio MCP server and bounded snapshot reads.
 - `tools/workspace.py` — read-only graph access, visit artifacts, and change detection.
 - `tools/render.py` — CLI and HTML presentation over the graph.
 - `internal/` — ToruAI-only resources (sales knowledge, skills). Removed before any public release.
@@ -76,13 +77,11 @@ Import the public APIs from these packages:
   stored-node reads, and atomic writes.
 - `tools.ontology.context.AgentContext` owns compact lookup, connected evidence
   selection, pagination, and continuation state.
-- `tools.ontology.validation.validate_graph(graph)` returns `(errors, warnings)`
-  for all stored records, including malformed raw writes and rejected evidence.
 - `tools.workflow.EngagementWorkflow` owns investigation gaps, discovery
   priorities, POC qualification, and stage selection, including their private
   fact queries. An incomplete investigation is not an invalid node.
 - `tools.ontology.nodes` exports `Node`, the 13 concrete node classes, and
-  `NODE_CLASSES`. Nodes own intrinsic creation, update, and integrity rules:
+  `NODE_CLASSES`. Nodes own intrinsic creation and update rules:
   - `nodes/organisation.py`: company, department, person, process, system,
     service, metric, and money flow.
   - `nodes/evidence.py`: sources, quote checks, and `CitationRelation`.
@@ -99,7 +98,7 @@ multi-operation transaction. `find_nodes` returns concrete node objects.
 bypass application validation.
 
 `AgentContext` and `EngagementWorkflow` borrow an open graph; they never open
-or close its connection. `validate_graph` also uses the caller's open graph.
+or close its connection.
 Record mapping in `tools/ontology/graph/records.py` is private persistence
 machinery, not an authoring API. For method contracts and migration
 instructions, see the [ontology reference](guidelines/ontology.md#public-python-api).
@@ -118,7 +117,7 @@ headroom in MCP. For full text missing from an excerpt, continue
 `coverage.sources_cursor` with `get_sources(cursor=...)` on the same snapshot.
 Use each returned cursor with its designated method, without initial selectors.
 `AgentContext` owns selection and cursor state, not snapshot lifetime.
-`tools/mcp_reads.py` owns bounded, expiring MCP snapshots and MCP response sizing;
+`tools/mcp/reads.py` owns bounded, expiring MCP snapshots and MCP response sizing;
 Python callers must keep the same context instance and borrowed graph open
 for every page. See [bounded reads](guidelines/ontology.md#read-bounded-results)
 for shapes, bounds, lifecycle, and errors, and the
@@ -135,7 +134,29 @@ The framework integrates these APIs through:
   read-only connections. Only an absent store gets a disposable empty graph;
   a corrupt existing store is an error.
 - `tools/render.py` produces work/client HTML and supports `--check`, `--stage`,
-  `--mode`, and `--out`. Checks and stage inspection do not write the store.
+  `--mode`, and `--out`. `--check` prints `{N} gaps` followed by `GAP` lines;
+  `--stage` returns the workflow stage. Neither writes the store, and database
+  errors still fail. MCP `inspect` accepts only `gaps`, `poc`, and `stage`.
+
+### Agent graph access
+
+Start the stdio MCP server from the framework root:
+
+```bash
+uv run python -m tools.mcp clients/CLIENT_SLUG
+```
+
+Replace `CLIENT_SLUG` with the client folder name. From any other directory, use:
+
+```bash
+uv run --directory FRAMEWORK python -m tools.mcp CLIENT
+```
+
+Replace `FRAMEWORK` and `CLIENT` with absolute paths to the framework root and
+client folder. `--directory` makes package discovery independent of the caller's
+working directory. Live chat uses this command without changing its own working
+directory. Python integrations import `create_server` from `tools.mcp.server`;
+snapshot helpers live in `tools.mcp.reads`. The package root has no re-exports.
 
 ### Author evidence and values
 
@@ -147,7 +168,6 @@ and creates no client files. Run it with `uv run python` from the framework root
 from tools.ontology.context import AgentContext
 from tools.ontology.enums import TYPES
 from tools.ontology.graph import Graph
-from tools.ontology.validation import validate_graph
 from tools.workflow import EngagementWorkflow
 
 with Graph(database=':memory:', read_only=False) as graph:
@@ -166,12 +186,11 @@ with Graph(database=':memory:', read_only=False) as graph:
         'low': 12000, 'high': 12000, 'unit': 'PLN/year',
         'basis': 'stated', 'author': 'Anna',
     }, source=source.id, quote='Returns cost us 12000 PLN per year.')
-    errors, warnings = validate_graph(graph)
-    assert not errors
 
     context = AgentContext(graph)
     page = context.get_context(nodes=[problem.id])
     assert page['nodes']
+    assert value.id in {node['id'] for node in page['nodes']}
 
     workflow = EngagementWorkflow(graph)
     assert workflow.gaps()  # Valid evidence can still leave investigation gaps.
@@ -206,15 +225,13 @@ directory**, including its store metadata. Exclude transient lease files using
 the client template's ignore rules. Do not copy selected record files or use a
 single `.rl` store: directory storage supports live read-only consumers.
 
-### Run focused checks
+### Run checks
 
-Run the ontology contracts and live integration checks from the framework root:
+All regression suites live in `tests/`. Run them from the framework root:
 
 ```bash
-uv run python -m unittest tools.ontology.test_creation \
-  tools.ontology.graph.test_graph tools.ontology.test_inspection
-uv run python -m unittest tools.test_render tools.test_mcp tools.test_live
+uv run python -m unittest discover -s tests
 ```
 
-Expected result: each command ends with `OK`. Creation checks exercise
+Expected result: the command ends with `OK`. Creation checks exercise
 database-independent rules; graph and integration checks use real Relate stores.

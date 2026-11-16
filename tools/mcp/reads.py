@@ -12,12 +12,8 @@ import anyio
 from mcp.server.fastmcp.utilities.func_metadata import func_metadata
 from mcp.types import CallToolResult
 
-if __package__:
-    from . import workspace
-    from .ontology.context import AgentContext
-else:
-    import workspace
-    from ontology.context import AgentContext
+from .. import workspace
+from ..ontology.context import AgentContext
 
 
 READ_MAX_BYTES = 65536

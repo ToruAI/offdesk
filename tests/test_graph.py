@@ -1,4 +1,4 @@
-"""Run graph mutation and paginated read contracts: uv run python -m tools.ontology.graph.test_graph."""
+"""Run graph mutation and paginated read contracts: uv run python -m unittest tests.test_graph."""
 import json
 import subprocess
 import sys
@@ -10,9 +10,9 @@ from uuid import UUID, uuid4
 
 import relate
 
-from ..context import AgentContext
-from ..enums import RELATIONS, TYPES
-from ..nodes import (
+from tools.ontology.context import AgentContext
+from tools.ontology.enums import RELATIONS, TYPES
+from tools.ontology.nodes import (
     CompanyNode,
     DepartmentNode,
     MetricNode,
@@ -26,22 +26,22 @@ from ..nodes import (
     TrialNode,
     ValueNode,
 )
-from ..nodes.evidence import (
+from tools.ontology.nodes.evidence import (
     CitationRelation,
     SourceNode,
     quote_found,
     validate_evidence,
 )
-from ..nodes.valuation import ValueOwnershipRelation
-from ..relations import (
+from tools.ontology.nodes.valuation import ValueOwnershipRelation
+from tools.ontology.relations import (
     RELATION_ENDPOINTS,
     RELATION_POLICIES,
     DomainRelation,
     validate_endpoints,
     validate_first_hand,
 )
-from . import Graph
-from .records import node_from_record
+from tools.ontology.graph import Graph
+from tools.ontology.graph.records import node_from_record
 
 SOURCE = {
     'kind': 'interview', 'body': 'First observation. Second observation.',

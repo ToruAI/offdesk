@@ -13,8 +13,8 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import JSONRPCResponse
 
 from tools import workspace
-from tools.mcp_server import create_server
-from tools.mcp_reads import JSON_RPC_HEADROOM, READ_MAX_BYTES, ReadSessions, response_size
+from tools.mcp.server import create_server
+from tools.mcp.reads import JSON_RPC_HEADROOM, READ_MAX_BYTES, ReadSessions, response_size
 from tools.ontology.enums import TYPES
 from tools.ontology.context import AgentContext
 from tools.ontology.graph import Graph
@@ -392,8 +392,8 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         elsewhere = Path(self.temp.name) / 'elsewhere'
         elsewhere.mkdir()
         parameters = StdioServerParameters(
-            command='uv', args=['run', '--project', str(FRAMEWORK), 'python',
-                                str(FRAMEWORK / 'tools' / 'mcp_server.py'), str(self.client)],
+            command='uv', args=['run', '--directory', str(FRAMEWORK), 'python',
+                                '-m', 'tools.mcp', str(self.client)],
             cwd=str(elsewhere),
         )
         async with stdio_client(parameters) as (reader, writer):

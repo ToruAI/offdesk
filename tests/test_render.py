@@ -1,4 +1,4 @@
-"""Real graph/render CLI contracts: uv run python -m unittest tools.test_render."""
+"""Real graph/render CLI contracts: uv run python -m unittest tests.test_render."""
 import json
 import re
 import subprocess
@@ -7,17 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-if __package__:
-    from . import workspace
-    from .ontology.enums import RELATIONS, TYPES
-    from .ontology.graph import Graph
-else:
-    import workspace
-    from ontology.enums import RELATIONS, TYPES
-    from ontology.graph import Graph
+from tools import workspace
+from tools.ontology.enums import RELATIONS, TYPES
+from tools.ontology.graph import Graph
 
 
-RENDER = Path(__file__).with_name('render.py')
+RENDER = Path(__file__).resolve().parents[1] / 'tools' / 'render.py'
 QUOTE = 'The export records twelve return visits with a documented annual cost.'
 
 

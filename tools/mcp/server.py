@@ -8,26 +8,15 @@ from typing import Any, Literal
 from mcp.server.fastmcp import Context, FastMCP
 from pydantic import StrictInt
 
-if __package__:
-    from . import workspace
-    from .ontology.enums import RELATIONS, TYPES
-    from .ontology.graph import Graph
-    from .ontology.nodes.base import RESERVED, REVIEW
-    from .ontology.nodes.evidence import SOURCE_KINDS
-    from .ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
-    from .ontology.relations import RELATION_ENDPOINTS
-    from .workflow import EngagementWorkflow
-    from .mcp_reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
-else:
-    import workspace
-    from ontology.enums import RELATIONS, TYPES
-    from ontology.graph import Graph
-    from ontology.nodes.base import RESERVED, REVIEW
-    from ontology.nodes.evidence import SOURCE_KINDS
-    from ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
-    from ontology.relations import RELATION_ENDPOINTS
-    from workflow import EngagementWorkflow
-    from mcp_reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
+from .. import workspace
+from ..ontology.enums import RELATIONS, TYPES
+from ..ontology.graph import Graph
+from ..ontology.nodes.base import RESERVED, REVIEW
+from ..ontology.nodes.evidence import SOURCE_KINDS
+from ..ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
+from ..ontology.relations import RELATION_ENDPOINTS
+from ..workflow import EngagementWorkflow
+from .reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
 
 
 # ponytail: serialize this process; use per-workspace locks if throughput matters.
@@ -232,7 +221,3 @@ def main():
     parser.add_argument('client', type=Path, help='Existing client workspace directory')
     args = parser.parse_args()
     create_server(args.client).run(transport='stdio')
-
-
-if __name__ == '__main__':
-    main()

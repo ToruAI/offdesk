@@ -1,13 +1,13 @@
-"""Run with: uv run python -m tools.ontology.test_inspection"""
+"""Run with: uv run python -m unittest tests.test_workflow"""
 import unittest
 
-from .enums import RELATIONS, TYPES
-from .graph import Graph
-from .nodes import ValueNode
-from ..workflow import EngagementWorkflow
+from tools.ontology.enums import RELATIONS, TYPES
+from tools.ontology.graph import Graph
+from tools.ontology.nodes import ValueNode
+from tools.workflow import EngagementWorkflow
 
 
-class InspectionTest(unittest.TestCase):
+class WorkflowTest(unittest.TestCase):
     def setUp(self):
         self.graph = self.enterContext(Graph())
         self.workflow = EngagementWorkflow(self.graph)

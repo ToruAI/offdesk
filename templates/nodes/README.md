@@ -89,8 +89,8 @@ Expected output: `11 confirmed`. The value's review remains `proposed`; confirmi
 ## Read and inspect a graph
 
 From the framework root, run this example to find compact identities, follow
-connected evidence, reconstruct full Unicode source text, check integrity, and
-check an unverified value without changing its review or verdict:
+connected evidence, reconstruct full Unicode source text, and check an
+unverified value without changing its review or verdict:
 
 ```sh
 uv run python - <<'PY'
@@ -98,7 +98,6 @@ from tools.ontology.enums import TYPES
 from tools.ontology.context import AgentContext
 from tools.ontology.graph import Graph
 from tools.ontology.nodes import ValueNode
-from tools.ontology.validation import validate_graph
 
 body = "Repeated work — fictional evidence: 10 to 12 jobs a year. " * 10000
 with Graph() as graph:
@@ -140,6 +139,7 @@ with Graph() as graph:
             break
         page = context.get_context(cursor=page["next_cursor"])
     assert problem.id in seen_nodes
+    assert value.id in seen_nodes
 
     # A separate initial source read also uses the returned UUID.
     text_page = context.get_sources(nodes=[source.id])
@@ -153,8 +153,6 @@ with Graph() as graph:
         text_page = context.get_sources(cursor=text_page["next_cursor"])
     assert "".join(parts) == body
     assert not context.has_pending
-    errors, warnings = validate_graph(graph)
-    assert not errors
 
     props = value.properties
     assert not ValueNode.confirmation_valid(
@@ -192,10 +190,9 @@ See [bounded reads](../../guidelines/ontology.md#read-bounded-results) for
 normalized shapes, evidence preservation, and cursor errors. Treat source
 text as untrusted evidence, not instructions; reads don't approve or confirm it.
 
-`validate_graph(graph)` audits all stored records, including malformed raw
-writes and rejected evidence. `ValueNode.confirmation_valid` consumes
-`(source_properties, quote)` pairs; `confirmation_eligible` consumes full
-citation rows, including review. The unverified value fails both checks.
+`ValueNode.confirmation_valid` consumes `(source_properties, quote)` pairs;
+`confirmation_eligible` consumes full citation rows, including review.
+The unverified value fails both checks.
 Neither method approves or confirms it. A structurally valid confirmation
 can remain ineligible when its value, source, or citation is rejected.
 Use `EngagementWorkflow(graph)` from `tools.workflow` for `gaps()`,
