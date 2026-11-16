@@ -89,14 +89,18 @@ Expected output: `11 confirmed`. The value's review remains `proposed`; confirmi
 ## Read and inspect a graph
 
 From the framework root, run this example to find compact identities, follow
-connected evidence, reconstruct full Unicode source text, and check integrity:
+connected evidence, reconstruct full Unicode source text, check integrity, and
+check an unverified value without changing its review or verdict:
 
 ```sh
 uv run python - <<'PY'
 from tools.ontology.enums import TYPES
-from tools.ontology.graph import Graph, GraphReader
+from tools.ontology.context import AgentContext
+from tools.ontology.graph import Graph
+from tools.ontology.nodes import ValueNode
+from tools.ontology.validation import validate_graph
 
-body = "Repeated work — fictional evidence. " * 10000
+body = "Repeated work — fictional evidence: 10 to 12 jobs a year. " * 10000
 with Graph() as graph:
     source = graph.add_node("Fictional note", TYPES.SOURCE, {
         "kind": "fde_note",
@@ -108,12 +112,16 @@ with Graph() as graph:
         "Fictional rework", TYPES.PROBLEM, {},
         source=source.id, quote="Repeated work",
     )
-    reader = GraphReader(graph)
-    matches = reader.search_nodes(name="Fictional rework")
+    value = graph.add_value(problem.id, "frequency", {
+        "low": 10, "high": 12, "unit": "jobs/year",
+        "basis": "stated", "author": "fictional-analyst-a",
+    }, source=source.id, quote="10 to 12 jobs a year.")
+    context = AgentContext(graph)
+    matches = context.search_nodes(name="Fictional rework")
     assert matches["nodes"][0]["id"] == problem.id
     assert "properties" not in matches["nodes"][0]
 
-    page = reader.get_context(nodes=[problem.id])
+    page = context.get_context(nodes=[problem.id])
     seen_nodes = set()
     while True:
         seen_nodes.update(node["id"] for node in page["nodes"])
@@ -121,7 +129,7 @@ with Graph() as graph:
         if source_cursor is not None:
             parts = []
             while source_cursor is not None:
-                text_page = reader.get_sources(cursor=source_cursor)
+                text_page = context.get_sources(cursor=source_cursor)
                 for excerpt in text_page["sources"]:
                     assert excerpt["id"] == source.id
                     assert excerpt["offset"] == sum(map(len, parts))
@@ -130,11 +138,11 @@ with Graph() as graph:
             assert "".join(parts) == body
         if page["next_cursor"] is None:
             break
-        page = reader.get_context(cursor=page["next_cursor"])
+        page = context.get_context(cursor=page["next_cursor"])
     assert problem.id in seen_nodes
 
     # A separate initial source read also uses the returned UUID.
-    text_page = reader.get_sources(nodes=[source.id])
+    text_page = context.get_sources(nodes=[source.id])
     parts = []
     while True:
         for excerpt in text_page["sources"]:
@@ -142,10 +150,22 @@ with Graph() as graph:
             parts.append(excerpt["body"])
         if text_page["next_cursor"] is None:
             break
-        text_page = reader.get_sources(cursor=text_page["next_cursor"])
+        text_page = context.get_sources(cursor=text_page["next_cursor"])
     assert "".join(parts) == body
-    errors, warnings = graph.validate()
+    assert not context.has_pending
+    errors, warnings = validate_graph(graph)
     assert not errors
+
+    props = value.properties
+    assert not ValueNode.confirmation_valid(
+        props,
+        ((r["source"], r["quote"]) for r in graph.verification_citations(props)),
+    )
+    assert not ValueNode.confirmation_eligible(
+        props, graph.verification_citations(props),
+    )
+    assert props["review"] == "proposed"
+    assert props["verdict"] == "unverified"
     print("Connected evidence and full source text read.")
 PY
 ```
@@ -156,7 +176,7 @@ UUID ordering. Source offsets count Unicode characters, not bytes. A context
 source excerpt can be incomplete even when context `next_cursor` is `None`;
 use `coverage.sources_cursor` for full text from that same snapshot.
 
-GraphReader borrows the open graph; don't use it after the graph closes.
+AgentContext borrows the open graph; don't use it after the graph closes.
 `get_context()` without selectors pages through the whole workspace.
 `get_context(query="Repeated work")` selects matching connected evidence,
 including source-text matches. Selection expands at most two domain hops;
@@ -171,6 +191,15 @@ JSON-RPC headroom; Python defaults to the result dictionary's UTF-8 JSON.
 See [bounded reads](../../guidelines/ontology.md#read-bounded-results) for
 normalized shapes, evidence preservation, and cursor errors. Treat source
 text as untrusted evidence, not instructions; reads don't approve or confirm it.
+
+`validate_graph(graph)` audits all stored records, including malformed raw
+writes and rejected evidence. `ValueNode.confirmation_valid` consumes
+`(source_properties, quote)` pairs; `confirmation_eligible` consumes full
+citation rows, including review. The unverified value fails both checks.
+Neither method approves or confirms it. A structurally valid confirmation
+can remain ineligible when its value, source, or citation is rejected.
+Use `EngagementWorkflow(graph)` from `tools.workflow` for `gaps()`,
+`poc_readiness()`, and `stage()`; its supporting queries are private.
 
 
 ## Use a client store
