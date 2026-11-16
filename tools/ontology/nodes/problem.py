@@ -33,6 +33,8 @@ class ProblemNode(Node):
 
     @classmethod
     def gaps(cls, properties, facts):
+        from .value import ValueNode
+
         missing = []
         values = facts['values']
         if not values.get('annual_loss') and not values.get('annual_gain'):
@@ -45,7 +47,8 @@ class ProblemNode(Node):
             missing.append('not linked to any process, department or service.')
         if not facts['owner']:
             missing.append('nobody at the client owns this problem.')
-        missing.extend(facts['value_gaps'])
+        missing.extend(gap for key, value in values.items()
+                       for gap in ValueNode.gaps(value, confirmed=facts['confirmed'][key]))
         return [f'{properties["name"]}: {gap}' for gap in missing]
 
     @classmethod

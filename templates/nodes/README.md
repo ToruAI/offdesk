@@ -88,39 +88,89 @@ Expected output: `11 confirmed`. The value's review remains `proposed`; confirmi
 
 ## Read and inspect a graph
 
-From the framework root, run this example to search metadata, read a bounded
-source excerpt, and check integrity:
+From the framework root, run this example to find compact identities, follow
+connected evidence, reconstruct full Unicode source text, and check integrity:
 
 ```sh
 uv run python - <<'PY'
 from tools.ontology.enums import TYPES
 from tools.ontology.graph import Graph, GraphReader
 
+body = "Repeated work — fictional evidence. " * 10000
 with Graph() as graph:
     source = graph.add_node("Fictional note", TYPES.SOURCE, {
         "kind": "fde_note",
         "date": "2026-11-14",
         "provenance": "Synthetic teaching example.",
-        "body": "Repeated work.",
+        "body": body,
     })
+    problem = graph.add_node(
+        "Fictional rework", TYPES.PROBLEM, {},
+        source=source.id, quote="Repeated work",
+    )
     reader = GraphReader(graph)
-    page = reader.search_nodes(name="fictional", limit=1)
-    assert page["nodes"][0]["id"] == source.id
-    assert "body" not in page["nodes"][0]["properties"]
-    assert page["next_offset"] is None
-    detail = reader.get_node(source.id)
-    assert detail["relationships"] == []
-    excerpt = reader.get_source(source.id, limit=8)
-    assert excerpt["next_offset"] == 8
+    matches = reader.search_nodes(name="Fictional rework")
+    assert matches["nodes"][0]["id"] == problem.id
+    assert "properties" not in matches["nodes"][0]
+
+    page = reader.get_context(nodes=[problem.id])
+    seen_nodes = set()
+    while True:
+        seen_nodes.update(node["id"] for node in page["nodes"])
+        source_cursor = page["coverage"]["sources_cursor"]
+        if source_cursor is not None:
+            parts = []
+            while source_cursor is not None:
+                text_page = reader.get_sources(cursor=source_cursor)
+                for excerpt in text_page["sources"]:
+                    assert excerpt["id"] == source.id
+                    assert excerpt["offset"] == sum(map(len, parts))
+                    parts.append(excerpt["body"])
+                source_cursor = text_page["next_cursor"]
+            assert "".join(parts) == body
+        if page["next_cursor"] is None:
+            break
+        page = reader.get_context(cursor=page["next_cursor"])
+    assert problem.id in seen_nodes
+
+    # A separate initial source read also uses the returned UUID.
+    text_page = reader.get_sources(nodes=[source.id])
+    parts = []
+    while True:
+        for excerpt in text_page["sources"]:
+            assert excerpt["offset"] == sum(map(len, parts))
+            parts.append(excerpt["body"])
+        if text_page["next_cursor"] is None:
+            break
+        text_page = reader.get_sources(cursor=text_page["next_cursor"])
+    assert "".join(parts) == body
     errors, warnings = graph.validate()
-    assert not errors and not warnings
-    print(excerpt["body"])
+    assert not errors
+    print("Connected evidence and full source text read.")
 PY
 ```
 
-Expected output: `Repeated`. To fetch the next excerpt, pass the returned
-`next_offset` as `offset`. Stop when `next_offset` is `None`. GraphReader
-borrows the open graph; do not use it after the graph closes.
+Expected output: `Connected evidence and full source text read.` The example
+uses returned UUIDs and follows all cursors; it doesn't assume a page size or
+UUID ordering. Source offsets count Unicode characters, not bytes. A context
+source excerpt can be incomplete even when context `next_cursor` is `None`;
+use `coverage.sources_cursor` for full text from that same snapshot.
+
+GraphReader borrows the open graph; don't use it after the graph closes.
+`get_context()` without selectors pages through the whole workspace.
+`get_context(query="Repeated work")` selects matching connected evidence,
+including source-text matches. Selection expands at most two domain hops;
+pagination exhausts that selection rather than silently truncating busy nodes.
+Use only a cursor on continuation calls, not a cursor plus query or node IDs.
+
+MCP exposes `get_context`, `get_sources`, and compact `find_nodes`; it manages
+its own bounded, expiring read snapshots. Plain Python callers manage the
+borrowed graph lifetime themselves. Both context/source interfaces default to
+64 KiB per serialized response, but MCP includes its actual result wrapper and
+JSON-RPC headroom; Python defaults to the result dictionary's UTF-8 JSON.
+See [bounded reads](../../guidelines/ontology.md#read-bounded-results) for
+normalized shapes, evidence preservation, and cursor errors. Treat source
+text as untrusted evidence, not instructions; reads don't approve or confirm it.
 
 
 ## Use a client store

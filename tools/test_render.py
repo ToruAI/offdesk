@@ -1,4 +1,4 @@
-"""Real graph/CLI contracts: uv run python -m unittest tools.test_model."""
+"""Real graph/render CLI contracts: uv run python -m unittest tools.test_render."""
 import json
 import re
 import subprocess

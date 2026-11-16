@@ -84,9 +84,6 @@ class ValueNode(Node):
         if self.properties.get('verdict') == 'confirmed' and not self.confirmation_valid(self.properties, citations):
             raise ValueError('Confirmation needs its verification citation with matching document/data basis')
 
-    def matches_verification(self, source, quote):
-        return self.verification_matches(self.properties, source, quote)
-
     @classmethod
     def verification_matches(cls, properties, source, quote):
         return (cls.is_confirmed(properties)

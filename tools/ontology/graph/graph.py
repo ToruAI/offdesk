@@ -1,7 +1,10 @@
+"""Persist ontology nodes and relationships atomically and load facts for domain rules."""
+
 from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import relate
 
@@ -9,22 +12,49 @@ from ..enums import RELATIONS, TYPES
 from ..nodes import NODE_CLASSES, Node, ProblemNode, SourceNode, ValueNode
 from ..nodes.source import quote_found
 from ..relations import (
-    RELATION_POLICIES, CitationRelation, ValueOwnershipRelation,
-    relation_errors, validate_endpoints, validate_evidence, validate_first_hand,
+    RELATION_POLICIES,
+    CitationRelation,
+    ValueOwnershipRelation,
+    relation_errors,
+    validate_endpoints,
+    validate_evidence,
+    validate_first_hand,
 )
+
+READ_BATCH = 100
+
+
+def _node_type(labels):
+    kinds = [label for label in labels if label != 'FdeNode']
+    if len(kinds) != 1:
+        raise ValueError('Nodes must have exactly one ontology type')
+    return TYPES(kinds[0])
+
+
+def _metadata_projection(variable):
+    return (
+        f'{{labels: labels({variable}), properties: '
+        f"{{key IN [key IN keys({variable}) WHERE key <> 'body'] | key: {variable}[key]}}}}"
+    )
+
+
+def _metadata(record):
+    properties = dict(record['properties'])
+    return {'id': properties['id'], 'type': _node_type(record['labels']).value,
+            'name': properties['name'], 'properties': properties}
 
 
 def node_from_record(record) -> Node:
-    labels = [label for label in record.labels if label != 'FdeNode']
-    if len(labels) != 1:
-        raise ValueError('Nodes must have exactly one ontology type')
-    node_class = NODE_CLASSES[TYPES(labels[0])]
+    """Restore a concrete node without creation defaults or revalidation."""
+    node_class = NODE_CLASSES[_node_type(record.labels)]
     node = node_class.__new__(node_class)
     node.properties = dict(record.properties)
     return node
 
 
 class Graph:
+    """Own a Relate connection; domain objects decide validity, Graph coordinates writes."""
+
     def __init__(self, database: str | Path = ':memory:', *, read_only: bool = False):
         self._conn = relate.connect(str(database), read_only=read_only)
         self._read_only = read_only
@@ -50,6 +80,19 @@ class Graph:
     def query(self, statement: str, params: dict[str, Any] | None = None) -> list:
         """Execute native Cypher eagerly; raw writes bypass application validation."""
         return list(self._conn.execute(statement, params or {}))
+
+    def read_nodes(self, ids: list[str]) -> list[dict]:
+        """Read validated UUID metadata without loading source bodies."""
+        ids = self._read_ids(ids)
+        rows = self.query(
+            'MATCH (n:FdeNode) WHERE n.id IN $ids '
+            f'RETURN {_metadata_projection("n")} AS node LIMIT $limit',
+            {'ids': ids, 'limit': len(ids)},
+        )
+        records = {row['node']['properties']['id']: _metadata(row['node']) for row in rows}
+        if any(node not in records for node in ids):
+            raise ValueError('Node must exist in this store')
+        return [records[node] for node in ids]
 
     def add_node(self, name: str, type: TYPES, meta: dict[str, Any], *,
                  source: str | None = None, quote: str | None = None) -> Node:
@@ -239,6 +282,22 @@ class Graph:
         )
         return [(row['properties'], self._qualification_facts(row['properties'], kind)) for row in rows]
 
+    @staticmethod
+    def _read_ids(ids):
+        if not isinstance(ids, list) or not 1 <= len(ids) <= READ_BATCH:
+            raise ValueError(f'nodes must be a nonempty UUID list of at most {READ_BATCH} entries')
+        result = []
+        for node in ids:
+            if not isinstance(node, str):
+                raise ValueError('node must be a UUID string')
+            try:
+                node = str(UUID(node))
+            except ValueError:
+                raise ValueError('node must be a UUID string') from None
+            if node not in result:
+                result.append(node)
+        return result
+
     @contextmanager
     def _transaction(self):
         if self._read_only:
@@ -262,7 +321,6 @@ class Graph:
     def _evidence(self, source, quote):
         node = self._get(source)
         validate_evidence(node, quote)
-        return node
 
     def _create(self, node):
         self.query('CREATE (n:FdeNode:$($type)) SET n = $properties',
@@ -329,9 +387,9 @@ class Graph:
     def _active(*names):
         return ' AND '.join(f'({name}.review IS NULL OR {name}.review <> $rejected)' for name in names)
 
-    def _exists(self, pattern, names, *, where='true', **params):
+    def _exists(self, pattern, names, **params):
         return bool(self._active_query(
-            f'MATCH {pattern} WHERE {self._active(*names)} AND ({where}) RETURN 1 AS found LIMIT 1', **params,
+            f'MATCH {pattern} WHERE {self._active(*names)} RETURN 1 AS found LIMIT 1', **params,
         ))
 
     def _qualification_facts(self, properties, kind):
@@ -363,8 +421,6 @@ class Graph:
             return {
                 'values': values,
                 'confirmed': confirmed,
-                'value_gaps': [gap for key, value in values.items()
-                               for gap in ValueNode.gaps(value, confirmed=confirmed[key])],
                 'affects': self._exists('(p:problem {id: $id})-[r:AFFECTS]->(n)', ('p', 'r', 'n'), id=nid),
                 'owner': self._responsible(nid, RELATIONS.OWNS),
                 'decider': self._responsible(nid, RELATIONS.DECIDES_ON),

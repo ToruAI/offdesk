@@ -95,20 +95,7 @@ class DomainRelation:
 
 
 RELATION_POLICIES = {
-    RELATIONS.PART_OF: DomainRelation,
-    RELATIONS.WORKS_IN: DomainRelation,
-    RELATIONS.OWNS: DomainRelation,
-    RELATIONS.DECIDES_ON: DomainRelation,
-    RELATIONS.USES: DomainRelation,
-    RELATIONS.FEEDS: DomainRelation,
-    RELATIONS.DELIVERS: DomainRelation,
-    RELATIONS.MEASURES: DomainRelation,
-    RELATIONS.FROM: DomainRelation,
-    RELATIONS.TO: DomainRelation,
-    RELATIONS.AFFECTS: DomainRelation,
-    RELATIONS.CAUSED_BY: DomainRelation,
-    RELATIONS.ADDRESSES: DomainRelation,
-    RELATIONS.TESTS: DomainRelation,
+    **dict.fromkeys(RELATION_ENDPOINTS, DomainRelation),
     RELATIONS.SOURCED_FROM: CitationRelation,
     RELATIONS.HAS_VALUE: ValueOwnershipRelation,
 }

@@ -184,7 +184,6 @@ class InspectionTest(unittest.TestCase):
                     })
                 current = self.graph.find_nodes(name=value.name)[0]
                 source = {**self.source.properties, **source_changes}
-                self.assertFalse(current.matches_verification(source, quote))
                 with self.assertRaisesRegex(ValueError, 'Confirmation needs its verification citation'):
                     current.validate_confirmation([(source, quote)])
                 self.assertFalse(self.graph.confirmation_valid(current.properties))
@@ -203,7 +202,6 @@ class InspectionTest(unittest.TestCase):
         value = self.graph.find_nodes(name=values['frequency'].name)[0]
         self.graph.query('MATCH (v {id: $id})-[r:SOURCED_FROM]->() SET r.review = $review',
                          {'id': value.id, 'review': 'rejected'})
-        self.assertTrue(value.matches_verification(self.source.properties, self.quote))
         value.validate_confirmation([(self.source.properties, self.quote)])
         self.assertTrue(self.graph.confirmation_valid(value.properties))
         self.assertFalse(self.graph.confirmation_eligible(value.properties))

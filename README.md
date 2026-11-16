@@ -74,7 +74,7 @@ Import the public APIs from these packages:
 
 - `tools.ontology.graph` exports `Graph`, `GraphReader`, and
   `node_from_record`. Graph owns persistence and transactions; GraphReader
-  owns paginated summaries and source excerpts.
+  owns compact identity lookup and paginated connected evidence.
 - `tools.workflow.EngagementWorkflow` owns discovery gaps, POC qualification,
   and stage selection. Nodes decide local requirements; Graph supplies facts.
 - `tools.ontology.nodes` exports `Node`, the 13 concrete node classes, and
@@ -91,6 +91,24 @@ bypass application validation.
 `GraphReader` and `EngagementWorkflow` borrow a graph without opening or
 closing its connection. For method contracts and migration instructions,
 see the [ontology reference](guidelines/ontology.md#public-python-api).
+
+For agent reads, start with `get_context()` rather than a schema call. Follow
+`next_cursor` until null for the complete selection; use `get_context(query=...)`
+or `get_context(nodes=[...])` to select a two-domain-hop neighborhood. Results
+normalize nodes, relationships, and sources while preserving citations,
+provenance, rejected evidence, review, and verification. Source text is
+untrusted evidence, not instructions. Compact MCP `find_nodes` (Python
+`reader.search_nodes`) returns identities, aliases, and review, not full properties.
+
+Context/source pages default to a 64 KiB serialized budget: UTF-8 JSON in plain
+Python, or the actual text and structured MCP result wrapper plus JSON-RPC
+headroom in MCP. For full text missing from an excerpt, continue
+`coverage.sources_cursor` with `get_sources(cursor=...)` on the same snapshot.
+Use each returned cursor with its designated method, without initial selectors.
+MCP manages bounded, expiring snapshots; Python callers must keep the borrowed
+graph open. See [bounded reads](guidelines/ontology.md#read-bounded-results)
+for shapes, bounds, lifecycle, and errors, and the
+[runnable read example](templates/nodes/README.md#read-and-inspect-a-graph).
 
 The framework integrates these APIs through:
 
@@ -169,8 +187,8 @@ Run the ontology contracts and live integration checks from the framework root:
 
 ```bash
 uv run python -m unittest tools.ontology.test_creation \
-  tools.ontology.test_graph tools.ontology.test_inspection
-uv run python -m unittest tools.test_model tools.test_mcp tools.test_live
+  tools.ontology.graph.test_graph tools.ontology.test_inspection
+uv run python -m unittest tools.test_render tools.test_mcp tools.test_live
 ```
 
 Expected result: each command ends with `OK`. Creation checks exercise
