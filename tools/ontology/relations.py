@@ -1,6 +1,6 @@
 from .enums import RELATIONS, TYPES
-from .nodes import SourceNode
-from .nodes.source import quote_found
+from .nodes.evidence import CitationRelation, quote_found
+from .nodes.valuation import ValueOwnershipRelation
 
 
 _MONEY_ENDS = {TYPES.COMPANY, TYPES.SERVICE, TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.SYSTEM}
@@ -27,46 +27,6 @@ RELATION_ENDPOINTS = {
     RELATIONS.SOURCED_FROM: (set(TYPES) - {TYPES.SOURCE}, {TYPES.SOURCE}),
     RELATIONS.HAS_VALUE: ({TYPES.PROBLEM}, {TYPES.VALUE}),
 }
-
-
-class CitationRelation:
-    @staticmethod
-    def valid_endpoints(relation, starts, ends):
-        return TYPES.SOURCE not in starts and TYPES.SOURCE in ends
-
-    @staticmethod
-    def evidence_id(target, source_id, quote, first_hand):
-        if source_id is not None or first_hand:
-            raise ValueError('Citation evidence is its target; first_hand belongs to domain links')
-        return target
-
-    @classmethod
-    def errors(cls, row):
-        errors = []
-        if not cls.valid_endpoints(row['relation'], row['start'], row['end']):
-            errors.append('invalid SOURCED_FROM endpoints')
-        quote = row['properties'].get('quote')
-        if not quote_found(row['body'], quote):
-            errors.append(f'quote not found in {row["target"]}: {str(quote)[:60]!r}')
-        return errors
-
-
-class ValueOwnershipRelation:
-    @staticmethod
-    def valid_endpoints(relation, starts, ends):
-        return TYPES.PROBLEM in starts and TYPES.VALUE in ends
-
-    @staticmethod
-    def evidence_id(target, source_id, quote, first_hand):
-        if source_id is not None or quote is not None or first_hand:
-            raise ValueError('HAS_VALUE is structural; cite the value itself')
-        return None
-
-    @classmethod
-    def errors(cls, row):
-        if not cls.valid_endpoints(row['relation'], row['start'], row['end']):
-            return ['invalid HAS_VALUE endpoints']
-        return []
 
 
 class DomainRelation:
@@ -109,12 +69,6 @@ def validate_first_hand(first_hand):
 def validate_endpoints(source, target, relation):
     if not RELATION_POLICIES[relation].valid_endpoints(relation, (source.type,), (target.type,)):
         raise ValueError(f'Invalid endpoints for {relation}: {source.type} -> {target.type}')
-
-
-def validate_evidence(source, quote):
-    if not isinstance(source, SourceNode):
-        raise ValueError('Evidence needs an existing source and a quote found in its body')
-    source.validate_evidence(quote)
 
 
 def relation_errors(row):

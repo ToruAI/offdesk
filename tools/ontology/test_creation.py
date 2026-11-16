@@ -3,7 +3,7 @@ from uuid import UUID
 
 from .nodes import PersonNode, ProblemNode, SourceNode, ValueNode
 from .nodes.base import RESERVED
-from .nodes.value import VALUE_KEYS
+from .nodes.valuation import VALUE_KEYS
 
 
 SOURCE = {

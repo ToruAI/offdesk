@@ -22,11 +22,13 @@ from pathlib import Path
 if __package__:
     from . import workspace
     from .workflow import EngagementWorkflow
-    from .ontology.nodes.value import VALUE_KEYS, number
+    from .ontology.validation import validate_graph
+    from .ontology.nodes.valuation import VALUE_KEYS, number
 else:
     import workspace
     from workflow import EngagementWorkflow
-    from ontology.nodes.value import VALUE_KEYS, number
+    from ontology.nodes.valuation import VALUE_KEYS, number
+    from ontology.validation import validate_graph
 
 FRAMEWORK = Path(__file__).resolve().parent.parent
 
@@ -290,7 +292,7 @@ def main():
                 print(json.dumps(stage, ensure_ascii=False))
                 print(stage['sentence'])
                 return 1 if stage['model_errors'] else 0
-            errors, warnings = graph.validate()
+            errors, warnings = validate_graph(graph)
             gaps = EngagementWorkflow(graph).gaps()
             print(f'{len(errors)} errors, {len(warnings)} warnings, {len(gaps)} gaps')
             for error in errors:

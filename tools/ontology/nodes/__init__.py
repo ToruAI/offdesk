@@ -1,6 +1,6 @@
 from ..enums import TYPES
 from .base import Node
-from .entities import (
+from .organisation import (
     CompanyNode,
     DepartmentNode,
     MetricNode,
@@ -8,13 +8,10 @@ from .entities import (
     PersonNode,
     ProcessNode,
     ServiceNode,
-    SolutionNode,
     SystemNode,
-    TrialNode,
 )
-from .problem import ProblemNode
-from .source import SourceNode
-from .value import ValueNode
+from .evidence import SourceNode
+from .valuation import ProblemNode, SolutionNode, TrialNode, ValueNode
 
 
 NODE_CLASSES = {

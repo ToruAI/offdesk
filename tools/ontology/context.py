@@ -3,8 +3,10 @@
 import json
 from uuid import uuid4
 
-from ..enums import RELATIONS, TYPES
-from .graph import Graph, READ_BATCH, _metadata, _metadata_projection, _node_type
+from .enums import RELATIONS, TYPES
+from .graph import Graph
+from .graph.graph import READ_BATCH
+from .graph.records import metadata, metadata_projection, node_type
 
 
 MAX_CURSORS = 128
@@ -12,7 +14,7 @@ CONTEXT_CHARS = 4000
 SOURCE_CHARS = 16000
 
 
-class GraphReader:
+class AgentContext:
     """Own read selection, Cypher projections, pagination, and continuation state."""
 
     def __init__(self, graph: Graph, *, max_bytes=65536, cursor_prefix='', response_size=None):
@@ -301,7 +303,7 @@ class GraphReader:
             'ORDER BY toLower(n.name), n.id SKIP $offset LIMIT $limit',
             {'name': name, 'kind': kind, 'limit': limit, 'offset': offset},
         )
-        return [{'id': row['id'], 'type': _node_type(row['labels']).value, 'name': row['name'],
+        return [{'id': row['id'], 'type': node_type(row['labels']).value, 'name': row['name'],
                  'aliases': row['aliases'], 'review': row['review']} for row in rows]
 
     def _resolve_context(self, selection):
@@ -369,11 +371,11 @@ class GraphReader:
         seed = 'true' if selection['selection'] == 'overview' else 'n.id IN $seed_ids'
         rows = self.graph.query(
             f'MATCH (n:FdeNode) WHERE {self._context_member("n", selection)} '
-            f'RETURN {_metadata_projection("n")} AS node, {seed} AS seed '
+            f'RETURN {metadata_projection("n")} AS node, {seed} AS seed '
             'ORDER BY n.id SKIP $offset LIMIT $limit',
             {**selection, 'offset': offset, 'limit': limit},
         )
-        return [(_metadata(row['node']), row['seed']) for row in rows]
+        return [(metadata(row['node']), row['seed']) for row in rows]
 
     def _read_context_relationships(self, selection, offset, limit):
         rows = self.graph.query(
@@ -412,7 +414,7 @@ class GraphReader:
             'ELSE size(split(toLower(n.body), needle)[0]) END AS position '
             'WITH n, CASE WHEN size(n.body) <= $chars THEN 0 '
             'WHEN position > 160 THEN position - 160 ELSE 0 END AS start '
-            f'RETURN {_metadata_projection("n")} AS node, '
+            f'RETURN {metadata_projection("n")} AS node, '
             'substring(n.body, start, $chars) AS body, start AS offset, '
             f'size(n.body) AS length, {seed} AS seed ORDER BY n.id',
             {**selection, 'sources': [{'id': identity, 'quote': quotes.get(identity)} for identity in ids],
@@ -425,7 +427,7 @@ class GraphReader:
             'UNWIND range(0, size($ids) - 1) AS position '
             'MATCH (n:FdeNode:source) WHERE n.id = $ids[position] '
             'WITH n, position, CASE WHEN position = 0 THEN $offset ELSE 0 END AS start '
-            f'RETURN {_metadata_projection("n")} AS node, '
+            f'RETURN {metadata_projection("n")} AS node, '
             'substring(n.body, start, $chars) AS body, start AS offset, size(n.body) AS length '
             'ORDER BY position LIMIT $limit',
             {'ids': ids, 'offset': offset, 'chars': chars, 'limit': len(ids)},
@@ -436,7 +438,7 @@ class GraphReader:
 
     @staticmethod
     def _source_record(row):
-        return {**_metadata(row['node']), 'body': row['body'], 'offset': row['offset'],
+        return {**metadata(row['node']), 'body': row['body'], 'offset': row['offset'],
                 'length': row['length'],
                 'complete': row['offset'] == 0 and len(row['body']) == row['length']}
 

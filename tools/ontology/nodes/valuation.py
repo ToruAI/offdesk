@@ -4,8 +4,7 @@ from uuid import UUID
 
 from ..enums import TYPES
 from .base import Node
-from .problem import ProblemNode
-from .source import SourceNode, quote_found
+from .evidence import SourceNode, quote_found
 
 
 BASIS = {'stated', 'document', 'data', 'estimate'}
@@ -20,6 +19,36 @@ def number(value):
         return math.isfinite(value)
     except OverflowError:
         return False
+
+
+class ProblemNode(Node):
+    type = TYPES.PROBLEM
+
+    @classmethod
+    def integrity_errors(cls, properties, facts):
+        errors = super().integrity_errors(properties, facts)
+        errors.extend(f'duplicate value component {kind}'
+                      for kind, count in facts.get('components', ()) if not cls.component_available(count))
+        return errors
+
+    @staticmethod
+    def validate_value_owner(owner):
+        if not isinstance(owner, ProblemNode):
+            raise ValueError('Value owner must be a problem')
+
+    @staticmethod
+    def component_available(count):
+        return count <= 1
+
+    @classmethod
+    def validate_value_attachment(cls, count):
+        if not cls.component_available(count):
+            raise ValueError('Problem already has this value component')
+
+    @staticmethod
+    def missing_baseline(properties):
+        baseline = str(properties.get('baseline') or '').strip().lower()
+        return not baseline or baseline.startswith(('unknown', 'nieznan', '?'))
 
 
 class ValueNode(Node):
@@ -107,12 +136,6 @@ class ValueNode(Node):
         ))
 
     @staticmethod
-    def gaps(properties, *, confirmed):
-        if properties.get('basis') in ('stated', 'estimate') and not confirmed:
-            return [f'{properties["kind"]} rests on {properties.get("basis")} — find a document or data to confirm it.']
-        return []
-
-    @staticmethod
     def current_components(values):
         """Exclude ambiguous components and values dismissed as artifacts."""
         components, counts = {}, {}
@@ -148,4 +171,31 @@ class ValueNode(Node):
         if meta.get('verdict', 'unverified') != 'unverified':
             raise ValueError('New values must start unverified')
         return {**super()._creation_properties(name, meta), 'verdict': 'unverified'}
+
+
+class SolutionNode(Node):
+    type = TYPES.SOLUTION
+
+
+class TrialNode(Node):
+    type = TYPES.TRIAL
+
+
+class ValueOwnershipRelation:
+    @staticmethod
+    def valid_endpoints(relation, starts, ends):
+        return TYPES.PROBLEM in starts and TYPES.VALUE in ends
+
+    @staticmethod
+    def evidence_id(target, source_id, quote, first_hand):
+        if source_id is not None or quote is not None or first_hand:
+            raise ValueError('HAS_VALUE is structural; cite the value itself')
+        return None
+
+    @classmethod
+    def errors(cls, row):
+        if not cls.valid_endpoints(row['relation'], row['start'], row['end']):
+            return ['invalid HAS_VALUE endpoints']
+        return []
+
 

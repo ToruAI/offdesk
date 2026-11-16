@@ -11,16 +11,18 @@ from uuid import UUID, uuid4
 import relate
 
 from ..enums import RELATIONS, TYPES
-from . import Graph, GraphReader, node_from_record
+from . import Graph
+from .records import node_from_record
+from ..context import AgentContext
 from ..nodes import (
     CompanyNode, DepartmentNode, PersonNode, ProcessNode, SystemNode, ServiceNode,
-    MetricNode, MoneyFlowNode, ProblemNode, SolutionNode, TrialNode, SourceNode, ValueNode,
+    MetricNode, MoneyFlowNode, ProblemNode, SolutionNode, TrialNode, ValueNode,
 )
-from ..nodes.source import quote_found
+from ..nodes.evidence import quote_found, SourceNode, CitationRelation, validate_evidence
+from ..nodes.valuation import ValueOwnershipRelation
 from ..relations import (
     RELATION_ENDPOINTS, RELATION_POLICIES,
-    CitationRelation, ValueOwnershipRelation, DomainRelation,
-    relation_errors, validate_endpoints, validate_evidence, validate_first_hand,
+    DomainRelation, relation_errors, validate_endpoints, validate_first_hand,
 )
 
 
@@ -170,7 +172,7 @@ class RelationPolicyTest(unittest.TestCase):
 class GraphTest(unittest.TestCase):
     def setUp(self):
         self.graph = self.enterContext(Graph())
-        self.reader = GraphReader(self.graph)
+        self.reader = AgentContext(self.graph)
         self.evidence = self.graph.add_node('Visit', TYPES.SOURCE, SOURCE)
 
     def add(self, name, type, **meta):
@@ -607,7 +609,7 @@ class GraphTest(unittest.TestCase):
         source = self.graph.add_node('Interview', TYPES.SOURCE, {**SOURCE, 'body': body})
         person = self.graph.add_node('Ada', TYPES.PERSON, {}, source=source.id, quote=needle)
         self.assertEqual(self.reader.search_nodes(name=needle)['nodes'], [])
-        reader = GraphReader(self.graph, max_bytes=8192)
+        reader = AgentContext(self.graph, max_bytes=8192)
         pages = self._pages(reader, 'get_context', max_bytes=8192, query=needle.upper())
         self.assertTrue(all(page['coverage']['selection'] == 'query' for page in pages))
         self.assertIn(person.id, {node['id'] for page in pages for node in page['nodes']})
@@ -666,7 +668,7 @@ class GraphTest(unittest.TestCase):
     def test_unicode_sources_reconstruct_without_gaps_with_actual_byte_budget(self):
         body = ('Zażółć 🦊 gęślą e\u0301 "quoted" \n' * 1600) + 'KONIEC'
         source = self.graph.add_node('Unicode', TYPES.SOURCE, {**SOURCE, 'body': body})
-        reader = GraphReader(self.graph, max_bytes=4096)
+        reader = AgentContext(self.graph, max_bytes=4096)
         pages = self._pages(reader, 'get_sources', max_bytes=4096, nodes=[source.id, source.id.upper()])
         self.assertGreater(len(pages), 1)
         self._assert_body(pages, source.id, body)
@@ -681,7 +683,7 @@ class GraphTest(unittest.TestCase):
         source = self.graph.add_node('Long interview', TYPES.SOURCE, {**SOURCE, 'body': body})
         person = self.graph.add_node('Ada', TYPES.PERSON, {}, source=source.id,
                                      quote='The decisive observation.')
-        reader = GraphReader(self.graph, max_bytes=8192)
+        reader = AgentContext(self.graph, max_bytes=8192)
         pages = self._pages(reader, 'get_context', max_bytes=8192, nodes=[person.id])
         excerpts = [item for page in pages for item in page['sources'] if item['id'] == source.id]
         self.assertTrue(any('The decisive observation.' in item['body'] for item in excerpts))
@@ -705,7 +707,7 @@ class GraphTest(unittest.TestCase):
         for selectors in ({}, {'query': 'INTEGRATION-HUB'}, {'nodes': [owner.id]},
                           {'nodes': [self.evidence.id]}):
             for _ in range(2):
-                reader = GraphReader(self.graph, max_bytes=8192)
+                reader = AgentContext(self.graph, max_bytes=8192)
                 pages = self._pages(reader, 'get_context', max_bytes=8192, **selectors)
                 traversals.append([
                     ([node['id'] for node in page['nodes']],
@@ -736,7 +738,7 @@ class GraphTest(unittest.TestCase):
 
     def test_empty_selection_and_canonical_duplicate_ids(self):
         with Graph() as graph:
-            reader = GraphReader(graph)
+            reader = AgentContext(graph)
             page = reader.get_context()
             self._assert_envelope(page)
             self.assertEqual((page['nodes'], page['relationships'], page['sources']), ([], [], []))
@@ -778,14 +780,14 @@ class GraphTest(unittest.TestCase):
             self.reader.get_context(query='Ada', nodes=[person.id])
         for budget in (0, -1, True, 1.5, '4096', None):
             with self.subTest(budget=budget), self.assertRaises(ValueError):
-                GraphReader(self.graph, max_bytes=budget)
+                AgentContext(self.graph, max_bytes=budget)
 
     def test_oversized_indivisible_metadata_fails_explicitly(self):
         person = self.add('Ada', TYPES.PERSON, description='不可分' * 8000)
         source = self.graph.add_node('Metadata', TYPES.SOURCE,
                                      {**SOURCE, 'provenance': '不可分' * 8000})
         for method, identity in (('get_context', person.id), ('get_sources', source.id)):
-            reader = GraphReader(self.graph, max_bytes=4096)
+            reader = AgentContext(self.graph, max_bytes=4096)
             with self.subTest(method=method), self.assertRaisesRegex(ValueError, 'budget|fit|large|size'):
                 getattr(reader, method)(nodes=[identity])
 
@@ -800,7 +802,7 @@ class GraphTest(unittest.TestCase):
             measured.append(size)
             return size
 
-        reader = GraphReader(self.graph, max_bytes=4096, response_size=response_size)
+        reader = AgentContext(self.graph, max_bytes=4096, response_size=response_size)
         pages = self._pages(reader, 'get_sources', max_bytes=4096, nodes=[source.id])
         self.assertTrue(measured)
         self.assertGreater(len(pages), 1)
@@ -816,7 +818,7 @@ class GraphTest(unittest.TestCase):
             return 10 ** 9 if fail_packing else len(json.dumps(result, ensure_ascii=False).encode('utf-8'))
 
         prefix = f'{uuid4()}.'
-        reader = GraphReader(self.graph, max_bytes=4096, cursor_prefix=prefix, response_size=response_size)
+        reader = AgentContext(self.graph, max_bytes=4096, cursor_prefix=prefix, response_size=response_size)
         first = reader.get_sources(nodes=[source.id])
         cursor = first['next_cursor']
         self.assertIsNotNone(cursor)

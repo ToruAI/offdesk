@@ -14,10 +14,10 @@ from mcp.types import CallToolResult
 
 if __package__:
     from . import workspace
-    from .ontology.graph import GraphReader
+    from .ontology.context import AgentContext
 else:
     import workspace
-    from ontology.graph import GraphReader
+    from ontology.context import AgentContext
 
 
 READ_MAX_BYTES = 65536
@@ -127,8 +127,8 @@ class ReadSessions:
             stack = ExitStack()
             try:
                 graph = stack.enter_context(workspace.open_graph(self.client))
-                reader = GraphReader(graph, max_bytes=self.max_bytes,
-                                     cursor_prefix=prefix + '.', response_size=response_size)
+                reader = AgentContext(graph, max_bytes=self.max_bytes,
+                                      cursor_prefix=prefix + '.', response_size=response_size)
                 result = getattr(reader, method)(**arguments)
             except BaseException:
                 stack.close()

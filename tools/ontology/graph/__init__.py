@@ -1,6 +1,5 @@
-"""Graph persistence and bounded reads."""
-from .graph import Graph, node_from_record
-from .reader import GraphReader
+"""Ontology graph persistence."""
+from .graph import Graph
 
 
-__all__ = ['Graph', 'GraphReader', 'node_from_record']
+__all__ = ['Graph']

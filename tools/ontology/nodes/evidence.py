@@ -67,3 +67,32 @@ class SourceNode(Node):
         if source is not None or quote is not None:
             raise ValueError('Sources cannot cite other nodes')
 
+
+class CitationRelation:
+    @staticmethod
+    def valid_endpoints(relation, starts, ends):
+        return TYPES.SOURCE not in starts and TYPES.SOURCE in ends
+
+    @staticmethod
+    def evidence_id(target, source_id, quote, first_hand):
+        if source_id is not None or first_hand:
+            raise ValueError('Citation evidence is its target; first_hand belongs to domain links')
+        return target
+
+    @classmethod
+    def errors(cls, row):
+        errors = []
+        if not cls.valid_endpoints(row['relation'], row['start'], row['end']):
+            errors.append('invalid SOURCED_FROM endpoints')
+        quote = row['properties'].get('quote')
+        if not quote_found(row['body'], quote):
+            errors.append(f'quote not found in {row["target"]}: {str(quote)[:60]!r}')
+        return errors
+
+
+def validate_evidence(source, quote):
+    if not isinstance(source, SourceNode):
+        raise ValueError('Evidence needs an existing source and a quote found in its body')
+    source.validate_evidence(quote)
+
+

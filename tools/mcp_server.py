@@ -13,9 +13,10 @@ if __package__:
     from .ontology.enums import RELATIONS, TYPES
     from .ontology.graph import Graph
     from .ontology.nodes.base import RESERVED, REVIEW
-    from .ontology.nodes.source import SOURCE_KINDS
-    from .ontology.nodes.value import BASIS, VALUE_KEYS, VERDICT
+    from .ontology.nodes.evidence import SOURCE_KINDS
+    from .ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
     from .ontology.relations import RELATION_ENDPOINTS
+    from .ontology.validation import validate_graph
     from .workflow import EngagementWorkflow
     from .mcp_reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
 else:
@@ -23,9 +24,10 @@ else:
     from ontology.enums import RELATIONS, TYPES
     from ontology.graph import Graph
     from ontology.nodes.base import RESERVED, REVIEW
-    from ontology.nodes.source import SOURCE_KINDS
-    from ontology.nodes.value import BASIS, VALUE_KEYS, VERDICT
+    from ontology.nodes.evidence import SOURCE_KINDS
+    from ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
     from ontology.relations import RELATION_ENDPOINTS
+    from ontology.validation import validate_graph
     from workflow import EngagementWorkflow
     from mcp_reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
 
@@ -160,7 +162,7 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
                 return workspace.stage(client)
         with graph_call() as graph:
             if section == 'integrity':
-                errors, warnings = graph.validate()
+                errors, warnings = validate_graph(graph)
                 return {'errors': errors, 'warnings': warnings}
             workflow = EngagementWorkflow(graph)
             return {section: workflow.gaps() if section == 'gaps' else workflow.poc_readiness()}

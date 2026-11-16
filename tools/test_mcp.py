@@ -16,7 +16,8 @@ from tools import workspace
 from tools.mcp_server import create_server
 from tools.mcp_reads import JSON_RPC_HEADROOM, READ_MAX_BYTES, ReadSessions, response_size
 from tools.ontology.enums import TYPES
-from tools.ontology.graph import Graph, GraphReader
+from tools.ontology.context import AgentContext
+from tools.ontology.graph import Graph
 
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
@@ -405,7 +406,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await self.call(session, 'get_sources', nodes=[source]))['sources'][0]['body'], BODY)
                 self.assertEqual((await self.call(session, 'inspect', section='integrity'))['errors'], [])
         with workspace.open_graph(self.client) as graph:
-            self.assertEqual(GraphReader(graph).get_sources(nodes=[source])['sources'][0]['body'], BODY)
+            self.assertEqual(AgentContext(graph).get_sources(nodes=[source])['sources'][0]['body'], BODY)
         self.assertFalse((elsewhere / 'graph').exists())
 
 
