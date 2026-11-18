@@ -51,7 +51,7 @@ What is saved where (all in the client folder): audio `raw/<date>-<hhmm>.webm`; 
 - `AGENTS.md` — instructions for the agent: the cycle and the rules.
 - `guidelines/` — one page per step: start, first visit, questions, after the visit, evidence and value, verification of numbers, requests to the ThinkPad, POC, ontology.
 - `templates/client/` — the empty client workspace; [graph authoring examples](templates/nodes/README.md) show the node API.
-- `examples/sample-client/` — unconverted legacy illustrative data, not a supported executable example or active client template.
+- `examples/sample-client/` — "Example Windows", a fictional client as a working example: `graph/`, its `graph.yaml` export, and the rendered `view/`. Not a template; new clients start from `templates/client/`.
 - `tools/ontology/` — native graph authoring, ontology types, and Cypher inspection.
 - `tools/mcp/` — shared stdio MCP server and bounded snapshot reads.
 - `tools/workspace.py` — read-only graph access, visit artifacts, and change detection.
@@ -142,7 +142,7 @@ The framework integrates these APIs through:
 - `tools/render.py` produces work/client HTML and supports `--check`, `--stage`,
   `--mode`, and `--out`. `--check` prints `{N} gaps` followed by `GAP` lines;
   `--stage` returns the workflow stage. Neither writes the store, and database
-  errors still fail. MCP `inspect` accepts only `gaps`, `poc`, and `stage`.
+  errors still fail. MCP `inspect` accepts only `gaps`, `poc`, `stage`, and `losses`.
 
 ### Agent graph access
 

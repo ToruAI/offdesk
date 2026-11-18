@@ -101,7 +101,9 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
             },
             'evidence': {
                 'nodes': 'Every non-source node requires source UUID and a quote found in its body; sources cannot cite nodes.',
-                'values': 'Use add_value: one current component of each kind per problem; values carry their own citation.',
+                'values': 'Use add_value: one current component of each kind per problem; values carry their own citation. '
+                          'Never multiply frequency by cost yourself and never store the product as annual_loss: '
+                          'inspect(section="losses") computes it. Store annual_loss only when a source states that figure.',
                 'SOURCED_FROM': 'source is the citing node; target is the evidence source UUID; quote required; no source_id/first_hand.',
                 'HAS_VALUE': 'Structural problem-to-value link; no quote/source_id/first_hand. Prefer add_value.',
                 'domain_links': 'source/target are endpoint UUIDs; source_id is evidence source UUID; quote required; first_hand is boolean.',
@@ -149,14 +151,15 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
             'get_sources', nodes=nodes, cursor=cursor)
 
     @server.tool()
-    def inspect(section: Literal['gaps', 'poc', 'stage']) -> dict[str, Any]:
-        """Inspect discovery gaps, POC readiness or the workspace's next workflow stage."""
+    def inspect(section: Literal['gaps', 'poc', 'stage', 'losses']) -> dict[str, Any]:
+        """Inspect discovery gaps, POC readiness, the next workflow stage, or the annual loss of each problem."""
         if section == 'stage':
             with _LOCK:
                 return workspace.stage(client)
         with graph_call() as graph:
             workflow = EngagementWorkflow(graph)
-            return {section: workflow.gaps() if section == 'gaps' else workflow.poc_readiness()}
+            return {section: {'gaps': workflow.gaps, 'poc': workflow.poc_readiness,
+                              'losses': workflow.annual_losses}[section]()}
 
     @server.tool()
     def add_node(name: str, type: TYPES, meta: dict[str, Any],

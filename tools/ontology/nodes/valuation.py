@@ -7,6 +7,7 @@ from .base import Node
 from .evidence import SourceNode, quote_found
 
 BASIS = {'stated', 'document', 'data', 'estimate'}
+WEAKEST_FIRST = ('estimate', 'stated', 'document', 'data')
 VERDICT = {'unverified', 'confirmed', 'artifact'}
 VALUE_KEYS = ('frequency', 'cost_per_occurrence', 'annual_loss', 'annual_gain')
 
@@ -144,6 +145,29 @@ class ValueNode(Node):
         return bool(properties and number(properties.get('low')) and number(properties.get('high'))
                     and properties['low'] <= properties['high'] and isinstance(properties.get('unit'), str)
                     and properties['unit'].strip() and properties.get('verdict') != 'artifact')
+
+    @classmethod
+    def annual_loss(cls, values):
+        """Annual loss of one problem from its current components; None when unknown.
+
+        A stored annual_loss (a figure a source gives directly) wins. Otherwise it is
+        frequency × cost_per_occurrence, low × low and high × high, never stored.
+        """
+        if cls.has_range(values.get('annual_loss')):
+            return values['annual_loss']
+        parts = [values.get('frequency'), values.get('cost_per_occurrence')]
+        if not all(cls.has_range(part) and part['low'] >= 0 and part.get('basis') in WEAKEST_FIRST for part in parts):
+            return None
+        frequency, cost = parts
+        # ponytail: trusts that frequency is per year, as evidence-and-value.md requires; units are free text.
+        return {
+            'kind': 'annual_loss', 'low': frequency['low'] * cost['low'], 'high': frequency['high'] * cost['high'],
+            'unit': f'{cost["unit"]} × {frequency["unit"]}',
+            'basis': min((part['basis'] for part in parts), key=WEAKEST_FIRST.index),
+            'verdict': 'confirmed' if all(part.get('verdict') == 'confirmed' for part in parts) else 'unverified',
+            'review': 'approved' if all(part.get('review') == 'approved' for part in parts) else 'proposed',
+            'computed_from': [part['id'] for part in parts],
+        }
 
     @classmethod
     def is_confirmed(cls, properties):

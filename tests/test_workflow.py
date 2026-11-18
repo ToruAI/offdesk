@@ -73,14 +73,19 @@ class WorkflowTest(unittest.TestCase):
         self.graph.update_node(person.id, {'review': 'rejected'})
         self.assertIn('decider', self.workflow.poc_readiness()[0]['missing'])
 
-    def test_rejecting_confirmed_value_preserves_valid_evidence_but_removes_readiness(self):
+    def test_annual_loss_is_computed_when_not_stored_and_rejection_removes_readiness(self):
         _, _, _, values = self.ready_problem()
-        loss = values['annual_loss']
-        self.graph.update_node(loss.id, {
-            'verdict': 'confirmed', 'verified_by': 'reviewer',
-            'verification_source': self.source.id, 'verification_quote': self.quote,
-        })
-        self.graph.update_node(loss.id, {'review': 'rejected'})
+        self.assertEqual(self.workflow.annual_losses()[0]['annual_loss']['id'], values['annual_loss'].id)
+        self.graph.update_node(values['annual_loss'].id, {'review': 'rejected'})
+        loss = self.workflow.annual_losses()[0]['annual_loss']
+        self.assertEqual((loss['low'], loss['high'], loss['unit']), (1200, 2400, 'PLN/order × orders/year'))
+        self.assertEqual((loss['basis'], loss['verdict']), ('data', 'unverified'))  # only frequency is confirmed
+        self.assertEqual(loss['computed_from'], [values['frequency'].id, values['cost_per_occurrence'].id])
+        self.assertEqual(self.workflow.poc_readiness()[0]['missing'], [])
+        self.graph.update_node(values['cost_per_occurrence'].id, {'basis': 'estimate'})
+        self.assertEqual(self.workflow.annual_losses()[0]['annual_loss']['basis'], 'estimate')
+        self.graph.update_node(values['frequency'].id, {'review': 'rejected'})
+        self.assertIsNone(self.workflow.annual_losses()[0]['annual_loss'])
         self.assertIn('value range', self.workflow.poc_readiness()[0]['missing'])
         result = self.workflow.stage()
         self.assertEqual(result['stage'], 'questions')
@@ -93,7 +98,7 @@ class WorkflowTest(unittest.TestCase):
         self.graph.update_node(values['annual_loss'].id, {'verdict': 'artifact'})
         missing = self.workflow.poc_readiness()[0]['missing']
         self.assertIn('decider', missing)
-        self.assertIn('value range', missing)
+        self.assertNotIn('value range', missing)  # computed from frequency and cost
         self.graph.update_node(self.source.id, {'review': 'rejected'})
         missing = self.workflow.poc_readiness()[0]['missing']
         self.assertIn('frequency or cost confirmed', missing)

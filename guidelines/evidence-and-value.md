@@ -37,7 +37,8 @@ Each value has these properties:
 
 Problem workflow fields are `stage` (`open`, `diagnosed`, `in_trial`, `solved`, or `rejected`), `kind` (`one_off`, `persistent`, or `external`), and `symptom` in the client's words. Connect the problem through `AFFECTS`, ownership through an incoming `OWNS`, and supported causal claims through `CAUSED_BY`.
 
-- Annual loss = annual frequency × loss per occurrence. For nonnegative ranges, multiply low × low and high × high; record units and arithmetic in evidence.
+- Annual loss = annual frequency × loss per occurrence. Code computes it; never multiply it yourself and never store the product. Record `frequency` (per year) and `cost_per_occurrence`; `ValueNode.annual_loss`, shown by the map, `EngagementWorkflow(graph).annual_losses()` and MCP `inspect(section="losses")`, multiplies low × low and high × high for nonnegative ranges. The result takes the weakest `basis` of the two and is `confirmed` only when both are.
+- Store an `annual_loss` value only when a source gives that annual figure directly, with its own quote. A stored figure is used instead of the computed one.
 - Without a defensible baseline, there is cost, not demonstrated loss. Ask before ranking.
 - A computed number inherits the weakest assumption. A single case, largest case, or assumed zero baseline makes extrapolated loss an `estimate`, not `stated`.
 - If you cannot defend the range, omit `annual_loss` and ask. Don't headline a single-case extrapolation.

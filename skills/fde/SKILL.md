@@ -18,7 +18,7 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
   3. Give the FDE the link (`http://localhost:<port>`, open it in Chrome) and say: they can talk to the agent on the page or keep going here in the terminal; both work on the same client folder, so nothing gets out of sync. On the page: tick the consent box before recording; live analysis runs every 3 minutes while recording.
   4. Continue with the step the stage names (start → the interview from start.md, one question at a time; before-visit → the question file; after-visit → after-visit.md; poc → poc.md; questions → questions.md).
   Stop the screen: `kill <pid>` with the pid from `<client>/raw/live/server.json`.
-- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/sample-client/` is unconverted legacy illustrative data, not a supported executable example or active template.
+- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/sample-client/` ("Example Windows", fictional) is a working example graph with its `graph.yaml` export, not a template.
 - **fde after-visit** → `<root>/guidelines/after-visit.md` (transcription: the `transcribe` skill).
 - **fde questions** → `<root>/guidelines/questions.md` (first visit: `<root>/guidelines/first-visit.md`).
 - **fde poc** → `<root>/guidelines/poc.md`.

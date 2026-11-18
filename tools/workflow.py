@@ -60,6 +60,13 @@ class EngagementWorkflow:
             out.append('WIDEN: all problems sit in one place; ask about other departments before going deeper.')
         return out
 
+    def annual_losses(self):
+        """Annual loss of each active problem, stored or computed, largest lower bound first; unknown last."""
+        out = [{'id': properties['id'], 'title': properties['name'], 'annual_loss': ValueNode.annual_loss(facts['values'])}
+               for properties, facts in self._qualification_records(TYPES.PROBLEM)]
+        return sorted(out, key=lambda row: (row['annual_loss'] is None,
+                                            -row['annual_loss']['low'] if row['annual_loss'] else 0, row['title']))
+
     def poc_readiness(self):
         """Return missing POC conditions for each active, open problem."""
         out = []
@@ -148,7 +155,7 @@ class EngagementWorkflow:
     def _problem_gaps(cls, properties, facts):
         missing = []
         values = facts['values']
-        if not values.get('annual_loss') and not values.get('annual_gain'):
+        if not ValueNode.annual_loss(values) and not values.get('annual_gain'):
             missing.append('problem without a value estimate.')
         if ProblemNode.missing_baseline(properties):
             missing.append('no baseline (what it would be without the problem).')
@@ -173,7 +180,7 @@ class EngagementWorkflow:
         if properties.get('stage') in ('in_trial', 'solved', 'rejected'):
             return None
         values, missing = facts['values'], []
-        if not ValueNode.has_range(values.get('annual_loss')):
+        if not ValueNode.annual_loss(values):
             missing.append('value range')
         if ProblemNode.missing_baseline(properties):
             missing.append('baseline')

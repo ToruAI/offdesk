@@ -22,11 +22,11 @@ from pathlib import Path
 if __package__:
     from . import workspace
     from .workflow import EngagementWorkflow
-    from .ontology.nodes.valuation import VALUE_KEYS, number
+    from .ontology.nodes.valuation import VALUE_KEYS, ValueNode, number
 else:
     import workspace
     from workflow import EngagementWorkflow
-    from ontology.nodes.valuation import VALUE_KEYS, number
+    from ontology.nodes.valuation import VALUE_KEYS, ValueNode, number
 
 FRAMEWORK = Path(__file__).resolve().parent.parent
 
@@ -191,7 +191,8 @@ def render(client, graph, mode, lang):
         return value if (number(value.get('low')) and number(value.get('high'))
                          and value['low'] <= value['high'] and value.get('verdict') != 'artifact') else None
 
-    losses = {i: component(i, 'annual_loss') for i, n in shown.items() if n['type'] == 'problem'}
+    losses = {i: ValueNode.annual_loss({kind: value for kind in VALUE_KEYS if (value := component(i, kind))})
+              for i, n in shown.items() if n['type'] == 'problem'}
     problems = sorted((n for n in shown.values() if n['type'] == 'problem'),
                       key=lambda n: (losses[n['id']] is None,
                                      -losses[n['id']]['low'] if losses[n['id']] is not None else 0, n['name']))
@@ -208,6 +209,9 @@ def render(client, graph, mode, lang):
         for kind in VALUE_KEYS:
             components = values.get((n['id'], kind), [])
             estimates = ''.join(f'<div data-id="{esc(v["id"])}">{fmt(v, mode, L)}{evidence(v)}</div>' for v in components)
+            if kind == 'annual_loss' and not components and losses[n['id']]:
+                estimates = (f'<div>{fmt(losses[n["id"]], mode, L)}'
+                             f'<p class="muted">= {L["frequency"]} × {L["cost_per_occurrence"]}</p></div>')
             rows += f'<div><dt>{L[kind]}</dt><dd>{estimates or fmt(None, mode, L)}</dd></div>'
         extra = ''.join(f'<p><b>{L[k]}:</b> {esc(n.get(k) or L["none"])}</p>'
                         for k in ('unit_of_occurrence', 'baseline', 'symptom'))
