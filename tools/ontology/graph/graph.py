@@ -1,5 +1,6 @@
 """Own a Relate connection and persist ontology changes atomically."""
 
+import os
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,10 @@ from ..relations import (
 from .records import metadata, metadata_projection, node_from_record
 
 READ_BATCH = 100
+ONTOLOGY = (Path(__file__).parents[1] / 'ontology.yaml').read_text(encoding='utf-8')
+
+# The db.ontology.* procedures are a Relate preview, read when a store opens.
+os.environ.setdefault('RELATE_PREVIEW', 'ontology')
 
 
 class Graph:
@@ -29,6 +34,15 @@ class Graph:
         self._read_only = read_only
         try:
             if not read_only:
+                if self.ontology() != ONTOLOGY:
+                    self.query('CALL db.ontology.set($ontology)', {'ontology': ONTOLOGY})
+                    if str(database) != ':memory:':
+                        # Relate 1.0.1 and 1.1.0: the WAL record db.ontology.set writes cannot be
+                        # replayed ("WAL commit timestamp N must advance past N"), so readers beside
+                        # this writer fail and a crash leaves the store unopenable. Closing
+                        # checkpoints it away. Drop the reopen once Relate fixes the record.
+                        self._conn.close()
+                        self._conn = relate.connect(str(database))
                 self.query(
                     'CREATE CONSTRAINT fde_node_id IF NOT EXISTS '
                     'FOR (n:FdeNode) REQUIRE n.id IS NODE KEY'
@@ -49,6 +63,10 @@ class Graph:
     def query(self, statement: str, params: dict[str, Any] | None = None) -> list:
         """Execute native Cypher eagerly; raw writes bypass application validation."""
         return list(self._conn.execute(statement, params or {}))
+
+    def ontology(self, format: str = 'yaml') -> str | None:
+        """The Ontology Graph Spec document stored with this graph; None before a writer stored one."""
+        return self.query('CALL db.ontology.get($format)', {'format': format})[0]['ontology']
 
     def read_nodes(self, ids: list[str]) -> list[dict]:
         """Read validated UUID metadata without loading source bodies."""

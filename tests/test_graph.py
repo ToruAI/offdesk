@@ -27,13 +27,15 @@ from tools.ontology.nodes import (
     TrialNode,
     ValueNode,
 )
+from tools.ontology.nodes.base import REVIEW
 from tools.ontology.nodes.evidence import (
+    SOURCE_KINDS,
     CitationRelation,
     SourceNode,
     quote_found,
     validate_evidence,
 )
-from tools.ontology.nodes.valuation import ValueOwnershipRelation
+from tools.ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT, ValueOwnershipRelation
 from tools.ontology.relations import (
     RELATION_ENDPOINTS,
     RELATION_POLICIES,
@@ -42,6 +44,7 @@ from tools.ontology.relations import (
     validate_first_hand,
 )
 from tools.ontology.graph import Graph
+from tools.ontology.graph.graph import ONTOLOGY
 from tools.ontology.graph.records import node_from_record
 
 SOURCE = {
@@ -211,6 +214,39 @@ class GraphTest(unittest.TestCase):
             with self.subTest(statement=statement), self.assertRaises(relate.IntegrityError):
                 self.graph.query(statement, {'id': node.id, 'name': 'Duplicate'})
         self.assertEqual(self.count('(n)'), 2)
+
+    def test_stored_ontology_document_matches_the_python_rules(self):
+        self.assertEqual(self.graph.ontology(), ONTOLOGY)
+        document = json.loads(self.graph.ontology('json'))
+        nodes, relationships = document['nodes'], document['relationships']
+        self.assertEqual(set(nodes), {'FdeNode', *TYPES})
+        for kind in TYPES:
+            self.assertEqual(nodes[kind]['labels'], {'identifier': kind, 'implied': ['FdeNode']})
+        self.assertEqual(set(relationships), set(RELATIONS))
+        for relation, (starts, ends) in RELATION_ENDPOINTS.items():
+            with self.subTest(relation=relation):
+                entry = relationships[relation]
+                self.assertEqual(entry['type'], relation)
+                allowed = entry['extensions']['custom']
+                for end, types in (('from', starts), ('to', ends)):
+                    self.assertEqual(allowed[end], sorted(types))
+                    self.assertEqual(entry[end]['node'], next(iter(types)) if len(types) == 1 else 'FdeNode')
+        for node, key, values in (('FdeNode', 'review', REVIEW), ('source', 'kind', SOURCE_KINDS),
+                                  ('value', 'kind', VALUE_KEYS), ('value', 'basis', BASIS),
+                                  ('value', 'verdict', VERDICT)):
+            self.assertEqual(set(nodes[node]['properties'][key]['one_of']), set(values), (node, key))
+
+    def test_writer_stores_ontology_once_and_readers_see_it(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'graph'
+            Graph(path).close()
+            stored = (path / '.cypherlite/schema/ontology.yaml').read_text(encoding='utf-8')
+            self.assertEqual(stored, ONTOLOGY)
+            with patch.object(Graph, 'query', autospec=True, side_effect=Graph.query) as query:
+                Graph(path).close()
+            self.assertFalse([call for call in query.call_args_list if 'ontology.set' in call.args[1]])
+            with Graph(path, read_only=True) as graph:
+                self.assertEqual(graph.ontology(), ONTOLOGY)
 
     def test_source_contract(self):
         for changes in ({'kind': 'request'}, {'body': ''}, {'body': None},

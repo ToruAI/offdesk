@@ -1,0 +1,228 @@
+# Ontology Graph Spec document for every client graph. Graph writers store it
+# in <client>/graph/ with db.ontology.set; read it with Graph.ontology().
+# tests.test_graph checks it against enums.py, relations.py and the node rules.
+schema: https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json
+id: fde-company-graph
+version: "1"
+description: >-
+  Model of a client company: organisation, processes, systems, money, problems
+  with separate value components, and the evidence every claim cites. Every
+  node carries the shared FdeNode label and exactly one lowercase type label.
+  Write through the Graph authoring API; raw Cypher bypasses its validation.
+nodes:
+  FdeNode:
+    label: FdeNode
+    description: Shared label of every node. Relationships that allow several types name this node; their allowed types are in extensions.custom.
+    properties:
+      id: {type: STRING, key: true, description: Immutable UUID identity.}
+      name: {type: STRING, must_exist: true, description: "Display text; mutable and not unique."}
+      review: {type: STRING, must_exist: true, one_of: [proposed, approved, rejected], description: FDE acceptance into the model; does not confirm a number.}
+      aliases: {type: LIST<STRING>, description: Alternative names.}
+  company:
+    labels: {identifier: company, implied: [FdeNode]}
+    description: Client or related company.
+  department:
+    labels: {identifier: department, implied: [FdeNode]}
+    description: Part of an organisation.
+    properties:
+      summary: {type: STRING}
+  person:
+    labels: {identifier: person, implied: [FdeNode]}
+    description: First name and role only; no surnames or contact data.
+    properties:
+      role: {type: STRING}
+      influence: {type: STRING, description: decider / user / blocker / informant}
+  process:
+    labels: {identifier: process, implied: [FdeNode]}
+    description: Repeated work.
+    properties:
+      journey_step: {type: STRING}
+      summary: {type: STRING}
+  system:
+    labels: {identifier: system, implied: [FdeNode]}
+    description: Software, spreadsheet, or tool.
+    properties:
+      kind: {type: STRING}
+      access: {type: STRING, description: How it is reached; never credentials.}
+  service:
+    labels: {identifier: service, implied: [FdeNode]}
+    description: What the client sells.
+    properties:
+      summary: {type: STRING}
+  metric:
+    labels: {identifier: metric, implied: [FdeNode]}
+    description: A tracked number.
+    properties:
+      definition: {type: STRING, description: "Numerator, denominator, and period."}
+  money_flow:
+    labels: {identifier: money_flow, implied: [FdeNode]}
+    description: Money entering or leaving; endpoints are FROM and TO edges.
+  problem:
+    labels: {identifier: problem, implied: [FdeNode]}
+    description: Cost or lost revenue. Numeric components are separate value nodes.
+    properties:
+      stage: {type: STRING}
+      kind: {type: STRING}
+      symptom: {type: STRING}
+      baseline: {type: STRING}
+      unit_of_occurrence: {type: STRING}
+  solution:
+    labels: {identifier: solution, implied: [FdeNode]}
+    description: Proposed change.
+    properties:
+      summary: {type: STRING}
+  trial:
+    labels: {identifier: trial, implied: [FdeNode]}
+    description: Test of a solution.
+    properties:
+      metric: {type: STRING, description: Metric UUID.}
+      baseline_value: {type: ANY}
+      threshold: {type: ANY}
+      deadline: {type: STRING}
+      accepted_by: {type: STRING, description: Person UUID.}
+      status: {type: STRING}
+  source:
+    labels: {identifier: source, implied: [FdeNode]}
+    description: Evidence body. Content is immutable once cited; sources cite nothing.
+    properties:
+      kind: {type: STRING, must_exist: true, one_of: [data, document, fde_note, interview]}
+      body: {type: STRING, must_exist: true, description: Sanitized original text; quotes must occur in it.}
+      provenance: {type: STRING, must_exist: true}
+      date: {type: STRING, must_exist: true, pattern: '^\d{4}-\d{2}-\d{2}$'}
+      consent: {type: BOOLEAN, description: Must be true for interviews.}
+  value:
+    labels: {identifier: value, implied: [FdeNode]}
+    description: One numeric component of one problem; name equals kind.
+    properties:
+      kind: {type: STRING, must_exist: true, one_of: [annual_gain, annual_loss, cost_per_occurrence, frequency]}
+      low: {type: FLOAT, must_exist: true, description: Finite number; low <= high.}
+      high: {type: FLOAT, must_exist: true}
+      unit: {type: STRING, must_exist: true}
+      author: {type: STRING, must_exist: true, description: Immutable.}
+      basis: {type: STRING, must_exist: true, one_of: [data, document, estimate, stated]}
+      verdict: {type: STRING, must_exist: true, one_of: [artifact, confirmed, unverified]}
+      verified_by: {type: STRING, description: Required when confirmed; distinct from author.}
+      verification_source: {type: STRING, description: Source UUID; required when confirmed.}
+      verification_quote: {type: STRING, description: Required when confirmed.}
+relationships:
+  PART_OF:
+    type: PART_OF
+    description: Organisational membership.
+    from: {node: FdeNode}
+    to: {node: FdeNode}
+    properties:
+      source_id: {type: STRING, must_exist: true, description: UUID of the evidence source.}
+      quote: {type: STRING, must_exist: true, description: Text found in that source's body.}
+      first_hand: {type: BOOLEAN, must_exist: true, description: True only for direct testimony.}
+    extensions:
+      custom:
+        from: [company, department, process, service, system]
+        to: [company, department, process]
+  WORKS_IN:
+    type: WORKS_IN
+    description: Workplace.
+    from: {node: person}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [person], to: [company, department]}}
+  OWNS:
+    type: OWNS
+    description: Responsibility.
+    from: {node: person}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [person], to: [metric, problem, process, service, system, trial]}}
+  DECIDES_ON:
+    type: DECIDES_ON
+    description: Decision authority.
+    from: {node: person}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [person], to: [money_flow, problem, process, solution, system, trial]}}
+  USES:
+    type: USES
+    description: Tool use.
+    from: {node: FdeNode}
+    to: {node: system}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [department, person, process], to: [system]}}
+  FEEDS:
+    type: FEEDS
+    description: Data or work flow.
+    from: {node: FdeNode}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [process, system], to: [process, system]}}
+  DELIVERS:
+    type: DELIVERS
+    description: Service delivery.
+    from: {node: FdeNode}
+    to: {node: service}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [department, process], to: [service]}}
+  MEASURES:
+    type: MEASURES
+    description: Measurement target.
+    from: {node: metric}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [metric], to: [department, money_flow, problem, process, service, trial]}}
+  FROM:
+    type: FROM
+    description: Where a money flow starts.
+    from: {node: money_flow}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [money_flow], to: [company, department, process, service, system]}}
+  TO:
+    type: TO
+    description: Where a money flow ends.
+    from: {node: money_flow}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [money_flow], to: [company, department, process, service, system]}}
+  AFFECTS:
+    type: AFFECTS
+    description: Impact of a problem.
+    from: {node: problem}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [problem], to: [company, department, money_flow, person, process, service, system]}}
+  CAUSED_BY:
+    type: CAUSED_BY
+    description: Cited causal claim, not proof.
+    from: {node: problem}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [problem], to: [problem, process, system]}}
+  ADDRESSES:
+    type: ADDRESSES
+    description: Proposed remedy.
+    from: {node: solution}
+    to: {node: problem}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [solution], to: [problem]}}
+  TESTS:
+    type: TESTS
+    description: Trial target.
+    from: {node: trial}
+    to: {node: solution}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [trial], to: [solution]}}
+  SOURCED_FROM:
+    type: SOURCED_FROM
+    description: Citation; the target source is the evidence.
+    from: {node: FdeNode}
+    to: {node: source}
+    properties:
+      quote: {type: STRING, must_exist: true, description: Text found in the source body.}
+    extensions:
+      custom:
+        from: [company, department, metric, money_flow, person, problem, process, service, solution, system, trial, value]
+        to: [source]
+  HAS_VALUE:
+    type: HAS_VALUE
+    description: Structural ownership; carries no evidence. The value cites its own source.
+    from: {node: problem}
+    to: {node: value}
+    extensions: {custom: {from: [problem], to: [value]}}

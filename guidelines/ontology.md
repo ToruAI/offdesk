@@ -51,6 +51,7 @@ The following methods belong to `Graph`:
 | `read_nodes(ids)` | Returns metadata records with `id`, `type`, `name`, and `properties`, excluding source bodies. Missing IDs raise `ValueError`. Intended for write/review checks, not connected agent context. |
 | `verification_citations(value_properties)` | Returns selected verification rows with `source` properties, `quote`, and citation `review`, including rejected evidence. Returns an empty list if the value is not structurally confirmed. This loads evidence; `ValueNode` decides validity and eligibility. |
 | `query(statement, params=None)` | Returns eager Cypher rows. Supply values as parameters; raw writes bypass model validation. |
+| `ontology(format='yaml')` | Returns the stored Ontology Graph Spec document as YAML or `'json'` text, or `None` if no writer has opened the store since the document was added. |
 | `close()` | Closes the connection. A `with Graph(...)` context closes it automatically. |
 
 Authoring methods raise `ValueError` for invalid domain inputs or missing
@@ -244,6 +245,14 @@ are removed without aliases. `from tools.ontology.graph import Graph` remains
 valid and is the graph package's only public export. No database schema
 migration or store conversion is required.
 
+
+## Ontology document
+
+`tools/ontology/ontology.yaml` describes the node types, relations, and properties below as a Relate [ontology](https://relatedb.ai/docs/guides/cypher/ontology/) document. A `Graph` writer stores it in the client graph with `db.ontology.set` when the stored copy differs; Relate keeps it inside `<client>/graph/`, so it is committed with the graph. Read it with `Graph.ontology()` before writing Cypher. Relate's parser rejects YAML anchors and aliases.
+
+The document is descriptive: it is not applied as the graph type (`db.ontology.apply()`), so `Graph` authoring remains the only validation. When you change `enums.py`, `relations.py`, or a validated value set, change the YAML too; `tests.test_graph` fails if they differ. The procedures are a Relate preview: `tools.ontology.graph` sets `RELATE_PREVIEW=ontology` if the variable is unset, and the `relate` CLI needs it set to call them.
+
+After storing a changed document, the writer closes and reopens the store once. Relate 1.0.1 and 1.1.0 cannot replay the write-ahead-log record that `db.ontology.set` writes: until the store is closed, readers fail with `WAL commit timestamp N must advance past N`, and a process killed in that interval leaves the store unopenable. Restore `graph/` from Git if that happens.
 
 ## Node types
 
