@@ -57,6 +57,7 @@ What is saved where (all in the client folder): audio `raw/<date>-<hhmm>.webm`; 
 - `tools/workspace.py` — read-only graph access, visit artifacts, and change detection.
 - `tools/search.py` — rebuildable semantic search index beside a client graph; refreshed by its own command.
 - `tools/render.py` — CLI and HTML presentation over the graph.
+- `tools/export.py` — one-way YAML export of a client graph (`<client>/graph.yaml`) for reading and Git diffs.
 - `internal/` — ToruAI-only resources (sales knowledge, skills). Removed before any public release.
 - `skills/fde/` — the skill your agent runs.
 
@@ -67,7 +68,11 @@ Client data never goes into this repository. Each client has its own repository.
 The authoritative client model is `<client>/graph/`, a native Relate directory
 store. Markdown in `questions/`, `requests/`, `CONTEXT.md` and `log.md` remains
 workflow material, not model storage. There is no Markdown loader, snapshot
-adapter, serializer, JSON export, or automatic import of legacy clients.
+adapter, JSON export, or automatic import of legacy clients.
+`uv run python -m tools.export clients/CLIENT_SLUG` writes `graph.yaml` beside
+`graph/`: every node (sources with their full body) and every relationship, in
+a stable order. It is a copy for people and Git diffs; the graph stays the only
+store and nothing imports the file.
 
 Use Python 3.13+ with the project's dependencies (`uv sync`, then
 `uv run python …`) from the framework root.

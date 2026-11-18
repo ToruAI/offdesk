@@ -254,6 +254,10 @@ The document is descriptive: it is not applied as the graph type (`db.ontology.a
 
 After storing a changed document, the writer closes and reopens the store once. Relate 1.0.1 and 1.1.0 cannot replay the write-ahead-log record that `db.ontology.set` writes: until the store is closed, readers fail with `WAL commit timestamp N must advance past N`, and a process killed in that interval leaves the store unopenable. Restore `graph/` from Git if that happens.
 
+## YAML export
+
+`uv run python -m tools.export CLIENT [--out PATH]` writes the client graph as YAML, by default to `<client>/graph.yaml`. The document has a `nodes:` list, each entry with `id`, `type`, `name`, then the stored properties (sources include their full `body`), and a `relationships:` list, each entry with `type`, `from`, `to`, then the stored properties. Nodes are sorted by type, name, id and relationships by type, from, to, quote, so diffs stay stable. It is client data, distinct from `tools/ontology/ontology.yaml`, which is the schema. The export is one-way: regenerate it after graph changes and commit it with `graph/`; never edit it, because there is no import.
+
 ## Node types
 
 These are the closed set of ontology types. All classes are explicit subclasses of `Node` exported by `tools.ontology.nodes`; `NODE_CLASSES` maps `TYPES` members to them. Domain fields describe the workflow; source and value requirements are enforced by the API.

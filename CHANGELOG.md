@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `uv run python -m tools.export CLIENT` writes `<client>/graph.yaml`: all nodes, including source bodies, and all relationships of the client graph as YAML in a stable order, for reading and Git diffs. One-way; the graph remains the only store. Adds PyYAML as a direct dependency. See [YAML export](guidelines/ontology.md#yaml-export).
+
 ### Fixed
 
 - Live chat permits the current MCP `get_context` and `get_sources` tools instead of removed singular reads. Its instructions describe cursor-based evidence pages and retained read snapshots; the permission regression check compares against the server's advertised tools.
