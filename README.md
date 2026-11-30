@@ -48,6 +48,7 @@ What is saved where (all in the client folder): audio `raw/<date>-<hhmm>.webm`; 
 
 ## What is where
 
+- `VISION.md` — where the framework is going and why.
 - `AGENTS.md` — instructions for the agent: the cycle and the rules.
 - `guidelines/` — one page per step: start, first visit, questions, after the visit, evidence and value, verification of numbers, requests to the ThinkPad, POC, ontology.
 - `templates/client/` — the empty client folder. `templates/nodes/` — one example file per node type.
