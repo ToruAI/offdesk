@@ -4,6 +4,7 @@
 
 ### Added
 
+- `owner_second_hand` gap: an owner known only second-hand is named for confirmation instead of being reported as missing.
 - Steering Center sync: `uv run python -m tools.sc_sync CLIENT check|import|export|status` and MCP `get_sc_ontology`. Import keeps UUIDs, categories and FDE links. See [Steering Center](guidelines/ontology.md#steering-center).
 - `uv run python -m tools.export CLIENT` writes `<client>/graph.yaml`: all nodes, including source bodies, and all relationships of the client graph as YAML in a stable order, for reading and Git diffs. One-way; the graph remains the only store. Adds PyYAML as a direct dependency. See [YAML export](guidelines/ontology.md#yaml-export).
 - Annual loss is computed in code. When a problem has no stored `annual_loss`, `ValueNode.annual_loss` multiplies `frequency` by `cost_per_occurrence` (low × low, high × high); the map, gaps, POC readiness, `EngagementWorkflow(graph).annual_losses()` and the new MCP `inspect(section="losses")` use it. The result carries the weakest basis of the two components and is confirmed only when both are. Agents no longer multiply or store the product; a stored `annual_loss` is only for a figure a source states directly, and it takes precedence. A problem with frequency and cost but a rejected or artifact stored loss now has a value range. See [evidence and value](guidelines/evidence-and-value.md#distinguish-loss-from-spending).
@@ -11,6 +12,7 @@
 
 ### Fixed
 
+- Live chat shows question cards where the agent wrote them, not after the reply; a repeated question points to its existing card. Setup errors are re-checked without restarting the server.
 - Live chat permits the current MCP `get_context` and `get_sources` tools instead of removed singular reads. Its instructions describe cursor-based evidence pages and retained read snapshots; the permission regression check compares against the server's advertised tools.
 - Selected `get_context` reads resolve seeds once and expand two domain hops with flat, batched queries, avoiding nested-evaluation budget failures. Pagination, evidence, and snapshot continuity remain unchanged; Relate's safety limit is not increased.
 - Graph tests use the package exports and absolute imports. Run them with `uv run python -m unittest tests.test_graph`.
@@ -18,6 +20,8 @@
 
 ### Changed
 
+- Map redesign (`tools/map/`): gravity layout with fewer line crossings; tabs Mapa, Problemy and Do zapytania; the wheel only zooms, dragging only pans or moves nodes. Counters, lanes, the legend, "Ścieżki zamówień" and "Ludzie × systemy" are removed. Open questions are localized and grouped by node, costliest problem first.
+- Live screen: "Agent zakładki" is now "Zmień widok"; "Wszystkie widoki" and the map agent are removed from the screen; the banner shows only blocking errors.
 - **Breaking:** one graph shared with Steering Center. `Entity` and `DataSource` replace the `company`, `department`, `person`, `process`, `system`, `service`, `metric` and `money_flow` types, which are now the optional `category` of an `Entity`. `nodes/organisation.py` and its classes are removed; use `EntityNode`. There is no converter for graphs with the old types. See [Node types](guidelines/ontology.md#node-types).
 - Links between entities are checked by `category` (`system USES person` is rejected) when every Entity on the edge has one; plain concepts are accepted on either side. MCP `get_schema` lists the rules in `entity_categories`.
 - Client graphs carry a Relate ontology document. `tools/ontology/ontology.yaml` describes the node types, relations, and properties; a `Graph` writer stores it in `<client>/graph/` when it differs, and `Graph.ontology()` returns it. It is descriptive and is not applied as constraints. Existing graphs receive it the next time a writer opens them, which changes files in `graph/`; commit them. See [Ontology document](guidelines/ontology.md#ontology-document).

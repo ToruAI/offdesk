@@ -32,37 +32,91 @@ STAGE_TEXT = {
     },
 }
 
+# Gaps by code. English is what agents read (--check, MCP); other languages are shown to the FDE as questions.
+GAP_TEXT = {
+    'en': {
+        'company': 'No company node yet: start with guidelines/start.md.',
+        'department_processes': 'no known processes in this department.',
+        'department_people': 'nobody known who works here.',
+        'process_owner': 'process without an owner.',
+        'owner_second_hand': 'owner known only second-hand ({who}); confirm with that person.',
+        'influence': 'unknown influence on decisions (decider / user / blocker / informant).',
+        'value': 'problem without a value estimate.',
+        'baseline': 'no baseline (what it would be without the problem).',
+        'occurrence': 'what counts as one occurrence is not defined.',
+        'affects': 'not linked to any process, department or service.',
+        'problem_owner': 'nobody at the client owns this problem.',
+        'evidence': '{kind} rests on {basis} — find a document or data to confirm it.',
+        'order_path': 'the order path is not mapped (inquiry → offer → order → delivery → invoice → payment); walk through it step by step (guidelines/first-visit.md).',
+        'department_problems': 'nobody asked yet what goes wrong here.',
+        'service_delivery': 'we do not know who delivers this service and how.',
+        'money_flows': 'no money flows: where does the money come from (main services, channels) and where does it go (largest costs)?',
+        'one_place': 'all problems sit in one place; ask about other departments before going deeper.',
+    },
+    'pl': {
+        'company': 'W modelu nie ma jeszcze firmy. Zacznij od krótkiego wywiadu z agentem.',
+        'department_processes': 'Jakie procesy prowadzi ten dział?',
+        'department_people': 'Kto tu pracuje?',
+        'process_owner': 'Kto prowadzi ten proces?',
+        'owner_second_hand': 'Czy na pewno odpowiada za to {who}? Wiemy to tylko z drugiej ręki.',
+        'influence': 'Jaki ma wpływ na decyzje: decyduje, używa, blokuje czy tylko informuje?',
+        'value': 'Ile to kosztuje rocznie? Potrzebujemy częstości i kosztu jednego przypadku.',
+        'baseline': 'Jaki poziom byłby normalny, gdyby nie ten problem?',
+        'occurrence': 'Co dokładnie liczymy jako jeden przypadek?',
+        'affects': 'Którego procesu, działu lub usługi to dotyczy?',
+        'problem_owner': 'Kto u klienta odpowiada za ten problem?',
+        'evidence': '{kind}: znamy tylko {basis}. Jaki dokument lub dane to potwierdzą?',
+        'order_path': 'Jak wygląda jedno zamówienie krok po kroku, od zapytania do płatności?',
+        'department_problems': 'Co się tu psuje? Nikt jeszcze o to nie pytał.',
+        'service_delivery': 'Kto i jak dostarcza tę usługę?',
+        'money_flows': 'Skąd firma ma pieniądze i na co idą największe koszty?',
+        'one_place': 'Wszystkie problemy są w jednym miejscu. Co nie działa w innych działach?',
+    },
+}
+WIDEN = {'order_path', 'department_problems', 'service_delivery', 'money_flows', 'one_place'}
+
 
 class EngagementWorkflow:
     def __init__(self, graph):
         self.graph = graph
 
     def gaps(self):
+        """Gaps as English sentences for agents; discovery priorities start with WIDEN."""
+        return [('WIDEN: ' if gap['code'] in WIDEN else '') + (f'{gap["name"]}: ' if gap['name'] else '')
+                + GAP_TEXT['en'][gap['code']].format(**gap) for gap in self.gap_items()]
+
+    def gap_items(self):
         """Combine per-node depth gaps with cross-company discovery priorities.
 
+        Each item has a code from GAP_TEXT and the id and name of its node (None for the whole company).
         Uncategorized SC Entities (no operational FDE category) never generate false gaps.
         """
         out = []
+
+        def add(codes, properties=None):
+            for code in codes:
+                code, details = code if isinstance(code, tuple) else (code, {})
+                out.append({'code': code, 'id': properties and properties['id'], 'name': properties and properties['name'], **details})
         facts = self._discovery_facts()
         if not facts['company']:
-            out.append('No company node yet: start with guidelines/start.md.')
+            add(['company'])
         departments = self._entity_records('department')
         for category in ('department', 'process', 'person'):
             records = departments if category == 'department' else self._entity_records(category)
             for properties, node_facts in records:
-                out.extend(self._node_gaps(category, properties, node_facts))
+                add(self._node_gaps(category, properties, node_facts), properties)
         for properties, node_facts in self._problem_records():
-            out.extend(self._node_gaps(TYPES.PROBLEM, properties, node_facts))
+            add(self._node_gaps(TYPES.PROBLEM, properties, node_facts), properties)
         if facts['company'] and facts['journey_steps'] < 3:
-            out.append('WIDEN: the order path is not mapped (inquiry → offer → order → delivery → invoice → payment); walk through it step by step (guidelines/first-visit.md).')
+            add(['order_path'])
         for properties, node_facts in departments:
-            out.extend(self._discovery_gaps('department', properties, node_facts))
+            add(self._discovery_gaps('department', node_facts), properties)
         for properties, node_facts in self._entity_records('service'):
-            out.extend(self._discovery_gaps('service', properties, node_facts))
+            add(self._discovery_gaps('service', node_facts), properties)
         if facts['company'] and not facts['money_flows']:
-            out.append('WIDEN: no money flows: where does the money come from (main services, channels) and where does it go (largest costs)?')
+            add(['money_flows'])
         if facts['problems'] and facts['affected_places'] <= 1:
-            out.append('WIDEN: all problems sit in one place; ask about other departments before going deeper.')
+            add(['one_place'])
         return out
 
     def annual_losses(self):
@@ -135,28 +189,26 @@ class EngagementWorkflow:
 
     @classmethod
     def _node_gaps(cls, kind, properties, facts):
-        missing = []
         if kind == 'department':
-            if not facts['processes']:
-                missing.append(f'{properties["name"]}: no known processes in this department.')
-            if not facts['people']:
-                missing.append(f'{properties["name"]}: nobody known who works here.')
-        elif kind == 'process':
-            if not facts['owner']:
-                missing.append(f'{properties["name"]}: process without an owner.')
-        elif kind == TYPES.PROBLEM:
+            return [code for code, known in (('department_processes', facts['processes']), ('department_people', facts['people'])) if not known]
+        if kind == 'process':
+            return cls._owner_gaps('process_owner', facts)
+        if kind == TYPES.PROBLEM:
             return cls._problem_gaps(properties, facts)
-        elif kind == 'person':
-            if not properties.get('influence'):
-                missing.append(f'{properties["name"]}: unknown influence on decisions (decider / user / blocker / informant).')
-        return missing
+        return [] if kind != 'person' or properties.get('influence') else ['influence']
 
     @staticmethod
-    def _discovery_gaps(kind, properties, facts):
+    def _owner_gaps(code, facts):
+        if facts['owner']:
+            return []
+        return [('owner_second_hand', {'who': ', '.join(facts['named_owners'])})] if facts['named_owners'] else [code]
+
+    @staticmethod
+    def _discovery_gaps(kind, facts):
         if kind == 'department' and not facts['problems']:
-            return [f'WIDEN: {properties["name"]}: nobody asked yet what goes wrong here.']
+            return ['department_problems']
         if kind == 'service' and not facts['delivered']:
-            return [f'WIDEN: {properties["name"]}: we do not know who delivers this service and how.']
+            return ['service_delivery']
         return []
 
     @classmethod
@@ -164,24 +216,17 @@ class EngagementWorkflow:
         missing = []
         values = facts['values']
         if not ValueNode.annual_loss(values) and not values.get('annual_gain'):
-            missing.append('problem without a value estimate.')
+            missing.append('value')
         if ProblemNode.missing_baseline(properties):
-            missing.append('no baseline (what it would be without the problem).')
+            missing.append('baseline')
         if not properties.get('unit_of_occurrence'):
-            missing.append('what counts as one occurrence is not defined.')
+            missing.append('occurrence')
         if not facts['affects']:
-            missing.append('not linked to any process, department or service.')
-        if not facts['owner']:
-            missing.append('nobody at the client owns this problem.')
-        missing.extend(gap for key, value in values.items()
-                       for gap in cls._value_gaps(value, confirmed=facts['confirmed'][key]))
-        return [f'{properties["name"]}: {gap}' for gap in missing]
-
-    @staticmethod
-    def _value_gaps(properties, *, confirmed):
-        if properties.get('basis') in ('stated', 'estimate') and not confirmed:
-            return [f'{properties["kind"]} rests on {properties.get("basis")} — find a document or data to confirm it.']
-        return []
+            missing.append('affects')
+        missing.extend(cls._owner_gaps('problem_owner', facts))
+        missing.extend(('evidence', {'kind': value['kind'], 'basis': value['basis']}) for key, value in values.items()
+                       if value.get('basis') in ('stated', 'estimate') and not facts['confirmed'][key])
+        return missing
 
     @staticmethod
     def _problem_readiness(properties, facts):
@@ -272,7 +317,7 @@ class EngagementWorkflow:
                 'problems': direct or indirect,
             }
         if kind == 'process':
-            return {'owner': self._responsible(nid, RELATIONS.OWNS)}
+            return {'owner': self._responsible(nid, RELATIONS.OWNS), 'named_owners': self._named_owners(nid)}
         if kind == 'service':
             return {'delivered': self._exists('(n)-[r:DELIVERS]->(s:Entity {id: $id})', ('n', 'r', 's'), id=nid)}
         if kind == TYPES.PROBLEM:
@@ -293,6 +338,7 @@ class EngagementWorkflow:
                 'confirmed': confirmed,
                 'affects': self._exists('(p:problem {id: $id})-[r:AFFECTS]->(n)', ('p', 'r', 'n'), id=nid),
                 'owner': self._responsible(nid, RELATIONS.OWNS),
+                'named_owners': self._named_owners(nid),
                 'decider': self._responsible(nid, RELATIONS.DECIDES_ON),
                 'data_access': any(row['access'] for row in direct + indirect) or sc_data,
             }
@@ -302,6 +348,12 @@ class EngagementWorkflow:
         rows = self._active_query(f'''MATCH (p:problem {{id: $id}})-[r:HAS_VALUE]->(v:value)
             WHERE {self._active('p', 'r', 'v')} RETURN properties(v) AS value''', id=problem)
         return ValueNode.current_components(row['value'] for row in rows)
+
+    def _named_owners(self, node):
+        """People somebody named as the owner, first-hand or not."""
+        rows = self._active_query(f'''MATCH (p:Entity)-[r:OWNS]->(n {{id: $id}})
+            WHERE p.category = "person" AND {self._active('p', 'r', 'n')} RETURN DISTINCT p.name AS name ORDER BY name''', id=node)
+        return [row['name'] for row in rows]
 
     def _responsible(self, node, relation):
         rows = self._active_query(f'''MATCH (p:Entity)-[r]->(n {{id: $id}}), (s:source)

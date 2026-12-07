@@ -4,7 +4,7 @@ import unittest
 from tools.ontology.enums import RELATIONS, TYPES
 from tools.ontology.graph import Graph
 from tools.ontology.nodes import ValueNode
-from tools.workflow import EngagementWorkflow
+from tools.workflow import GAP_TEXT, WIDEN, EngagementWorkflow
 
 
 class WorkflowTest(unittest.TestCase):
@@ -171,6 +171,21 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(any('Delivery: we do not know' in gap for gap in widened))
         self.graph.update_node(process.id, {'review': 'rejected'})
         self.assertIn('Sales: no known processes in this department.', self.workflow.gaps())
+
+    def test_every_gap_code_has_text_in_every_language(self):
+        for lang, texts in GAP_TEXT.items():
+            self.assertEqual(set(texts), set(GAP_TEXT['en']), lang)
+        self.assertLessEqual(WIDEN, set(GAP_TEXT['en']))
+
+    def test_second_hand_owner_is_named_instead_of_reported_missing(self):
+        process = self.add('Invoicing', TYPES.ENTITY, category='process')
+        self.assertIn('Invoicing: process without an owner.', self.workflow.gaps())
+        owner = self.add('Basia', TYPES.ENTITY, category='person')
+        self.link(owner, process, RELATIONS.OWNS)
+        self.assertNotIn('Invoicing: process without an owner.', self.workflow.gaps())
+        self.assertIn('Invoicing: owner known only second-hand (Basia); confirm with that person.', self.workflow.gaps())
+        self.link(owner, process, RELATIONS.OWNS, first_hand=True)
+        self.assertFalse([gap for gap in self.workflow.gaps() if gap.startswith('Invoicing')])
 
     def test_stage_precedence_and_visit_dates_are_filesystem_free(self):
         recording = ('2026-11-02', 'raw/2026-11-02.wav')
