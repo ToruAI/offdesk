@@ -138,6 +138,28 @@ class WorkspaceLiveTests(unittest.TestCase):
             self.assertEqual(cmd[cmd.index('--permission-prompts') + 1], 'none')
             self.assertNotIn('--dangerously-skip-permissions', cmd)
 
+    def test_side_agent_scopes_restrict_tools_and_render_out(self):
+        self.app.claude = 'claude'
+        self.app.claude_help = '--permission-prompts'
+        self.app.repo = self.client.parent
+        tab = self.app.tabs_dir / 'overview.html'
+        tab.parent.mkdir(parents=True, exist_ok=True)
+        tab.write_text('<title>Overview</title>', encoding='utf-8')
+        map_cmd = self.app.chat_cmd({'session_id': 'map-s', 'started': False}, scope='map')
+        map_allowed = map_cmd[map_cmd.index('--allowedTools') + 1:map_cmd.index('--disallowedTools')]
+        map_denied = map_cmd[map_cmd.index('--disallowedTools') + 1:map_cmd.index('--mcp-config')]
+        self.assertIn('mcp__fde__link_node', map_allowed)
+        self.assertNotIn('mcp__fde__add_node', map_allowed)
+        self.assertIn('Edit', map_denied)
+        self.assertIn('Bash(*render.py * --out*)', map_denied)
+        tab_cmd = self.app.chat_cmd({'session_id': 'tab-s', 'started': False}, scope='tab-overview')
+        tab_allowed = tab_cmd[tab_cmd.index('--allowedTools') + 1:tab_cmd.index('--disallowedTools')]
+        tab_denied = tab_cmd[tab_cmd.index('--disallowedTools') + 1:tab_cmd.index('--mcp-config')]
+        self.assertIn(f'Edit({self.app.client_rel()}/view/tabs/overview.html)', tab_allowed)
+        self.assertNotIn('mcp__fde__link_node', tab_allowed)
+        self.assertIn('Bash(git *)', tab_denied)
+        self.assertIn('Bash(*render.py * --out*)', tab_denied)
+
     def test_analysis_has_no_graph_tools(self):
         self.app.claude = 'claude'
         self.app.claude_help = '--strict-mcp-config --safe-mode'

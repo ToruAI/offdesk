@@ -92,7 +92,12 @@ let pending = null; // agent message being streamed: { el, text, trace }
 function show(p) {
   document.querySelectorAll('.tab[data-p]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.p === p)));
   document.querySelectorAll('.pane[data-pane]').forEach((x) => { x.hidden = x.dataset.pane !== p; });
-  $('form').hidden = p === 'trans'; // the phone transcript tab gets the whole height
+  $('form').hidden = !(p === 'chat' || p === 'new');
+  const navBtn = document.querySelector(`.tab[data-p="${CSS.escape(p)}"]`);
+  navBtn?.classList.remove('fresh');
+  navBtn?.scrollIntoView({ block: 'nearest' });
+  document.body.classList.remove('nav-open');
+  $('navBurger')?.setAttribute('aria-expanded', 'false'); // tabs have their own agent; the transcript gets the whole height
   if (p === 'map' && $('mapFrame').src === 'about:blank') reloadMap();
   if (p === 'chat') scrollChat();
 }
@@ -128,6 +133,82 @@ async function deleteTab(name) {
   } catch (e) { toast(`Nie udało się usunąć: ${e.message}`); }
 }
 
+const initials = (t) => (String(t || '?').match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+function renderTiles(tabs) {
+  const box = $('tiles');
+  const hid = hiddenTabs();
+  box.innerHTML = tabs.map((t) => `<button type="button" class="tile" data-go="t:${esc(t.name)}"><span class="ic letter">${esc(initials(t.title))}</span><strong>${esc(t.title)}</strong><small>${esc(t.name)} · ${new Date(t.mtime * 1000).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${t.name in hid && t.mtime <= hid[t.name] ? ' · zamknięta' : ''}</small></button>`).join('')
+    + '<button type="button" class="tile add" data-go="new"><span class="ic">+</span><strong>Nowy widok</strong><small>poproś agenta głównego, np. „pokaż ścieżkę zamówienia”</small></button>';
+}
+$('tiles').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
+  if (!b) return;
+  const go = b.dataset.go;
+  if (go.startsWith('t:')) reopenTab(go.slice(2)); else show(go);
+});
+function reopenTab(name) {
+  const h = hiddenTabs();
+  if (name in h) { delete h[name]; store.set('fde-hidden-tabs', h); renderTabs(S.tabs, false); }
+  show(`t:${name}`);
+}
+
+// ---------- side bar: collapse, phone menu, quick search (⌘K) ----------
+if (store.get('fde-nav-collapsed', false)) document.body.classList.add('nav-collapsed');
+$('navCollapse').addEventListener('click', () => {
+  const on = !document.body.classList.contains('nav-collapsed');
+  document.body.classList.toggle('nav-collapsed', on);
+  store.set('fde-nav-collapsed', on);
+  $('navCollapse').textContent = on ? '»' : '«';
+});
+$('navCollapse').textContent = document.body.classList.contains('nav-collapsed') ? '»' : '«';
+$('navBurger').addEventListener('click', () => {
+  const on = !document.body.classList.contains('nav-open');
+  document.body.classList.toggle('nav-open', on);
+  $('navBurger').setAttribute('aria-expanded', String(on));
+});
+document.addEventListener('click', (e) => {
+  if (document.body.classList.contains('nav-open') && !e.target.closest('#tabs, #navBurger')) {
+    document.body.classList.remove('nav-open');
+    $('navBurger').setAttribute('aria-expanded', 'false');
+  }
+});
+const FIXED = [['chat', 'Agent główny', 'praca'], ['map', 'Mapa firmy', 'praca'], ['trans', 'Transkrypcja', 'praca'], ['views', 'Wszystkie widoki', 'widoki'], ['new', 'Nowy widok', 'widoki']];
+let palItems = [];
+let palSel = 0;
+const fold = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+function palRender() {
+  const q = fold($('palInput').value.trim());
+  const all = [...FIXED.filter(([p]) => p !== 'trans' || window.matchMedia('(max-width: 820px)').matches).map(([p, t, k]) => ({ p, t, k })),
+    ...S.tabs.map((t) => ({ p: `t:${t.name}`, t: t.title, k: 'widok' }))];
+  palItems = q ? all.filter((x) => q.split(/\s+/).every((w) => fold(x.t).includes(w))) : all;
+  palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
+  $('palList').innerHTML = palItems.length
+    ? palItems.map((x, i) => `<li role="option" data-i="${i}" aria-selected="${i === palSel}"><span>${esc(x.t)}</span><small>${esc(x.k)}</small></li>`).join('')
+    : '<li class="none">Nic nie pasuje</li>';
+  $('palList').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+function palOpen() { $('palette').hidden = false; $('palInput').value = ''; palSel = 0; palRender(); $('palInput').focus(); }
+function palClose() { $('palette').hidden = true; }
+function palGo(i) {
+  const x = palItems[i];
+  if (!x) return;
+  palClose();
+  if (x.p.startsWith('t:')) reopenTab(x.p.slice(2)); else show(x.p);
+}
+$('openPalette').addEventListener('click', palOpen);
+$('palInput').addEventListener('input', () => { palSel = 0; palRender(); });
+$('palInput').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); palSel = Math.min(palSel + 1, palItems.length - 1); palRender(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); palSel = Math.max(palSel - 1, 0); palRender(); }
+  else if (e.key === 'Enter') { e.preventDefault(); palGo(palSel); }
+  else if (e.key === 'Escape') { e.preventDefault(); palClose(); }
+});
+$('palList').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) palGo(Number(li.dataset.i)); });
+$('palette').addEventListener('click', (e) => { if (e.target === $('palette')) palClose(); });
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('palette').hidden) palOpen(); else palClose(); }
+});
+
 function renderTabs(tabs, announce) {
   const fresh = tabs.filter((t) => !S.seenTabs.has(`${t.name}:${t.mtime}`));
   S.tabs = tabs;
@@ -136,9 +217,13 @@ function renderTabs(tabs, announce) {
   const bar = $('agentTabs');
   const panes = $('agentPanes');
   const sel = current();
-  bar.innerHTML = shown.map((t) => `<button class="tab" role="tab" data-p="t:${esc(t.name)}" aria-selected="false" title="${esc(t.title)}"><span class="src">agent</span>${esc(t.title)}<span class="x" role="button" aria-label="Zamknij zakładkę" title="Zamknij (plik zostaje)">×</span></button>`).join('');
+  const freshNames = new Set(fresh.map((t) => t.name));
+  const wasFresh = new Set([...bar.querySelectorAll('.tab.fresh')].map((b) => b.dataset.p.slice(2)));
+  bar.innerHTML = shown.map((t) => `<button class="tab${(announce && freshNames.has(t.name)) || wasFresh.has(t.name) ? ' fresh' : ''}" role="tab" data-p="t:${esc(t.name)}" aria-selected="false" title="${esc(t.title)}"><span class="ic letter">${esc(initials(t.title))}</span><span class="lbl">${esc(t.title)}</span><span class="dot" aria-hidden="true"></span><span class="x" role="button" aria-label="Zamknij zakładkę" title="Zamknij (plik zostaje)">×</span></button>`).join('');
+  $('viewCount').textContent = tabs.length ? String(tabs.length) : '';
+  renderTiles(tabs);
   const keep = new Set(shown.map((t) => `t:${t.name}`));
-  panes.querySelectorAll('.pane').forEach((p) => { if (!keep.has(p.dataset.pane)) p.remove(); });
+  panes.querySelectorAll('.pane').forEach((p) => { if (!keep.has(p.dataset.pane)) { side.delete(scopeOf(p.dataset.pane)); p.remove(); } });
   for (const t of shown) {
     let pane = panes.querySelector(`.pane[data-pane="t:${CSS.escape(t.name)}"]`);
     if (!pane) {
@@ -146,10 +231,12 @@ function renderTabs(tabs, announce) {
       pane.className = 'pane pane-frame';
       pane.dataset.pane = `t:${t.name}`;
       pane.hidden = true;
-      pane.innerHTML = `<div class="framehead"><h3></h3><span class="meta"></span><span class="acts"><button class="btn small" data-act="reload" type="button">Odśwież</button><button class="btn small" data-act="delete" type="button">Usuń plik</button></span></div><iframe sandbox="allow-scripts" title=""></iframe>`;
+      pane.innerHTML = `<div class="framehead"><h3></h3><span class="meta"></span><span class="acts"><button class="btn small" data-act="reload" type="button">Odśwież</button><button class="btn small" data-act="delete" type="button">Usuń plik</button></span></div><div class="frame-wrap"><iframe sandbox="allow-scripts" title=""></iframe></div>`;
       pane.querySelector('[data-act="reload"]').addEventListener('click', () => { pane.querySelector('iframe').src = `/view/tabs/${encodeURIComponent(t.name)}?v=${Date.now()}`; });
       pane.querySelector('[data-act="delete"]').addEventListener('click', () => deleteTab(t.name));
       panes.appendChild(pane);
+      const sc = scopeOf(`t:${t.name}`);
+      if (!side.has(sc)) side.set(sc, new SideChat(sc, pane, t.title));
     }
     pane.querySelector('h3').textContent = t.title;
     pane.querySelector('.meta').textContent = `zakładka agenta · view/tabs/${t.name} · ${new Date(t.mtime * 1000).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
@@ -170,8 +257,125 @@ function renderTabs(tabs, announce) {
   }
 }
 
+// ---------- tab agents: one chat per tab, working only on that tab ----------
+const side = new Map(); // scope -> SideChat
+const scopeOf = (pane) => (pane === 'map' ? 'map' : pane.startsWith('t:') ? `tab-${pane.slice(2).replace(/\.html$/, '')}` : 'main');
+class SideChat {
+  constructor(scope, pane, label, hint, openByDefault = true) {
+    this.scope = scope;
+    this.pending = null;
+    this.loaded = false;
+    this.busy = false;
+    pane.classList.add('has-side');
+    const open = store.get(`fde-side-${scope}`, openByDefault);
+    pane.classList.toggle('side-open', open);
+    const box = document.createElement('aside');
+    box.className = 'side';
+    box.innerHTML = `<header class="side-head"><span class="dot"></span><div class="who"><strong>Agent zakładki</strong><small></small></div><button class="btn ghost small" data-act="hide" type="button" title="Schowaj panel" aria-label="Schowaj panel">⟩</button></header>
+      <div class="side-log"><p class="side-empty"></p></div>
+      <form class="side-form"><textarea rows="2" placeholder="Do agenta tej zakładki…" aria-label="Wiadomość do agenta zakładki"></textarea><div class="side-row"><span class="hint">Enter wysyła</span><button class="btn small" data-act="stop" type="button" hidden>Zatrzymaj</button><button class="btn primary small" type="submit">Wyślij</button></div></form>`;
+    box.querySelector('small').textContent = label;
+    box.querySelector('.side-empty').textContent = hint || 'Ten agent pracuje tylko na tej zakładce. Napisz, co zmienić, np. „dodaj kolumnę ze źródłem” albo „pokaż tylko problemy z wyceną”.';
+    pane.appendChild(box);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'btn small agent-toggle';
+    toggle.innerHTML = '<span class="dot"></span>Agent zakładki';
+    const head = pane.querySelector('.framehead');
+    let acts = head.querySelector('.acts');
+    if (!acts) { acts = document.createElement('span'); acts.className = 'acts'; head.appendChild(acts); }
+    acts.prepend(toggle);
+    this.pane = pane; this.box = box; this.log = box.querySelector('.side-log');
+    this.ta = box.querySelector('textarea'); this.toggleBtn = toggle;
+    const setOpen = (v) => { pane.classList.toggle('side-open', v); store.set(`fde-side-${scope}`, v); if (v) { this.load(); this.ta.focus(); } };
+    toggle.addEventListener('click', () => setOpen(!pane.classList.contains('side-open')));
+    box.querySelector('[data-act="hide"]').addEventListener('click', () => setOpen(false));
+    box.querySelector('[data-act="stop"]').addEventListener('click', () => api('/api/chat/stop', { scope }).catch((e) => toast(e.message)));
+    box.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = this.ta.value.trim();
+      if (!v || this.busy) return;
+      this.ta.value = '';
+      this.load().then(() => api('/api/chat', { text: v, scope })).catch((err) => toast(err.message));
+    });
+    this.ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); box.querySelector('form').requestSubmit(); } });
+    if (open) this.load();
+  }
+  async load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    try {
+      const d = await fetch(`/api/chat?scope=${encodeURIComponent(this.scope)}`).then((r) => r.json());
+      (d.chat || []).forEach((m) => (m.role === 'user' ? this.user(m) : this.agent(m)));
+      if (d.busy) this.start();
+    } catch (e) { this.loaded = false; toast(`Czat zakładki: ${e.message}`); }
+  }
+  add(node) { this.log.querySelector('.side-empty')?.remove(); this.log.appendChild(node); this.log.scrollTop = this.log.scrollHeight; return node; }
+  user(m) { const d = el('msg me', '<div class="bubble"></div>'); d.querySelector('.bubble').textContent = m.text; return this.add(d); }
+  agent(m) {
+    const d = el('msg agent', '<div class="text"></div>');
+    d.querySelector('.text').innerHTML = md(m.text);
+    if (m.error) d.appendChild(el('err', esc(`Błąd: ${m.error}`)));
+    if (m.cost != null) d.appendChild(el('foot', esc(`${hhmm(m.at)} · ok. $${Number(m.cost).toFixed(3)}`)));
+    return this.add(d);
+  }
+  start() {
+    if (!this.pending) this.pending = { el: this.add(el('msg agent', '<div class="text"></div><div class="trace"><span class="run">Myślę…</span></div>')), text: '' };
+    this.setBusy(true);
+  }
+  setBusy(b) {
+    this.busy = b;
+    this.box.querySelector('[data-act="stop"]').hidden = !b;
+    this.box.querySelector('[type="submit"]').disabled = b;
+    this.toggleBtn.classList.toggle('working', b);
+    document.querySelector(`.tab[data-p="${CSS.escape(this.pane.dataset.pane)}"]`)?.classList.toggle('working', b);
+    this.box.classList.toggle('working', b);
+  }
+  onUser(m) { if (!this.loaded) { this.setBusy(true); return; } this.user(m); this.start(); }
+  onDelta(d) {
+    if (!this.loaded) return;
+    this.start();
+    this.pending.text += d.text;
+    this.pending.el.querySelector('.text').innerHTML = md(visibleText(this.pending.text));
+    this.log.scrollTop = this.log.scrollHeight;
+  }
+  onTool(t) {
+    if (!this.loaded) return;
+    this.start();
+    const tr = this.pending.el.querySelector('.trace');
+    tr.querySelector('.run')?.classList.remove('run');
+    const line = document.createElement('span');
+    line.className = 'run';
+    line.textContent = `${t.name}${t.detail ? ` · ${t.detail}` : ''}`;
+    tr.appendChild(line);
+    while (tr.children.length > 3) tr.firstChild.remove();
+  }
+  onDone(m) {
+    if (this.pending) this.pending.el.remove();
+    this.pending = null;
+    if (this.loaded) this.agent(m);
+    this.setBusy(false);
+  }
+}
+function sideFor(scope) { return side.get(scope); }
+
+// The map runs in a sandboxed frame without the API token: it asks here, we write through the API.
+let mapEdit = false;
+window.addEventListener('message', async (ev) => {
+  const d = ev.data;
+  if (ev.source !== $('mapFrame').contentWindow || !d || typeof d !== 'object') return;
+  if (d.fde === 'edit') { mapEdit = !!d.on; return; }
+  if (d.fde !== 'link') return;
+  const reply = (r) => { try { ev.source.postMessage({ fde: 'link-result', id: d.id, ...r }, '*'); } catch { /* frame reloaded */ } };
+  try {
+    await api('/api/links', { op: d.op, from: d.from, rel: d.rel, to: d.to });
+    reply({ ok: true });
+    toast(d.op === 'add' ? 'Połączenie dodane do modelu.' : 'Połączenie usunięte z modelu.');
+  } catch (e) { reply({ ok: false, error: e.message }); toast(`Połączenie: ${e.message}`); }
+});
+
 function reloadMap() {
-  $('mapFrame').src = `/view/index.html?v=${Date.now()}`;
+  $('mapFrame').src = `/view/index.html?v=${Date.now()}${mapEdit ? '#edit' : ''}`;
   $('mapMeta').textContent = `z modelu w folderze klienta · odświeżona ${new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
@@ -304,7 +508,7 @@ function showPartial(text) {
 function emptyTranscript() {
   for (const box of [$('lines'), $('linesPhone')]) box.innerHTML = '<p class="empty">Zaznacz zgodę rozmówców i kliknij „nagrywaj”. Tekst pojawi się tutaj na bieżąco.</p>';
 }
-const STT_LABEL = { connecting: 'łączę…', reconnecting: 'łączę ponownie…', live: 'ElevenLabs · na żywo', failed: 'transkrypcja niedostępna', stopped: 'zatrzymana' };
+const STT_LABEL = { connecting: 'łączę…', reconnecting: 'łączę ponownie…', live: 'na żywo', failed: 'transkrypcja niedostępna', stopped: 'zatrzymana' };
 function sttState(s) {
   const el2 = $('sttStatus');
   el2.textContent = STT_LABEL[s.status] || s.status;
@@ -315,8 +519,16 @@ function sttState(s) {
 
 // ---------- recording ----------
 let local = null; // { stamp, stream, mr, stt, t0, chain, clock }
+function setLive(hidden) {
+  document.body.classList.toggle('live-hidden', hidden);
+  store.set('fde-live-hidden', hidden);
+}
+setLive(store.get('fde-live-hidden', false));
+$('liveHide').addEventListener('click', () => setLive(true));
+$('liveShow').addEventListener('click', () => setLive(false));
 function setRecUi() {
   const on = !!local;
+  $('liveShow').classList.toggle('rec', !!local || !!S.recording);
   const elsewhere = !local && !!S.recording;
   $('rec').classList.toggle('off', !on);
   $('rec').setAttribute('aria-pressed', String(on));
@@ -484,6 +696,8 @@ async function load() {
   st.tabs.forEach((t) => S.seenTabs.add(`${t.name}:${t.mtime}`));
   renderTabs(st.tabs, false);
   if ($('mapFrame').src !== 'about:blank' || st.map) reloadMap();
+  if (!side.has('map')) side.set('map', new SideChat('map', document.querySelector('.pane[data-pane="map"]'), 'Mapa firmy · połączenia w modelu', 'Ten agent zmienia tylko połączenia między węzłami modelu i odświeża mapę. Np. „połącz kierownika sklepu z systemem e-commerce jako użytkownika” albo „które systemy nie mają właściciela?”. Nowe osoby, systemy i liczby dodaje agent główny.', false));
+  for (const sc of st.busy_scopes || []) if (sc !== 'main') sideFor(sc)?.start();
   setRecUi();
   if (document.fonts) document.fonts.ready.then(scrollChat);
   requestAnimationFrame(scrollChat);
@@ -505,14 +719,19 @@ function connect() {
   });
   es.addEventListener('error', () => { broken = true; });
   const on = (name, fn) => es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
-  on('chat_user', (m) => { userMsg(m); startPending(); });
-  on('chat_delta', (d) => {
+  const routed = (fn) => (d) => {
+    const sc = d.scope || 'main';
+    if (sc !== 'main') { const c = sideFor(sc); if (c) fn.side(c, d); return; }
+    fn.main(d);
+  };
+  on('chat_user', routed({ side: (c, m) => c.onUser(m), main: (m) => { userMsg(m); startPending(); } }));
+  on('chat_delta', routed({ side: (c, d) => c.onDelta(d), main: (d) => {
     if (!pending) startPending();
     pending.text += d.text;
     pending.el.querySelector('.text').innerHTML = md(visibleText(pending.text));
     scrollChat();
-  });
-  on('chat_tool', (t) => {
+  } }));
+  on('chat_tool', routed({ side: (c, t) => c.onTool(t), main: (t) => {
     if (!pending) startPending();
     const tr = pending.el.querySelector('.trace');
     tr.querySelector('.run')?.classList.remove('run');
@@ -522,8 +741,8 @@ function connect() {
     tr.appendChild(line);
     while (tr.children.length > 4) tr.firstChild.remove();
     scrollChat();
-  });
-  on('chat_done', (m) => {
+  } }));
+  on('chat_done', routed({ side: (c, m) => c.onDone(m), main: (m) => {
     if (pending) {
       const cards = [...chat.querySelectorAll('.card')].filter((c) => (m.cards || []).includes(c.dataset.id));
       pending.el.remove();
@@ -532,7 +751,7 @@ function connect() {
       cards.forEach((c) => add(c));
     } else agentMsg(m);
     setBusy(false);
-  });
+  } }));
   on('card', upsertCard);
   on('tabs', (tabs) => renderTabs(tabs, true));
   on('map', () => reloadMap());
