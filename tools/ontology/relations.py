@@ -23,6 +23,23 @@ RELATION_ENDPOINTS = {
     RELATIONS.HAS_VALUE: ({TYPES.PROBLEM}, {TYPES.VALUE}),
 }
 
+_MONEY_ENDS = {'company', 'service', 'department', 'process', 'system'}
+# Allowed Entity categories per side; checked only when every Entity on the edge has a specific category.
+CATEGORY_ENDPOINTS = {
+    RELATIONS.PART_OF: ({'company', 'department', 'process', 'service', 'system'}, {'company', 'department', 'process'}),
+    RELATIONS.WORKS_IN: ({'person'}, {'department', 'company'}),
+    RELATIONS.OWNS: ({'person'}, {'process', 'system', 'service', 'metric'}),
+    RELATIONS.DECIDES_ON: ({'person'}, {'process', 'system', 'money_flow'}),
+    RELATIONS.USES: ({'process', 'person', 'department'}, {'system'}),
+    RELATIONS.FEEDS: ({'system', 'process'}, {'system', 'process'}),
+    RELATIONS.DELIVERS: ({'process', 'department'}, {'service'}),
+    RELATIONS.MEASURES: ({'metric'}, {'process', 'service', 'department', 'money_flow'}),
+    RELATIONS.FROM: ({'money_flow'}, _MONEY_ENDS),
+    RELATIONS.TO: ({'money_flow'}, _MONEY_ENDS),
+    RELATIONS.AFFECTS: (set(), {'process', 'department', 'service', 'system', 'money_flow', 'person', 'company'}),
+    RELATIONS.CAUSED_BY: (set(), {'process', 'system'}),
+}
+
 
 class DomainRelation:
     @staticmethod
@@ -62,3 +79,15 @@ def validate_first_hand(first_hand):
 def validate_endpoints(source, target, relation):
     if not RELATION_POLICIES[relation].valid_endpoints(relation, (source.type,), (target.type,)):
         raise ValueError(f'Invalid endpoints for {relation}: {source.type} -> {target.type}')
+
+
+def validate_categories(source, target, relation):
+    entities = [(node.properties.get('category'), allowed)
+                for node, allowed in zip((source, target), CATEGORY_ENDPOINTS.get(relation, ()))
+                if node.type == TYPES.ENTITY]
+    if any(category in (None, 'object') for category, _ in entities):
+        return  # plain concepts, for example from Steering Center, can stand on either side
+    if any(category not in allowed for category, allowed in entities):
+        ends = ' -> '.join(str(node.properties['category'] if node.type == TYPES.ENTITY else node.type)
+                           for node in (source, target))
+        raise ValueError(f'Invalid categories for {relation}: {ends}')

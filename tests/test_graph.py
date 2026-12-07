@@ -308,6 +308,21 @@ class GraphTest(unittest.TestCase):
             problem = self.add('Rework', TYPES.PROBLEM)
             self.link(problem, system, RELATIONS.USES)
 
+    def test_categories_limit_edges_only_when_every_entity_has_one(self):
+        person, system = self.add('Ada', TYPES.ENTITY, category='person'), self.add('ERP', TYPES.ENTITY, category='system')
+        plain, marked = self.add('Order', TYPES.ENTITY), self.add('Invoice', TYPES.ENTITY, category='object')
+        metric, problem = self.add('Rate', TYPES.ENTITY, category='metric'), self.add('Rework', TYPES.PROBLEM)
+        for start, end, relation, ends in ((system, person, RELATIONS.USES, 'system -> person'),
+                                           (problem, metric, RELATIONS.AFFECTS, 'problem -> metric')):
+            with self.subTest(relation=relation), self.assertRaisesRegex(ValueError, f'Invalid categories for .*: {ends}'):
+                self.link(start, end, relation)
+        for start, end, relation in ((person, system, RELATIONS.USES), (plain, system, RELATIONS.USES),
+                                     (system, marked, RELATIONS.FEEDS), (problem, plain, RELATIONS.AFFECTS)):
+            self.link(start, end, relation)
+        with self.assertRaisesRegex(ValueError, 'Invalid categories for USES'):
+            self.graph.update_node(system.id, {'category': 'person'})
+        self.assertEqual(self.graph.find_nodes(name='ERP'), [system])
+
     def test_link_policy_validation_order_and_special_arguments(self):
         person, system = self.add('Ada', TYPES.ENTITY, category='person'), self.add('ERP', TYPES.ENTITY, category='system')
         problem = self.add('Rework', TYPES.PROBLEM)

@@ -15,7 +15,7 @@ from ..ontology.nodes.base import RESERVED, REVIEW
 from ..ontology.nodes.entity import DATA_SOURCE_KINDS, ENTITY_CATEGORIES, ENTITY_KINDS
 from ..ontology.nodes.evidence import SOURCE_KINDS
 from ..ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
-from ..ontology.relations import RELATION_ENDPOINTS
+from ..ontology.relations import CATEGORY_ENDPOINTS, RELATION_ENDPOINTS
 from ..ontology.sc import entity_data_sources, has_sc_ontology, read_sc_from_graph
 from ..workflow import EngagementWorkflow
 from .reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
@@ -88,6 +88,10 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
             'types': [str(kind) for kind in TYPES],
             'relations': {str(relation): {'source_types': sorted(starts), 'target_types': sorted(ends)}
                           for relation, (starts, ends) in RELATION_ENDPOINTS.items()},
+            'entity_categories': {
+                'rule': 'Checked when every Entity on the edge has a category other than object.',
+                **{str(relation): {'source': sorted(starts), 'target': sorted(ends)}
+                   for relation, (starts, ends) in CATEGORY_ENDPOINTS.items()}},
             'identity': 'Immutable UUID string; name is mutable and non-unique. Creation never merges names.',
             'metadata': {
                 'reserved': sorted(RESERVED),

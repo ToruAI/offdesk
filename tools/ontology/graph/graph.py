@@ -15,6 +15,7 @@ from ..nodes.valuation import ValueOwnershipRelation
 from ..relations import (
     RELATION_POLICIES,
     ScStructuralRelation,
+    validate_categories,
     validate_endpoints,
     validate_first_hand,
 )
@@ -156,6 +157,7 @@ class Graph:
         with self._transaction():
             node, destination = self._get(source), self._get(target)
             validate_endpoints(node, destination, relation)
+            validate_categories(node, destination, relation)
             evidence_id = policy.evidence_id(target, source_id, quote, first_hand)
             if policy is ValueOwnershipRelation:
                 self._value_slot(source, destination.properties['kind'], target)
@@ -189,14 +191,15 @@ class Graph:
             updated = current.updated(changes)
             if isinstance(current, SourceNode):
                 self._source_update(current, updated)
-            if updated.type != current.type:
+            if (updated.type, updated.properties.get('category')) != (current.type, current.properties.get('category')):
                 for row in self.query(
                     'MATCH (a)-[r]->(b) WHERE a.id = $id OR b.id = $id '
                     'RETURN a, b, type(r) AS relation', {'id': node},
                 ):
                     a, b = node_from_record(row['a']), node_from_record(row['b'])
-                    validate_endpoints(updated if a.id == node else a,
-                                       updated if b.id == node else b, RELATIONS(row['relation']))
+                    ends = (updated if a.id == node else a, updated if b.id == node else b)
+                    validate_endpoints(*ends, RELATIONS(row['relation']))
+                    validate_categories(*ends, RELATIONS(row['relation']))
             if isinstance(updated, ValueNode):
                 self._value_update(updated)
             rows = self.query(

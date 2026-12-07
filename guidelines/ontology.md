@@ -303,7 +303,7 @@ The client has one graph. Steering Center's `Entity` and `DataSource` are the sa
 
 Relation names are uppercase; `tools/ontology/relations.py` owns the allowed endpoint types. Each domain edge requires `source_id` and a quote from that source's body; on `STEMS_FROM` and `JOINS` evidence is optional. Set `first_hand=True` only for direct testimony; owner and decider readiness requires first-hand evidence.
 
-The API checks node types, not categories: `person → department` below is the meaning to follow, and the code accepts any Entity → Entity.
+Categories are checked when every Entity on the edge has one: `system USES person` is rejected, also when `update_node` changes a category. An Entity without a category, or with `object`, is accepted on either side.
 
 | Relation | From → to | Meaning |
 |---|---|---|
@@ -311,15 +311,15 @@ The API checks node types, not categories: `person → department` below is the 
 | `JOINS` | DataSource (join) → DataSource (table) | Tables a join connects |
 | `PART_OF` | company/department/process/service/system → company/department/process; DataSource (column) → DataSource (table) | Membership |
 | `WORKS_IN` | person → department/company | Workplace |
-| `OWNS` | person → any Entity, problem, trial | Responsibility |
-| `DECIDES_ON` | person → any Entity, problem, solution, trial | Decision authority |
+| `OWNS` | person → process/system/service/metric, problem, trial | Responsibility |
+| `DECIDES_ON` | person → process/system/money_flow, problem, solution, trial | Decision authority |
 | `USES` | process/person/department → system | Tool use |
 | `FEEDS` | system/process → system/process | Data or work flow |
 | `DELIVERS` | process/department → service | Service delivery |
-| `MEASURES` | metric → any Entity, problem, trial | Measurement target |
-| `FROM`, `TO` | relationship Entity or money_flow → Entity | Endpoints |
-| `AFFECTS` | problem → any Entity, DataSource | Impact |
-| `CAUSED_BY` | problem → problem, any Entity, DataSource | Cited causal claim, not proof |
+| `MEASURES` | metric → process/service/department/money_flow, problem, trial | Measurement target |
+| `FROM`, `TO` | money_flow → company/service/department/process/system; relationship Entity → Entity | Endpoints |
+| `AFFECTS` | problem → any Entity except metric, DataSource | Impact |
+| `CAUSED_BY` | problem → problem, process/system, DataSource | Cited causal claim, not proof |
 | `ADDRESSES` | solution → problem | Proposed remedy |
 | `TESTS` | trial → solution | Trial target |
 | `SOURCED_FROM` | Any non-source node → source | Citation with `quote` |
