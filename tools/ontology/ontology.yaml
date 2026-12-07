@@ -1,62 +1,49 @@
-# Ontology Graph Spec document for every client graph. Graph writers store it
-# in <client>/graph/ with db.ontology.set; read it with Graph.ontology().
+# Unified Ontology Graph Spec document for every client graph (Steering Center core + FDE discovery).
+# Graph writers store it in <client>/graph/ with db.ontology.set; read it with Graph.ontology().
 # tests.test_graph checks it against enums.py, relations.py and the node rules.
 schema: https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json
 id: fde-company-graph
-version: "1"
+version: "2"
 description: >-
-  Model of a client company: organisation, processes, systems, money, problems
-  with separate value components, and the evidence every claim cites. Every
-  node carries the shared FdeNode label and exactly one lowercase type label.
-  Write through the Graph authoring API; raw Cypher bypasses its validation.
+  Unified client company graph shared by Steering Center and FDE: business concepts
+  (Entity) grounded in data or documents (DataSource), plus FDE discovery overlay
+  (problems, separate value components, solutions, trials, and evidence sources).
+  Every node carries the shared FdeNode label and exactly one type label.
+  Write through the Graph authoring API or tools.sc_sync; raw Cypher bypasses validation.
 nodes:
   FdeNode:
     label: FdeNode
     description: Shared label of every node. Relationships that allow several types name this node; their allowed types are in extensions.custom.
     properties:
       id: {type: STRING, key: true, description: Immutable UUID identity.}
-      name: {type: STRING, must_exist: true, description: "Display text; mutable and not unique."}
+      name: {type: STRING, must_exist: true, description: "Display text; unique only on DataSource. Entity names may repeat."}
       review: {type: STRING, must_exist: true, one_of: [proposed, approved, rejected], description: FDE acceptance into the model; does not confirm a number.}
       aliases: {type: LIST<STRING>, description: Alternative names.}
-  company:
-    labels: {identifier: company, implied: [FdeNode]}
-    description: Client or related company.
-  department:
-    labels: {identifier: department, implied: [FdeNode]}
-    description: Part of an organisation.
+  Entity:
+    labels: {identifier: Entity, implied: [FdeNode]}
+    description: >-
+      Business concept shared with Steering Center (thing or relationship). Optional FDE category
+      marks operational roles (company, department, person, process, system, service, metric, money_flow, object).
     properties:
+      kind: {type: STRING, must_exist: true, one_of: [thing, relationship]}
+      description: {type: STRING, description: What the concept means and how to read its data.}
+      category: {type: STRING, one_of: [company, department, person, process, system, service, metric, money_flow, object]}
       summary: {type: STRING}
-  person:
-    labels: {identifier: person, implied: [FdeNode]}
-    description: First name and role only; no surnames or contact data.
-    properties:
       role: {type: STRING}
       influence: {type: STRING, description: decider / user / blocker / informant}
-  process:
-    labels: {identifier: process, implied: [FdeNode]}
-    description: Repeated work.
-    properties:
       journey_step: {type: STRING}
-      summary: {type: STRING}
-  system:
-    labels: {identifier: system, implied: [FdeNode]}
-    description: Software, spreadsheet, or tool.
+      access: {type: STRING, description: How a system is reached; never credentials.}
+      definition: {type: STRING, description: "Metric numerator, denominator, and period."}
+  DataSource:
+    labels: {identifier: DataSource, implied: [FdeNode]}
+    description: >-
+      Factual basis in client data or documents shared with Steering Center
+      (table, column, document, or join). Columns of a table are read from the database, not stored here.
     properties:
-      kind: {type: STRING}
-      access: {type: STRING, description: How it is reached; never credentials.}
-  service:
-    labels: {identifier: service, implied: [FdeNode]}
-    description: What the client sells.
-    properties:
-      summary: {type: STRING}
-  metric:
-    labels: {identifier: metric, implied: [FdeNode]}
-    description: A tracked number.
-    properties:
-      definition: {type: STRING, description: "Numerator, denominator, and period."}
-  money_flow:
-    labels: {identifier: money_flow, implied: [FdeNode]}
-    description: Money entering or leaving; endpoints are FROM and TO edges.
+      kind: {type: STRING, must_exist: true, one_of: [table, column, document, join]}
+      description: {type: STRING}
+      location: {type: STRING, description: "document only: where it is kept."}
+      "on": {type: STRING, description: "join only, required: the exact SQL join condition."}
   problem:
     labels: {identifier: problem, implied: [FdeNode]}
     description: Cost or lost revenue. Numeric components are separate value nodes.
@@ -104,117 +91,107 @@ nodes:
       verified_by: {type: STRING, description: Required when confirmed; distinct from author.}
       verification_source: {type: STRING, description: Source UUID; required when confirmed.}
       verification_quote: {type: STRING, description: Required when confirmed.}
-  DataSource:
-    label: DataSource
-    description: >-
-      Steering Center ontology layer: factual basis in the client's data or documents
-      (table, column, document, or join). Keyed by unique name; synced via tools.sc_sync.
-    properties:
-      name: {type: STRING, key: true, description: "Unique among DataSources. A table is named as in the database."}
-      kind: {type: STRING, must_exist: true, one_of: [table, column, document, join]}
-      description: {type: STRING}
-      location: {type: STRING, description: "document only: where it is kept."}
-      "on": {type: STRING, description: "join only, required: the exact SQL join condition."}
-  Entity:
-    label: Entity
-    description: >-
-      Steering Center ontology layer: business concept (thing or relationship) grounded
-      in exactly one DataSource. Keyed by unique name; synced via tools.sc_sync.
-    properties:
-      name: {type: STRING, key: true, description: Unique among Entities; the client's own term.}
-      kind: {type: STRING, must_exist: true, one_of: [thing, relationship]}
-      description: {type: STRING, must_exist: true, description: What the concept means and how to read its data.}
 relationships:
+  STEMS_FROM:
+    type: STEMS_FROM
+    description: DataSource grounding an Entity (one or more allowed in the unified graph).
+    from: {node: Entity}
+    to: {node: DataSource}
+    extensions: {custom: {from: [Entity], to: [DataSource]}}
+  JOINS:
+    type: JOINS
+    description: A join DataSource connects two or more table DataSources.
+    from: {node: DataSource}
+    to: {node: DataSource}
+    extensions: {custom: {from: [DataSource], to: [DataSource]}}
   PART_OF:
     type: PART_OF
-    description: Organisational membership.
+    description: Column belongs to table (DataSource -> DataSource) or organisational membership (Entity -> Entity).
     from: {node: FdeNode}
     to: {node: FdeNode}
     properties:
-      source_id: {type: STRING, must_exist: true, description: UUID of the evidence source.}
-      quote: {type: STRING, must_exist: true, description: Text found in that source's body.}
-      first_hand: {type: BOOLEAN, must_exist: true, description: True only for direct testimony.}
+      source_id: {type: STRING, description: UUID of the evidence source (FDE links).}
+      quote: {type: STRING, description: Text found in that source's body (FDE links).}
+      first_hand: {type: BOOLEAN, description: True only for direct testimony.}
     extensions:
       custom:
-        from: [company, department, process, service, system]
-        to: [company, department, process]
+        from: [DataSource, Entity]
+        to: [DataSource, Entity]
+  FROM:
+    type: FROM
+    description: Start Entity of a relationship Entity or money flow.
+    from: {node: Entity}
+    to: {node: Entity}
+    extensions: {custom: {from: [Entity], to: [Entity]}}
+  TO:
+    type: TO
+    description: End Entity of a relationship Entity or money flow.
+    from: {node: Entity}
+    to: {node: Entity}
+    extensions: {custom: {from: [Entity], to: [Entity]}}
   WORKS_IN:
     type: WORKS_IN
-    description: Workplace.
-    from: {node: person}
-    to: {node: FdeNode}
+    description: Workplace (person -> department or company).
+    from: {node: Entity}
+    to: {node: Entity}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [person], to: [company, department]}}
+    extensions: {custom: {from: [Entity], to: [Entity]}}
   OWNS:
     type: OWNS
     description: Responsibility.
-    from: {node: person}
+    from: {node: Entity}
     to: {node: FdeNode}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [person], to: [metric, problem, process, service, system, trial]}}
+    extensions: {custom: {from: [Entity], to: [Entity, problem, trial]}}
   DECIDES_ON:
     type: DECIDES_ON
     description: Decision authority.
-    from: {node: person}
+    from: {node: Entity}
     to: {node: FdeNode}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [person], to: [money_flow, problem, process, solution, system, trial]}}
+    extensions: {custom: {from: [Entity], to: [Entity, problem, solution, trial]}}
   USES:
     type: USES
     description: Tool use.
-    from: {node: FdeNode}
-    to: {node: system}
+    from: {node: Entity}
+    to: {node: Entity}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [department, person, process], to: [system]}}
+    extensions: {custom: {from: [Entity], to: [Entity]}}
   FEEDS:
     type: FEEDS
     description: Data or work flow.
-    from: {node: FdeNode}
-    to: {node: FdeNode}
+    from: {node: Entity}
+    to: {node: Entity}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [process, system], to: [process, system]}}
+    extensions: {custom: {from: [Entity], to: [Entity]}}
   DELIVERS:
     type: DELIVERS
     description: Service delivery.
-    from: {node: FdeNode}
-    to: {node: service}
+    from: {node: Entity}
+    to: {node: Entity}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [department, process], to: [service]}}
+    extensions: {custom: {from: [Entity], to: [Entity]}}
   MEASURES:
     type: MEASURES
     description: Measurement target.
-    from: {node: metric}
+    from: {node: Entity}
     to: {node: FdeNode}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [metric], to: [department, money_flow, problem, process, service, trial]}}
-  FROM:
-    type: FROM
-    description: Where a money flow starts.
-    from: {node: money_flow}
-    to: {node: FdeNode}
-    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [money_flow], to: [company, department, process, service, system]}}
-  TO:
-    type: TO
-    description: Where a money flow ends.
-    from: {node: money_flow}
-    to: {node: FdeNode}
-    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [money_flow], to: [company, department, process, service, system]}}
+    extensions: {custom: {from: [Entity], to: [Entity, problem, trial]}}
   AFFECTS:
     type: AFFECTS
-    description: Impact of a problem.
+    description: Impact of a problem on an Entity or DataSource.
     from: {node: problem}
     to: {node: FdeNode}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [problem], to: [company, department, money_flow, person, process, service, system]}}
+    extensions: {custom: {from: [problem], to: [DataSource, Entity]}}
   CAUSED_BY:
     type: CAUSED_BY
     description: Cited causal claim, not proof.
     from: {node: problem}
     to: {node: FdeNode}
     properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
-    extensions: {custom: {from: [problem], to: [problem, process, system]}}
+    extensions: {custom: {from: [problem], to: [DataSource, Entity, problem]}}
   ADDRESSES:
     type: ADDRESSES
     description: Proposed remedy.
@@ -238,7 +215,7 @@ relationships:
       quote: {type: STRING, must_exist: true, description: Text found in the source body.}
     extensions:
       custom:
-        from: [company, department, metric, money_flow, person, problem, process, service, solution, system, trial, value]
+        from: [DataSource, Entity, problem, solution, trial, value]
         to: [source]
   HAS_VALUE:
     type: HAS_VALUE
@@ -246,24 +223,3 @@ relationships:
     from: {node: problem}
     to: {node: value}
     extensions: {custom: {from: [problem], to: [value]}}
-  STEMS_FROM:
-    type: STEMS_FROM
-    description: "Steering Center layer: the one DataSource that grounds an Entity."
-    from: {node: Entity}
-    to: {node: DataSource}
-  JOINS:
-    type: JOINS
-    description: "Steering Center layer: a join DataSource connects two or more table DataSources."
-    from: {node: DataSource}
-    to: {node: DataSource}
-  MAPS_TO:
-    type: MAPS_TO
-    description: Bridge from an FDE discovery node to a Steering Center Entity or DataSource.
-    from: {node: FdeNode}
-    to: {node: Entity}
-    properties:
-      note: {type: STRING, description: Optional mapping note.}
-    extensions:
-      custom:
-        from: [company, department, metric, money_flow, person, problem, process, service, solution, system, trial]
-        to: [DataSource, Entity]

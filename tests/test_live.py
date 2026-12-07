@@ -34,7 +34,7 @@ class WorkspaceLiveTests(unittest.TestCase):
                 'kind': 'fde_note', 'date': '2026-11-14',
                 'provenance': 'Test workspace notes', 'body': 'Acme. Second. Forbidden.',
             })
-            graph.add_node('Acme', TYPES.COMPANY, {}, source=source.id, quote='Acme')
+            graph.add_node('Acme', TYPES.ENTITY, {'category': 'company'}, source=source.id, quote='Acme')
             return source.id
 
     def test_missing_store_stays_absent(self):
@@ -48,9 +48,9 @@ class WorkspaceLiveTests(unittest.TestCase):
         source = self.create_graph()
         before = workspace.revision(self.client)
         with workspace.open_graph(self.client) as graph:
-            self.assertEqual(graph.query('MATCH (n:company) RETURN n.name AS name')[0]['name'], 'Acme')
+            self.assertEqual(graph.query('MATCH (n:Entity) RETURN n.name AS name')[0]['name'], 'Acme')
             with self.assertRaises(Exception):
-                graph.add_node('Forbidden', TYPES.COMPANY, {}, source=source, quote='Forbidden')
+                graph.add_node('Forbidden', TYPES.ENTITY, {'category': 'company'}, source=source, quote='Forbidden')
         workspace.stage(self.client)
         workspace.gaps(self.client)
         self.assertEqual(workspace.revision(self.client), before)
@@ -59,7 +59,7 @@ class WorkspaceLiveTests(unittest.TestCase):
         (root / 'test.lock').write_text('ephemeral')
         self.assertEqual(workspace.revision(self.client), before)
         with Graph(root) as graph:
-            graph.add_node('Second', TYPES.COMPANY, {}, source=source, quote='Second')
+            graph.add_node('Second', TYPES.ENTITY, {'category': 'company'}, source=source, quote='Second')
         self.assertNotEqual(workspace.revision(self.client), before)
         self.assertGreater(workspace.last_modified(self.client), 0)
         shutil.rmtree(root)
@@ -71,12 +71,12 @@ class WorkspaceLiveTests(unittest.TestCase):
                 'kind': 'fde_note', 'date': '2026-11-14',
                 'provenance': 'Test workspace notes', 'body': 'Acme.',
             })
-            graph.add_node('Acme', TYPES.COMPANY, {}, source=source.id, quote='Acme')
+            graph.add_node('Acme', TYPES.ENTITY, {'category': 'company'}, source=source.id, quote='Acme')
             result = subprocess.run(
                 [sys.executable, '-c',
                  'from pathlib import Path\nfrom tools import workspace\nimport sys\n'
                  'with workspace.open_graph(Path(sys.argv[1])) as graph:\n'
-                 ' assert graph.query("MATCH (n:company) RETURN n.name AS name")[0]["name"] == "Acme"\n',
+                 ' assert graph.query("MATCH (n:Entity) RETURN n.name AS name")[0]["name"] == "Acme"\n',
                  str(self.client)], cwd=server.FRAMEWORK, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -107,7 +107,7 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.app.poll(last)
         self.assertFalse(self.app.hub.send.called)
         with Graph(workspace.graph_path(self.client)) as graph:
-            graph.add_node('Second', TYPES.COMPANY, {}, source=source, quote='Second')
+            graph.add_node('Second', TYPES.ENTITY, {'category': 'company'}, source=source, quote='Second')
         old_revision = last['model']
         with patch.object(self.app, 'render_map', return_value=False):
             self.app.poll(last)

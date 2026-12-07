@@ -55,10 +55,10 @@ class GraphCLIContract(unittest.TestCase):
                 graph.update_node(node.id, {'review': 'approved'})
                 return node.id
 
-            self.company = add('Client', TYPES.COMPANY)
-            self.process = add('Installation', TYPES.PROCESS, journey_step=1, body='The full process description.')
-            self.system = add('Schedule', TYPES.SYSTEM, access='CSV export')
-            self.owner = add('Owner', TYPES.PERSON, influence='decider')
+            self.company = add('Client', TYPES.ENTITY, category='company')
+            self.process = add('Installation', TYPES.ENTITY, category='process', journey_step=1, body='The full process description.')
+            self.system = add('Schedule', TYPES.ENTITY, category='system', access='CSV export')
+            self.owner = add('Owner', TYPES.ENTITY, category='person', influence='decider')
             self.problem = add('Returns', TYPES.PROBLEM, kind='persistent',
                                baseline='No repeat visits', unit_of_occurrence='One return visit',
                                symptom='Customers call us back.')

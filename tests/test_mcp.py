@@ -22,7 +22,7 @@ from tools.ontology.graph import Graph
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 TOOLS = {'get_schema', 'find_nodes', 'get_context', 'get_sources', 'inspect', 'get_sc_ontology',
-         'add_node', 'add_value', 'link_node', 'update_node', 'link_to_sc'}
+         'add_node', 'add_value', 'link_node', 'update_node'}
 BODY = 'Acme employs Ada. Delays cost 10 to 20 PLN. Ada owns Delays. Another quote.'
 
 
@@ -116,16 +116,16 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 'kind': 'interview', 'body': BODY, 'date': '2026-11-14', 'provenance': 'Visit',
             })
             source = await self.source(session)
-            await self.error(session, 'add_node', 'source and quote', name='Acme', type='company', meta={})
-            await self.error(session, 'add_node', 'quote found', name='Acme', type='company',
-                             meta={}, source=source, quote='Invented evidence')
-            company = await self.entity(session, source, 'Acme', 'company', aliases=['ALTERNATE'])
-            other = await self.entity(session, source, 'Acme', 'company')
+            await self.error(session, 'add_node', 'source and quote', name='Acme', type='Entity', meta={'category': 'company'})
+            await self.error(session, 'add_node', 'quote found', name='Acme', type='Entity',
+                             meta={'category': 'company'}, source=source, quote='Invented evidence')
+            company = await self.entity(session, source, 'Acme', 'Entity', category='company', aliases=['ALTERNATE'])
+            other = await self.entity(session, source, 'Another quote', 'Entity', category='company')
             self.assertNotEqual(company, other)
-            found = await self.call(session, 'find_nodes', name='alternate', type='company')
+            found = await self.call(session, 'find_nodes', name='alternate', type='Entity')
             self.assertEqual([node['id'] for node in found['nodes']], [company])
-            page = await self.call(session, 'find_nodes', type='company', limit=1)
-            next_page = await self.call(session, 'find_nodes', type='company', limit=1, offset=page['next_offset'])
+            page = await self.call(session, 'find_nodes', type='Entity', limit=1)
+            next_page = await self.call(session, 'find_nodes', type='Entity', limit=1, offset=page['next_offset'])
             self.assertEqual({page['nodes'][0]['id'], next_page['nodes'][0]['id']}, {company, other})
             self.assertIsNone(next_page['next_offset'])
             source_page = await self.call(session, 'get_sources', nodes=[source])
@@ -139,10 +139,10 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             await self.error(session, 'add_value', 'already has', problem=problem, kind='annual_loss',
                              meta={'low': 1, 'high': 2, 'unit': 'PLN', 'author': 'agent', 'basis': 'estimate'},
                              source=source, quote='10 to 20 PLN')
-            person = await self.entity(session, source, 'Ada', 'person')
+            person = await self.entity(session, source, 'Ada', 'Entity', category='person')
             await self.call(session, 'link_node', source=person, target=problem, relation='OWNS',
                             source_id=source, quote='Ada owns Delays', first_hand=True)
-            await self.error(session, 'link_node', 'Invalid endpoints', source=company, target=problem,
+            await self.error(session, 'link_node', 'Invalid endpoints', source=problem, target=company,
                              relation='OWNS', source_id=source, quote='Acme')
             await self.error(session, 'link_node', 'quote found', source=person, target=problem,
                              relation='OWNS', source_id=source, quote='Unstated ownership')
@@ -178,7 +178,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                             {'verdict': 'confirmed'}, {'verified_by': 'FDE'},
                             {'verification_source': source}, {'verification_quote': '10 to 20 PLN'}):
                 await self.error(session, 'update_node', 'Agents cannot', node=value, changes=changes)
-            await self.error(session, 'add_node', 'Agents cannot', name='Acme', type='company',
+            await self.error(session, 'add_node', 'Agents cannot', name='Acme', type='Entity',
                              meta={'review': 'approved'}, source=source, quote='Acme')
             await self.error(session, 'add_value', 'Agents cannot', problem=problem, kind='frequency',
                              meta={'low': 1, 'high': 2, 'unit': 'year', 'basis': 'data',
@@ -215,7 +215,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         async with self.session() as session:
             source = await self.source(session)
             problem = await self.entity(session, source)
-            person = await self.entity(session, source, 'Ada', 'person')
+            person = await self.entity(session, source, 'Ada', 'Entity', category='person')
             await self.call(session, 'link_node', source=person, target=problem, relation='OWNS',
                             source_id=source, quote='Ada owns Delays', first_hand=False)
             with Graph(workspace.graph_path(self.client)) as graph:
@@ -311,7 +311,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             source = graph.add_node('Notes', TYPES.SOURCE, {
                 'kind': 'document', 'body': BODY, 'date': '2026-11-14', 'provenance': 'Original',
             }).id
-            ids = [graph.add_node('Acme', TYPES.COMPANY, {'description': 'original ' * 180},
+            ids = [graph.add_node('Acme', TYPES.PROBLEM, {'description': 'original ' * 180},
                                   source=source, quote='Acme').id for _ in range(16)]
         async with self.session(create_server(self.client, read_max_bytes=8192)) as session:
             page = await self.call(session, 'get_context')
@@ -402,7 +402,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(initialized.serverInfo.name, 'fde')
                 self.assertEqual({tool.name for tool in (await session.list_tools()).tools}, TOOLS)
                 source = await self.source(session)
-                company = await self.entity(session, source, 'Acme', 'company')
+                company = await self.entity(session, source, 'Acme', 'Entity', category='company')
                 self.assertEqual((await self.call(session, 'get_context', nodes=[company]))['nodes'][0]['name'], 'Acme')
                 self.assertEqual((await self.call(session, 'get_sources', nodes=[source]))['sources'][0]['body'], BODY)
                 self.assertEqual((await self.call(session, 'inspect', section='stage'))['company'], 'Acme')

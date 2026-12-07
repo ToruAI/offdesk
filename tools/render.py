@@ -49,13 +49,14 @@ LABELS = {
         'legend': 'Ramka ciągła: zatwierdzone przez FDE. Ramka przerywana: propozycja agenta. Najedź lub kliknij węzeł, żeby zobaczyć jego połączenia.',
         'ui': {
             'lanes': {'problem': 'Problemy', 'process': 'Procesy', 'person': 'Ludzie', 'system': 'Systemy',
-                      'service': 'Usługi i liczby', 'org': 'Firma', 'sol': 'Rozwiązania'},
+                      'service': 'Usługi i liczby', 'org': 'Firma', 'entity': 'Pojęcia (SC)',
+                      'data': 'Źródła danych', 'sol': 'Rozwiązania'},
             'none': 'brak wyceny', 'structure': 'pokaż połączenia „część / pracuje w”',
             'link': 'Połączenie',
             'rels': {'part_of': 'część', 'works_in': 'pracuje w', 'owns': 'prowadzi', 'decides_on': 'decyduje o',
                      'uses': 'używa', 'feeds': 'zasila', 'delivers': 'dostarcza', 'measures': 'mierzy',
                      'from': 'z', 'to': 'do', 'affects': 'dotyka', 'caused_by': 'przyczyna',
-                     'addresses': 'rozwiązuje', 'tests': 'testuje'},
+                     'addresses': 'rozwiązuje', 'tests': 'testuje', 'stems_from': 'pochodzi z', 'joins': 'łączy tabele'},
             'v_graph': 'Mapa', 'v_paths': 'Ścieżki zamówień', 'v_matrix': 'Ludzie × systemy',
             'm_problem': 'Od problemu', 'm_all': 'Cała firma',
             'fit': 'Dopasuj', 'full': 'Pełny ekran', 'exit_full': 'Zamknij pełny ekran', 'clear': 'Pokaż wszystko',
@@ -83,12 +84,13 @@ LABELS = {
         'legend': 'Solid frame: approved by the FDE. Dashed frame: agent proposal. Hover or click a node to see its links.',
         'ui': {
             'lanes': {'problem': 'Problems', 'process': 'Processes', 'person': 'People', 'system': 'Systems',
-                      'service': 'Services and numbers', 'org': 'Company', 'sol': 'Solutions'},
+                      'service': 'Services and numbers', 'org': 'Company', 'entity': 'Concepts (SC)',
+                      'data': 'Data sources', 'sol': 'Solutions'},
             'none': 'unknown', 'structure': 'show "part of / works in" links',
             'link': 'Link',
             'rels': {r: r.replace('_', ' ') for r in ['part_of', 'works_in', 'owns', 'decides_on', 'uses', 'feeds',
                                                       'delivers', 'measures', 'from', 'to', 'affects', 'caused_by',
-                                                      'addresses', 'tests']},
+                                                      'addresses', 'tests', 'stems_from', 'joins']},
             'v_graph': 'Map', 'v_paths': 'Order paths', 'v_matrix': 'People × systems',
             'm_problem': 'From a problem', 'm_all': 'Whole company',
             'fit': 'Fit', 'full': 'Full screen', 'exit_full': 'Exit full screen', 'clear': 'Show all',
@@ -104,6 +106,7 @@ LABELS = {
 }
 COLORS = {'company': '#111827', 'department': '#2563eb', 'person': '#7c3aed', 'process': '#0891b2',
           'system': '#64748b', 'service': '#059669', 'metric': '#ca8a04', 'money_flow': '#16a34a',
+          'Entity': '#4a3fab', 'object': '#4a3fab', 'DataSource': '#0e8fa5',
           'problem': '#dc2626', 'solution': '#ea580c', 'trial': '#db2777', 'source': '#9ca3af', 'value': '#ca8a04'}
 
 MAP_CSS = '''
@@ -185,10 +188,11 @@ MAP_JS = r'''
 (()=>{
 const svg=document.getElementById('bp');if(!svg)return;
 const NS='http://www.w3.org/2000/svg',U=D.ui,W=176,H=58,G=18,CG=60,LX=118,LANE=H+72,TOP=58;
-const LANES=[['problem',['problem']],['process',['process']],['person',['person']],['system',['system']],['service',['service','money_flow','metric']],['org',['company','department']],['sol',['solution','trial']]];
+const LANES=[['problem',['problem']],['process',['process']],['person',['person']],['system',['system']],['service',['service','money_flow','metric']],['org',['company','department']],['entity',['Entity','object']],['data',['DataSource']],['sol',['solution','trial']]];
 const rk=r=>String(r||'').toLowerCase();
 const STRUCT=new Set(['part_of','works_in']);
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(_){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(_){}}};
+const kindOf=n=>n.lane_type||n.type;
 const nodes=D.nodes.filter(n=>n.type!=='source'&&n.type!=='value'),ids=new Set(nodes.map(n=>n.id)),byN=new Map(nodes.map(n=>[n.id,n]));
 const edges=D.edges.filter(e=>e.r!=='SOURCED_FROM'&&e.r!=='HAS_VALUE'&&ids.has(e.s)&&ids.has(e.t)).map(e=>({...e,k:rk(e.r)}));
 const cols=(D.cols&&D.cols.length?D.cols:[{id:'shared',label:''}]).filter(c=>nodes.some(n=>(n.co||'shared')===c.id));
@@ -207,7 +211,7 @@ function draw(vis){
   svg.textContent='';X=new Map();laneOf=new Map();nodeEls=new Map();edgeEls=[];
   const vn=nodes.filter(n=>vis.has(n.id));
   const vcols=cols.filter(c=>vn.some(n=>(n.co||'shared')===c.id));const vc=n=>Math.max(0,vcols.findIndex(c=>c.id===(n.co||'shared')));
-  const lanes=LANES.map(([k,t])=>({k,lab:U.lanes[k],items:vn.filter(n=>t.includes(n.type))})).filter(l=>l.items.length);
+  const lanes=LANES.map(([k,t])=>({k,lab:U.lanes[k],items:vn.filter(n=>t.includes(kindOf(n)))})).filter(l=>l.items.length);
   if(!lanes.length){width=400;height=200;return}
   lanes.forEach((l,i)=>{l.i=i;l.y=TOP+i*LANE;l.items.forEach(n=>laneOf.set(n.id,l))});
   const cell=(l,ci)=>l.items.filter(n=>vc(n)===ci);
@@ -240,7 +244,7 @@ function draw(vis){
     const t=el('text',{class:'el',x:mx,y:my,'text-anchor':'middle'},gL);t.textContent=U.rels[e.k]||e.r;
     h.addEventListener('click',ev=>{ev.stopPropagation();if(dragged)return;pickEdge(k)});edgeEls.push({e,p,h,t,mx,my,dir})});
   vn.forEach(n=>{const l=laneOf.get(n.id),x=X.get(n.id)-W/2,y=l.y;
-    const g=el('g',{class:'nd '+n.type+(n.review==='proposed'&&D.mode==='work'?' prop':''),'data-node':n.id},gN);
+    const g=el('g',{class:'nd '+kindOf(n)+(n.review==='proposed'&&D.mode==='work'?' prop':''),'data-node':n.id},gN);
     el('title',{},g).textContent=n.name+(n.summary?'\n'+n.summary:'');
     el('rect',{class:'bx',x,y,width:W,height:H,rx:10},g);el('rect',{x:x+1,y:y+8,width:4,height:H-16,rx:2,fill:n.color},g);
     const isP=n.type==='problem',label=isP?n.name:(n.short||n.name);
@@ -258,10 +262,10 @@ let view=ls.get('fde-map-view','problem'),showStruct=false,sel=null,esel=null,fo
 function chain(id){const n=byN.get(id),out=new Set([id]);if(!n)return out;
   if(n.type==='problem'){let front=[id];
     for(let d=0;d<2;d++){const nx=[];front.forEach(a=>edges.forEach(e=>{if(STRUCT.has(e.k))return;const o=e.s===a?e.t:e.t===a?e.s:null;if(!o||out.has(o))return;
-      const on=byN.get(o);if(on.type==='company'){if(d===0)out.add(o);return}if(on.type==='problem'&&d>0)return;out.add(o);nx.push(o)}));front=nx}}
+      const on=byN.get(o);if(kindOf(on)==='company'){if(d===0)out.add(o);return}if(on.type==='problem'&&d>0)return;out.add(o);nx.push(o)}));front=nx}}
   else edges.forEach(e=>{if(STRUCT.has(e.k)&&!showStruct)return;if(e.s===id)out.add(e.t);if(e.t===id)out.add(e.s)});
   return out}
-const baseVisible=n=>view==='all'||n.type==='problem'||n.type==='process';
+const baseVisible=n=>view==='all'||n.type==='problem'||kindOf(n)==='process';
 function visibleSet(){return new Set(nodes.filter(n=>baseVisible(n)||(focus&&focus.has(n.id))).map(n=>n.id))}
 function apply(){const vis=visibleSet();draw(vis);
   nodeEls.forEach((g,id)=>{g.classList.toggle('dim',!!focus&&!focus.has(id));g.classList.toggle('on',!!focus&&focus.has(id));g.classList.toggle('sel',id===sel)});
@@ -332,7 +336,7 @@ const nm=n=>esc2(n.short||n.name);
 const chip=(n,cls)=>'<button type="button" class="chip '+(cls||n.type)+'" data-go="'+esc2(n.id)+'" title="'+esc2(n.name)+'">'+nm(n)+'</button>';
 const rel=(r,s,t)=>edges.filter(e=>e.k===r&&(s==null||e.s===s)&&(t==null||e.t===t));
 function paths(){const box=document.getElementById('pathsView');if(!box)return;
-  const procs=nodes.filter(n=>n.type==='process').sort((a,b)=>colOf(a)-colOf(b)||a.name.localeCompare(b.name));
+  const procs=nodes.filter(n=>kindOf(n)==='process').sort((a,b)=>colOf(a)-colOf(b)||a.name.localeCompare(b.name));
   if(!procs.length){box.innerHTML='<p class="muted">'+esc2(U.no_process)+'</p>';return}
   box.innerHTML=procs.map(p=>{
     const owners=rel('owns',null,p.id).map(e=>byN.get(e.s));
@@ -349,8 +353,8 @@ function paths(){const box=document.getElementById('pathsView');if(!box)return;
       (feeders.length?'<p class="feeds"><span class="lab">'+esc2(U.p_feeds)+'</span> '+feeders.map(e=>nm(byN.get(e.s))+' → '+nm(byN.get(e.t))).join(' · ')+'</p>':'')+
       '<div class="pp"><span class="lab">'+esc2(U.p_probs)+'</span><div class="chips">'+(probs.length?probs.map(n=>chip(n)).join(''):'<span class="unk">'+esc2(U.none_known)+'</span>')+'</div></div></article>'}).join('')}
 function matrix(){const box=document.getElementById('matrixView');if(!box)return;
-  const people=nodes.filter(n=>n.type==='person').sort((a,b)=>colOf(a)-colOf(b)||a.name.localeCompare(b.name));
-  const syss=nodes.filter(n=>n.type==='system').sort((a,b)=>colOf(a)-colOf(b)||a.name.localeCompare(b.name));
+  const people=nodes.filter(n=>kindOf(n)==='person').sort((a,b)=>colOf(a)-colOf(b)||a.name.localeCompare(b.name));
+  const syss=nodes.filter(n=>kindOf(n)==='system').sort((a,b)=>colOf(a)-colOf(b)||a.name.localeCompare(b.name));
   if(!people.length||!syss.length){box.innerHTML='<p class="muted">'+esc2(U.unknown)+'</p>';return}
   const val=(p,s)=>{if(rel('owns',p.id,s.id).length)return['own',U.m_own];if(rel('uses',p.id,s.id).length)return['use',U.m_use];if(rel('decides_on',p.id,s.id).length)return['dec',U.m_dec];
     const viaP=rel('owns',p.id,null).some(e=>rel('uses',e.t,s.id).length);return viaP?['via',U.m_via]:null};
@@ -422,7 +426,8 @@ def render(client, graph, mode, lang):
         if row['s'] in displayed and row['t'] in displayed:
             links.append(dict(row))
     edges = [(edge['s'], edge['r'], edge['t']) for edge in links]
-    company = next((n['name'] for n in shown.values() if n['type'] == 'company'), client.name)
+    lane_type = lambda n: (n.get('category') or 'Entity') if n['type'] == 'Entity' else n['type']
+    company = next((n['name'] for n in shown.values() if lane_type(n) == 'company'), client.name)
     logo_path = FRAMEWORK / 'assets' / 'toruai-logo.svg'
     logo = logo_path.read_text(encoding='utf-8') if logo_path.exists() else ''
     if '<svg' in logo:
@@ -451,7 +456,7 @@ def render(client, graph, mode, lang):
         return html.unescape(re.sub('<[^>]+>', '', fmt(e, mode, L).split(' <span')[0])).strip()
 
     # company column per node: via PART_OF / WORKS_IN up to a company; problems by what they affect
-    comps = sorted(i for i, n in shown.items() if n['type'] == 'company')
+    comps = sorted(i for i, n in shown.items() if lane_type(n) == 'company')
     up = {}
     for a, r, b in edges:
         if r in ('PART_OF', 'WORKS_IN'):
@@ -484,7 +489,7 @@ def render(client, graph, mode, lang):
 
     def short(n):
         t = n['name']
-        if n['type'] in ('person', 'system', 'service') and ' — ' in t:
+        if lane_type(n) in ('person', 'system', 'service') and ' — ' in t:
             a, b = t.split(' — ', 1)
             return a.strip(), b.strip()
         return t, ''
@@ -518,10 +523,12 @@ def render(client, graph, mode, lang):
     data = {
         'mode': mode, 'ui': L['ui'], 'cols': cols, 'rels': domain_rels,
         'nodes': [
-            {'id': i, 'name': n['name'], 'title': n['name'], 'type': n['type'], 'review': n.get('review'),
-             'summary': n.get('summary', ''), 'body': n.get('body', ''),
+            {'id': i, 'name': n['name'], 'title': n['name'], 'type': n['type'],
+             'lane_type': lane_type(n), 'category': n.get('category', ''), 'kind': n.get('kind', ''),
+             'review': n.get('review'),
+             'summary': n.get('summary') or n.get('description', ''), 'body': n.get('body', ''),
              'role': n.get('role', ''), 'step': n.get('journey_step'), 'amount': amount(n),
-             'sources': citations.get(i, []), 'color': COLORS[n['type']],
+             'sources': citations.get(i, []), 'color': COLORS.get(lane_type(n), COLORS['Entity']),
              'co': col.get(i, 'shared'), 'short': short(n)[0], 'sub': short(n)[1],
              'value': fmt(n, mode, L) if n['type'] == 'value' else '',
              'basis': n.get('basis', ''), 'verdict': n.get('verdict', '')}

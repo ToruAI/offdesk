@@ -54,7 +54,7 @@ ALLOWED_TOOLS = [
     'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_context',
     'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__get_sc_ontology',
     'mcp__fde__add_node', 'mcp__fde__add_value', 'mcp__fde__link_node',
-    'mcp__fde__update_node', 'mcp__fde__link_to_sc',
+    'mcp__fde__update_node',
     'Bash(uv run python *)', f'Bash(uv run --project {FRAMEWORK} python *)',
     'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
     'Bash(python3 .claude/skills/krs/scripts/*)', 'Bash(python3 */krs/scripts/*)',

@@ -1,27 +1,12 @@
 from ..enums import TYPES
 from .base import Node
+from .entity import DATA_SOURCE_KINDS, ENTITY_CATEGORIES, ENTITY_KINDS, DataSourceNode, EntityNode
 from .evidence import SourceNode
-from .organisation import (
-    CompanyNode,
-    DepartmentNode,
-    MetricNode,
-    MoneyFlowNode,
-    PersonNode,
-    ProcessNode,
-    ServiceNode,
-    SystemNode,
-)
 from .valuation import ProblemNode, SolutionNode, TrialNode, ValueNode
 
 NODE_CLASSES = {
-    TYPES.COMPANY: CompanyNode,
-    TYPES.DEPARTMENT: DepartmentNode,
-    TYPES.PERSON: PersonNode,
-    TYPES.PROCESS: ProcessNode,
-    TYPES.SYSTEM: SystemNode,
-    TYPES.SERVICE: ServiceNode,
-    TYPES.METRIC: MetricNode,
-    TYPES.MONEY_FLOW: MoneyFlowNode,
+    TYPES.ENTITY: EntityNode,
+    TYPES.DATA_SOURCE: DataSourceNode,
     TYPES.PROBLEM: ProblemNode,
     TYPES.SOLUTION: SolutionNode,
     TYPES.TRIAL: TrialNode,
@@ -30,19 +15,16 @@ NODE_CLASSES = {
 }
 
 __all__ = [
+    'DATA_SOURCE_KINDS',
+    'ENTITY_CATEGORIES',
+    'ENTITY_KINDS',
     'NODE_CLASSES',
-    'CompanyNode',
-    'DepartmentNode',
-    'MetricNode',
-    'MoneyFlowNode',
+    'DataSourceNode',
+    'EntityNode',
     'Node',
-    'PersonNode',
     'ProblemNode',
-    'ProcessNode',
-    'ServiceNode',
     'SolutionNode',
     'SourceNode',
-    'SystemNode',
     'TrialNode',
     'ValueNode',
 ]

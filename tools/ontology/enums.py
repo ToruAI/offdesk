@@ -2,14 +2,8 @@ from enum import StrEnum
 
 
 class TYPES(StrEnum):
-    COMPANY = 'company'
-    DEPARTMENT = 'department'
-    PERSON = 'person'
-    PROCESS = 'process'
-    SYSTEM = 'system'
-    SERVICE = 'service'
-    METRIC = 'metric'
-    MONEY_FLOW = 'money_flow'
+    ENTITY = 'Entity'
+    DATA_SOURCE = 'DataSource'
     PROBLEM = 'problem'
     SOLUTION = 'solution'
     TRIAL = 'trial'
@@ -18,7 +12,11 @@ class TYPES(StrEnum):
 
 
 class RELATIONS(StrEnum):
+    STEMS_FROM = 'STEMS_FROM'
     PART_OF = 'PART_OF'
+    JOINS = 'JOINS'
+    FROM = 'FROM'
+    TO = 'TO'
     WORKS_IN = 'WORKS_IN'
     OWNS = 'OWNS'
     DECIDES_ON = 'DECIDES_ON'
@@ -26,8 +24,6 @@ class RELATIONS(StrEnum):
     FEEDS = 'FEEDS'
     DELIVERS = 'DELIVERS'
     MEASURES = 'MEASURES'
-    FROM = 'FROM'
-    TO = 'TO'
     AFFECTS = 'AFFECTS'
     CAUSED_BY = 'CAUSED_BY'
     ADDRESSES = 'ADDRESSES'

@@ -38,22 +38,27 @@ class EngagementWorkflow:
         self.graph = graph
 
     def gaps(self):
-        """Combine per-node depth gaps with cross-company discovery priorities."""
+        """Combine per-node depth gaps with cross-company discovery priorities.
+
+        Uncategorized SC Entities (no operational FDE category) never generate false gaps.
+        """
         out = []
         facts = self._discovery_facts()
         if not facts['company']:
             out.append('No company node yet: start with guidelines/start.md.')
-        departments = self._qualification_records(TYPES.DEPARTMENT)
-        for kind in (TYPES.DEPARTMENT, TYPES.PROCESS, TYPES.PROBLEM, TYPES.PERSON):
-            records = departments if kind == TYPES.DEPARTMENT else self._qualification_records(kind)
+        departments = self._entity_records('department')
+        for category in ('department', 'process', 'person'):
+            records = departments if category == 'department' else self._entity_records(category)
             for properties, node_facts in records:
-                out.extend(self._node_gaps(kind, properties, node_facts))
+                out.extend(self._node_gaps(category, properties, node_facts))
+        for properties, node_facts in self._problem_records():
+            out.extend(self._node_gaps(TYPES.PROBLEM, properties, node_facts))
         if facts['company'] and facts['journey_steps'] < 3:
             out.append('WIDEN: the order path is not mapped (inquiry → offer → order → delivery → invoice → payment); walk through it step by step (guidelines/first-visit.md).')
         for properties, node_facts in departments:
-            out.extend(self._discovery_gaps(TYPES.DEPARTMENT, properties, node_facts))
-        for properties, node_facts in self._qualification_records(TYPES.SERVICE):
-            out.extend(self._discovery_gaps(TYPES.SERVICE, properties, node_facts))
+            out.extend(self._discovery_gaps('department', properties, node_facts))
+        for properties, node_facts in self._entity_records('service'):
+            out.extend(self._discovery_gaps('service', properties, node_facts))
         if facts['company'] and not facts['money_flows']:
             out.append('WIDEN: no money flows: where does the money come from (main services, channels) and where does it go (largest costs)?')
         if facts['problems'] and facts['affected_places'] <= 1:
@@ -63,14 +68,14 @@ class EngagementWorkflow:
     def annual_losses(self):
         """Annual loss of each active problem, stored or computed, largest lower bound first; unknown last."""
         out = [{'id': properties['id'], 'title': properties['name'], 'annual_loss': ValueNode.annual_loss(facts['values'])}
-               for properties, facts in self._qualification_records(TYPES.PROBLEM)]
+               for properties, facts in self._problem_records()]
         return sorted(out, key=lambda row: (row['annual_loss'] is None,
                                             -row['annual_loss']['low'] if row['annual_loss'] else 0, row['title']))
 
     def poc_readiness(self):
         """Return missing POC conditions for each active, open problem."""
         out = []
-        for properties, facts in self._qualification_records(TYPES.PROBLEM):
+        for properties, facts in self._problem_records():
             readiness = self._problem_readiness(properties, facts)
             if readiness is not None:
                 out.append(readiness)
@@ -80,7 +85,10 @@ class EngagementWorkflow:
         """Choose start > after-visit > before-visit > POC > questions, without filesystem I/O."""
         text = STAGE_TEXT.get(lang, STAGE_TEXT['en'])
         nodes = self._stage_nodes()
-        companies = [row['properties'] for row in nodes if TYPES.COMPANY in row['labels']]
+        companies = [
+            row['properties'] for row in nodes
+            if TYPES.ENTITY in row['labels'] and row['properties'].get('category') == 'company'
+        ]
         visits, interviews = set(), set()
         for source in (row['properties'] for row in nodes if TYPES.SOURCE in row['labels']):
             if source.get('kind') not in ('interview', 'fde_note'):
@@ -128,26 +136,26 @@ class EngagementWorkflow:
     @classmethod
     def _node_gaps(cls, kind, properties, facts):
         missing = []
-        if kind == TYPES.DEPARTMENT:
+        if kind == 'department':
             if not facts['processes']:
                 missing.append(f'{properties["name"]}: no known processes in this department.')
             if not facts['people']:
                 missing.append(f'{properties["name"]}: nobody known who works here.')
-        elif kind == TYPES.PROCESS:
+        elif kind == 'process':
             if not facts['owner']:
                 missing.append(f'{properties["name"]}: process without an owner.')
         elif kind == TYPES.PROBLEM:
             return cls._problem_gaps(properties, facts)
-        elif kind == TYPES.PERSON:
+        elif kind == 'person':
             if not properties.get('influence'):
                 missing.append(f'{properties["name"]}: unknown influence on decisions (decider / user / blocker / informant).')
         return missing
 
     @staticmethod
     def _discovery_gaps(kind, properties, facts):
-        if kind == TYPES.DEPARTMENT and not facts['problems']:
+        if kind == 'department' and not facts['problems']:
             return [f'WIDEN: {properties["name"]}: nobody asked yet what goes wrong here.']
-        if kind == TYPES.SERVICE and not facts['delivered']:
+        if kind == 'service' and not facts['delivered']:
             return [f'WIDEN: {properties["name"]}: we do not know who delivers this service and how.']
         return []
 
@@ -198,33 +206,40 @@ class EngagementWorkflow:
         return {'id': properties['id'], 'title': properties.get('name', properties['id']), 'missing': missing}
 
     def _stage_nodes(self):
-        return self.graph.query('''MATCH (n) WHERE ($company IN labels(n) OR $source IN labels(n))
+        return self.graph.query('''MATCH (n) WHERE ($entity IN labels(n) OR $source IN labels(n))
             AND (n.review IS NULL OR n.review <> $rejected)
             RETURN properties(n) AS properties, labels(n) AS labels ORDER BY n.name, n.id''',
-            {'company': TYPES.COMPANY, 'source': TYPES.SOURCE, 'rejected': 'rejected'})
+            {'entity': TYPES.ENTITY, 'source': TYPES.SOURCE, 'rejected': 'rejected'})
 
     def _discovery_facts(self):
         steps = self._active_query(
-            f'MATCH (p:process) WHERE {self._active("p")} AND p.journey_step IS NOT NULL RETURN count(p) AS total',
+            f'MATCH (p:Entity) WHERE p.category = "process" AND {self._active("p")} AND p.journey_step IS NOT NULL RETURN count(p) AS total',
         )[0]['total']
         touched = self._active_query(
             f'MATCH (p:problem)-[r:AFFECTS]->(n) WHERE {self._active("p", "r", "n")} RETURN count(DISTINCT n) AS total',
         )[0]['total']
         return {
-            'company': self._exists('(n:company)', ('n',)),
+            'company': self._exists('(n:Entity)', ('n',), extra='n.category = "company"'),
             'journey_steps': steps,
-            'money_flows': self._exists('(n:money_flow)', ('n',)),
+            'money_flows': self._exists('(n:Entity)', ('n',), extra='n.category = "money_flow"'),
             'problems': self._exists('(n:problem)', ('n',)),
             'affected_places': touched,
         }
 
-    def _qualification_records(self, kind):
+    def _entity_records(self, category):
         rows = self._active_query(
-            f'MATCH (n) WHERE $kind IN labels(n) AND {self._active("n")} '
+            f'MATCH (n:Entity) WHERE n.category = $category AND {self._active("n")} '
             'RETURN properties(n) AS properties ORDER BY n.name, n.id',
-            kind=TYPES(kind),
+            category=category,
         )
-        return [(row['properties'], self._qualification_facts(row['properties'], kind)) for row in rows]
+        return [(row['properties'], self._qualification_facts(row['properties'], category)) for row in rows]
+
+    def _problem_records(self):
+        rows = self._active_query(
+            f'MATCH (n:problem) WHERE {self._active("n")} '
+            'RETURN properties(n) AS properties ORDER BY n.name, n.id',
+        )
+        return [(row['properties'], self._qualification_facts(row['properties'], TYPES.PROBLEM)) for row in rows]
 
     def _active_query(self, statement, **params):
         return self.graph.query(statement, {'rejected': 'rejected', **params})
@@ -233,47 +248,53 @@ class EngagementWorkflow:
     def _active(*names):
         return ' AND '.join(f'({name}.review IS NULL OR {name}.review <> $rejected)' for name in names)
 
-    def _exists(self, pattern, names, **params):
+    def _exists(self, pattern, names, *, extra=None, **params):
+        where = self._active(*names) + (f' AND {extra}' if extra else '')
         return bool(self._active_query(
-            f'MATCH {pattern} WHERE {self._active(*names)} RETURN 1 AS found LIMIT 1', **params,
+            f'MATCH {pattern} WHERE {where} RETURN 1 AS found LIMIT 1', **params,
         ))
 
     def _qualification_facts(self, properties, kind):
         nid = properties['id']
-        if kind == TYPES.DEPARTMENT:
+        if kind == 'department':
             direct = self._exists(
-                '(p:problem)-[r:AFFECTS]->(d:department {id: $id})', ('p', 'r', 'd'), id=nid,
+                '(p:problem)-[r:AFFECTS]->(d:Entity {id: $id})', ('p', 'r', 'd'), id=nid,
             )
             indirect = self._exists(
-                '(p:problem)-[r:AFFECTS]->(n)-[part:PART_OF]->(d:department {id: $id})',
+                '(p:problem)-[r:AFFECTS]->(n)-[part:PART_OF]->(d:Entity {id: $id})',
                 ('p', 'r', 'n', 'part', 'd'), id=nid,
             )
             return {
-                'processes': self._exists('(p:process)-[r:PART_OF]->(d:department {id: $id})', ('p', 'r', 'd'), id=nid),
-                'people': self._exists('(p:person)-[r:WORKS_IN]->(d:department {id: $id})', ('p', 'r', 'd'), id=nid),
+                'processes': self._exists('(p:Entity)-[r:PART_OF]->(d:Entity {id: $id})', ('p', 'r', 'd'),
+                                          extra='p.category = "process"', id=nid),
+                'people': self._exists('(p:Entity)-[r:WORKS_IN]->(d:Entity {id: $id})', ('p', 'r', 'd'),
+                                       extra='p.category = "person"', id=nid),
                 'problems': direct or indirect,
             }
-        if kind == TYPES.PROCESS:
+        if kind == 'process':
             return {'owner': self._responsible(nid, RELATIONS.OWNS)}
-        if kind == TYPES.SERVICE:
-            return {'delivered': self._exists('(n)-[r:DELIVERS]->(s:service {id: $id})', ('n', 'r', 's'), id=nid)}
+        if kind == 'service':
+            return {'delivered': self._exists('(n)-[r:DELIVERS]->(s:Entity {id: $id})', ('n', 'r', 's'), id=nid)}
         if kind == TYPES.PROBLEM:
             values = self._values(nid)
             confirmed = {
                 key: ValueNode.confirmation_eligible(value, self.graph.verification_citations(value))
                 for key, value in values.items()
             }
-            direct = self._active_query(f'''MATCH (p:problem {{id: $id}})-[r:AFFECTS]->(s:system)
-                WHERE {self._active('p', 'r', 's')} RETURN s.access AS access''', id=nid)
-            indirect = self._active_query(f'''MATCH (p:problem {{id: $id}})-[r:AFFECTS]->(n)-[u:USES]->(s:system)
-                WHERE {self._active('p', 'r', 'n', 'u', 's')} RETURN s.access AS access''', id=nid)
+            direct = self._active_query(f'''MATCH (p:problem {{id: $id}})-[r:AFFECTS]->(s:Entity)
+                WHERE s.category = "system" AND {self._active('p', 'r', 's')} RETURN s.access AS access''', id=nid)
+            indirect = self._active_query(f'''MATCH (p:problem {{id: $id}})-[r:AFFECTS]->(n)-[u:USES]->(s:Entity)
+                WHERE s.category = "system" AND {self._active('p', 'r', 'n', 'u', 's')} RETURN s.access AS access''', id=nid)
+            sc_data = self._exists('(p:problem {id: $id})-[r:AFFECTS]->(d:DataSource)', ('p', 'r', 'd'), id=nid) or \
+                      self._exists('(p:problem {id: $id})-[r:AFFECTS]->(e:Entity)-[:STEMS_FROM]->(d:DataSource)', ('p', 'r', 'e', 'd'),
+                                   extra='d.kind IN ["table", "column", "join"]', id=nid)
             return {
                 'values': values,
                 'confirmed': confirmed,
                 'affects': self._exists('(p:problem {id: $id})-[r:AFFECTS]->(n)', ('p', 'r', 'n'), id=nid),
                 'owner': self._responsible(nid, RELATIONS.OWNS),
                 'decider': self._responsible(nid, RELATIONS.DECIDES_ON),
-                'data_access': any(row['access'] for row in direct + indirect),
+                'data_access': any(row['access'] for row in direct + indirect) or sc_data,
             }
         return {}
 
@@ -283,8 +304,8 @@ class EngagementWorkflow:
         return ValueNode.current_components(row['value'] for row in rows)
 
     def _responsible(self, node, relation):
-        rows = self._active_query(f'''MATCH (p:person)-[r]->(n {{id: $id}}), (s:source)
-            WHERE type(r) = $relation AND r.first_hand = $first_hand AND s.id = r.source_id
+        rows = self._active_query(f'''MATCH (p:Entity)-[r]->(n {{id: $id}}), (s:source)
+            WHERE p.category = "person" AND type(r) = $relation AND r.first_hand = $first_hand AND s.id = r.source_id
             AND {self._active('p', 'r', 'n', 's')} RETURN s.body AS body, r.quote AS quote''',
             id=node, relation=relation, first_hand=True)
         return any(quote_found(row['body'], row['quote']) for row in rows)

@@ -25,7 +25,7 @@ class ExportContract(unittest.TestCase):
                 'kind': 'interview', 'body': BODY, 'date': '2026-11-14',
                 'provenance': 'Nagranie wizyty 1', 'consent': True,
             })
-            department = graph.add_node('Serwis', TYPES.DEPARTMENT, {}, source=source.id, quote=QUOTE)
+            department = graph.add_node('Serwis', TYPES.ENTITY, {'category': 'department'}, source=source.id, quote=QUOTE)
             problem = graph.add_node('Powroty', TYPES.PROBLEM, {}, source=source.id, quote='Druga linia.')
             graph.link_node(problem.id, department.id, RELATIONS.AFFECTS,
                             source_id=source.id, quote=QUOTE, first_hand=True)

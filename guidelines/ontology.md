@@ -4,7 +4,7 @@ Use this reference when you record client knowledge with `tools.ontology.graph.G
 
 ## Identity and persistence
 
-Every node has the shared `FdeNode` label and exactly one lowercase ontology type label. New nodes receive a UUID `id`; retain that identity when names change. `name` is display text, not an identifier. Resolve existing nodes with `find_nodes` or parameterized `query` before creating another. Names can repeat: never pick a person solely because their name matches.
+Every node has the shared `FdeNode` label and exactly one ontology type label (`Entity` and `DataSource` as in Steering Center, the FDE types in lowercase). New nodes receive a UUID `id`; retain that identity when names change. `name` is display text, not an identifier. Resolve existing nodes with `find_nodes` or parameterized `query` before creating another. Names can repeat: never pick a person solely because their name matches.
 
 Create nodes through `add_node`; create value components through `add_value`. These methods and `find_nodes` return concrete subclasses of `Node`, exposing `id`, `name`, `type`, and `properties`. Metadata cannot supply identity fields, `sources`, or `links`. Relationships are native edges, not nested properties. `query` returns eager rows; raw Cypher writes bypass application validation.
 
@@ -16,7 +16,7 @@ Graph delegates construction to `Node.create(name, meta, *, source=None, quote=N
 
 Authoring methods validate writes, including evidence and confirmation requirements. `Graph.query` remains arbitrary eager Cypher and bypasses those application checks; there is no post-hoc stored-graph audit service. Value nodes own confirmation matching and review eligibility; Graph reads their selected evidence through `verification_citations`.
 
-`tools/ontology/nodes/organisation.py` contains company, department, person, process, system, service, metric, and money-flow classes. `nodes/evidence.py` owns `SourceNode`, quote helpers, `CitationRelation`, and `validate_evidence`; `nodes/valuation.py` owns `ProblemNode`, `ValueNode`, `SolutionNode`, `TrialNode`, `ValueOwnershipRelation`, and intrinsic value predicates and constants. `tools/ontology/relations.py` keeps the endpoint definitions, `DomainRelation`, and policy dispatch, importing the specialized citation and value-ownership policies. Graph authoring uses these policies; transaction boundaries and relationship writes remain in `Graph`.
+`tools/ontology/nodes/entity.py` contains `EntityNode` and `DataSourceNode`, the core shared with Steering Center. `nodes/evidence.py` owns `SourceNode`, quote helpers, `CitationRelation`, and `validate_evidence`; `nodes/valuation.py` owns `ProblemNode`, `ValueNode`, `SolutionNode`, `TrialNode`, `ValueOwnershipRelation`, and intrinsic value predicates and constants. `tools/ontology/relations.py` keeps the endpoint definitions, `DomainRelation`, `ScStructuralRelation`, and policy dispatch, importing the specialized citation and value-ownership policies. Graph authoring uses these policies; transaction boundaries and relationship writes remain in `Graph`.
 
 Keep dependencies inward: nodes and relationship policies use no database or delivery framework. `EngagementWorkflow` owns all discovery, gaps, proof-of-concept (POC) readiness, and stage policies, including their private supporting queries. Use its public `gaps()`, `poc_readiness()`, and `stage()` methods, not its private queries. Graph owns connection lifetime and atomic writes; AgentContext owns bounded evidence selection. Private record mapping lives in `tools/ontology/graph/records.py`; AgentContext does not import Graph's private methods. MCP snapshot lifetime and response sizing stay in `tools/mcp/reads.py`.
 
@@ -208,9 +208,8 @@ To update Python callers without changing stored data:
 2. Replace concrete imports from the removed `tools.ontology.nodes.entities`,
    `.source`, `.problem`, and `.value` modules with package exports. For example,
    replace `from tools.ontology.nodes.value import ValueNode` with
-   `from tools.ontology.nodes import ValueNode`. The class registry and node
-   package exports are unchanged. For implementation-level imports, organization
-   classes live in `.organisation`, source and citation rules in `.evidence`,
+   `from tools.ontology.nodes import ValueNode`. For implementation-level imports, `EntityNode`
+   and `DataSourceNode` live in `.entity`, source and citation rules in `.evidence`,
    and problem, solution, trial, and value rules in `.valuation`.
 3. Replace the removed inspector's public `stage_nodes`, `discovery_facts`, and
    `qualification_facts` calls with the relevant `EngagementWorkflow(graph)`
@@ -264,37 +263,63 @@ These are the closed set of ontology types. All classes are explicit subclasses 
 
 | Type | Class | Meaning | Domain fields |
 |---|---|---|---|
-| `company` | `CompanyNode` | Client or related company | Registry identifiers and sourced business context |
-| `department` | `DepartmentNode` | Part of an organization | `summary` |
-| `person` | `PersonNode` | First name and role only | `role`, `influence`: decider / user / blocker / informant |
-| `process` | `ProcessNode` | Repeated work | `journey_step`, `summary` |
-| `system` | `SystemNode` | Software, spreadsheet, or tool | `kind`, `access` (never credentials) |
-| `service` | `ServiceNode` | What the client sells | `summary` |
-| `metric` | `MetricNode` | A tracked number | `definition` with numerator, denominator, and period |
-| `money_flow` | `MoneyFlowNode` | Money entering or leaving | `FROM` and `TO` edges |
+| `Entity` | `EntityNode` | Business concept, shared with Steering Center | `kind`: thing (default) / relationship, `description`, optional `category` |
+| `DataSource` | `DataSourceNode` | Where a concept lives in data or documents, shared with Steering Center | `kind` (required): table / column / document / join, `description`, `location` (document), `on` (join) |
 | `problem` | `ProblemNode` | Cost or lost revenue | `stage`, `kind`, `symptom`, `baseline`, `unit_of_occurrence` |
 | `solution` | `SolutionNode` | Proposed change | `summary`, `ADDRESSES` edge |
 | `trial` | `TrialNode` | Test of a solution | `metric` UUID, `baseline_value`, `threshold`, `deadline`, `accepted_by` UUID, `status` |
 | `source` | `SourceNode` | Evidence body | `kind`, `body`, `date`, `provenance`, interview `consent` |
 | `value` | `ValueNode` | One problem's numeric component | `kind`, `low`, `high`, `unit`, `author`, `basis`, `verdict` |
 
+### Entity categories
+
+`category` says what role a concept plays in the company. It puts the node in the right lane of the map and turns on gap checks for departments, processes, people, and services. Concepts without a category (Order, Invoice, City) never produce gaps of their own; leave it out when none fits.
+
+| `category` | Meaning | Fields |
+|---|---|---|
+| `company` | Client or related company | Registry identifiers and sourced business context |
+| `department` | Part of an organization | `summary` |
+| `person` | First name and role only | `role`, `influence`: decider / user / blocker / informant |
+| `process` | Repeated work | `journey_step`, `summary` |
+| `system` | Software, spreadsheet, or tool | `access` (never credentials) |
+| `service` | What the client sells | `summary` |
+| `metric` | A tracked number | `definition` with numerator, denominator, and period |
+| `money_flow` | Money entering or leaving | `FROM` and `TO` edges |
+| `object` | Any other concept worth marking | `description` |
+
+Create one with `add_node("Ada", TYPES.ENTITY, {"category": "person", "role": "CFO"}, source=source.id, quote=quote)`. Correct a category with `update_node(node.id, {"category": "department"})`. `find_nodes(type=TYPES.ENTITY)` returns every category; filter on `node.properties.get("category")`.
+
+## Steering Center
+
+The client has one graph. Steering Center's `Entity` and `DataSource` are the same nodes the FDE works on, so a problem points straight at them (`AFFECTS`).
+
+- `uv run python -m tools.sc_sync CLIENT check FILE` validates an SC `ontology.yaml` without writing; `import FILE` loads it; `export [--out PATH]` writes it back (default `<client>/sc-ontology.yaml`); `status` counts what is stored. MCP `get_sc_ontology` reads it.
+- Import matches entities by name, keeps UUIDs, categories, and every link the FDE added, and sets SC's `kind`, `description`, and `review: approved` on matched nodes. If several entities share the name and none is managed by SC yet, the import stops and changes nothing.
+- A concept that disappeared from SC is deleted only when the FDE added nothing to it. Otherwise it stays and is printed as `ORPHANED IN SC`; decide with the FDE what to do with it.
+- An Entity can have several `STEMS_FROM` sources. SC's format holds one, so export writes the one imported from SC, else the first by table, join, column, document.
+- Export contains only entities with `STEMS_FROM`.
+
 ## Relations
 
-Relation names are uppercase; `tools/ontology/relations.py` owns the allowed endpoint types. Each domain edge requires `source_id` and a quote from that source's body. Set `first_hand=True` only for direct testimony; owner and decider readiness requires first-hand evidence.
+Relation names are uppercase; `tools/ontology/relations.py` owns the allowed endpoint types. Each domain edge requires `source_id` and a quote from that source's body; on `STEMS_FROM` and `JOINS` evidence is optional. Set `first_hand=True` only for direct testimony; owner and decider readiness requires first-hand evidence.
+
+The API checks node types, not categories: `person → department` below is the meaning to follow, and the code accepts any Entity → Entity.
 
 | Relation | From → to | Meaning |
 |---|---|---|
-| `PART_OF` | company/department/process/service/system → company/department/process | Organizational membership |
+| `STEMS_FROM` | Entity → DataSource | Where the concept lives; one or more |
+| `JOINS` | DataSource (join) → DataSource (table) | Tables a join connects |
+| `PART_OF` | company/department/process/service/system → company/department/process; DataSource (column) → DataSource (table) | Membership |
 | `WORKS_IN` | person → department/company | Workplace |
-| `OWNS` | person → process/system/problem/service/metric/trial | Responsibility |
-| `DECIDES_ON` | person → process/system/problem/solution/trial/money_flow | Decision authority |
+| `OWNS` | person → any Entity, problem, trial | Responsibility |
+| `DECIDES_ON` | person → any Entity, problem, solution, trial | Decision authority |
 | `USES` | process/person/department → system | Tool use |
 | `FEEDS` | system/process → system/process | Data or work flow |
 | `DELIVERS` | process/department → service | Service delivery |
-| `MEASURES` | metric → process/service/problem/department/money_flow/trial | Measurement target |
-| `FROM`, `TO` | money_flow → company/service/department/process/system | Money endpoints |
-| `AFFECTS` | problem → process/department/service/system/money_flow/person/company | Impact |
-| `CAUSED_BY` | problem → problem/process/system | Cited causal claim, not proof |
+| `MEASURES` | metric → any Entity, problem, trial | Measurement target |
+| `FROM`, `TO` | relationship Entity or money_flow → Entity | Endpoints |
+| `AFFECTS` | problem → any Entity, DataSource | Impact |
+| `CAUSED_BY` | problem → problem, any Entity, DataSource | Cited causal claim, not proof |
 | `ADDRESSES` | solution → problem | Proposed remedy |
 | `TESTS` | trial → solution | Trial target |
 | `SOURCED_FROM` | Any non-source node → source | Citation with `quote` |

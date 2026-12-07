@@ -14,16 +14,10 @@ import relate
 from tools.ontology.context import AgentContext
 from tools.ontology.enums import RELATIONS, TYPES
 from tools.ontology.nodes import (
-    CompanyNode,
-    DepartmentNode,
-    MetricNode,
-    MoneyFlowNode,
-    PersonNode,
+    DataSourceNode,
+    EntityNode,
     ProblemNode,
-    ProcessNode,
-    ServiceNode,
     SolutionNode,
-    SystemNode,
     TrialNode,
     ValueNode,
 )
@@ -40,6 +34,7 @@ from tools.ontology.relations import (
     RELATION_ENDPOINTS,
     RELATION_POLICIES,
     DomainRelation,
+    ScStructuralRelation,
     validate_endpoints,
     validate_first_hand,
 )
@@ -53,10 +48,7 @@ SOURCE = {
 }
 VALUE = {'low': 1, 'high': 2, 'unit': 'events/year', 'basis': 'stated', 'author': 'fde-agent'}
 NODE_CASES = (
-    (TYPES.COMPANY, CompanyNode), (TYPES.DEPARTMENT, DepartmentNode),
-    (TYPES.PERSON, PersonNode), (TYPES.PROCESS, ProcessNode),
-    (TYPES.SYSTEM, SystemNode), (TYPES.SERVICE, ServiceNode),
-    (TYPES.METRIC, MetricNode), (TYPES.MONEY_FLOW, MoneyFlowNode),
+    (TYPES.ENTITY, EntityNode), (TYPES.DATA_SOURCE, DataSourceNode),
     (TYPES.PROBLEM, ProblemNode), (TYPES.SOLUTION, SolutionNode),
     (TYPES.TRIAL, TrialNode), (TYPES.SOURCE, SourceNode), (TYPES.VALUE, ValueNode),
 )
@@ -74,6 +66,8 @@ class NodeTest(unittest.TestCase):
                     evidence = {}
                 elif node_type == TYPES.VALUE:
                     meta.update(VALUE, kind='frequency')
+                elif node_type == TYPES.DATA_SOURCE:
+                    meta['kind'] = 'table'
                 node = node_class('Original', meta, **evidence)
                 self.assertEqual(node.type, node_type)
                 self.assertEqual(node_class.validate_properties(node.properties), [])
@@ -90,14 +84,18 @@ class NodeTest(unittest.TestCase):
                 self.assertEqual(node.properties, original)
 
     def test_type_change_validates_destination_properties_without_database(self):
-        person = PersonNode('Ada', {'role': 'CFO'}, source=str(uuid4()), quote='Observation')
-        department = person.updated({'type': TYPES.DEPARTMENT})
-        self.assertIs(type(department), DepartmentNode)
-        self.assertEqual(department.properties, person.properties)
+        person = EntityNode('Ada', {'role': 'CFO', 'category': 'person'}, source=str(uuid4()), quote='Observation')
+        department = person.updated({'category': 'department'})
+        self.assertIs(type(department), EntityNode)
+        self.assertEqual(department.properties, {**person.properties, 'category': 'department'})
+        with self.assertRaises(ValueError):
+            person.updated({'category': 'invented'})
+        with self.assertRaises(ValueError):
+            person.updated({'type': TYPES.DATA_SOURCE})  # kind 'thing' is not a DataSource kind
         for node_type in (TYPES.SOURCE, TYPES.VALUE):
             with self.subTest(node_type=node_type), self.assertRaises(ValueError):
                 person.updated({'type': node_type})
-        self.assertIs(type(person), PersonNode)
+        self.assertIs(type(person), EntityNode)
 
     def test_source_and_value_validation_without_database(self):
         source = SourceNode('Visit', SOURCE)
@@ -116,7 +114,7 @@ class NodeTest(unittest.TestCase):
                     source.updated(changes)
         for evidence in ({}, {'source': source.id, 'quote': '  '}):
             with self.subTest(evidence=evidence), self.assertRaises(ValueError):
-                PersonNode('Ada', {}, **evidence)
+                EntityNode('Ada', {}, **evidence)
         with self.assertRaises(ValueError):
             SourceNode('Visit', SOURCE, source=source.id, quote='First observation.')
 
@@ -125,15 +123,15 @@ class RelationPolicyTest(unittest.TestCase):
     def test_three_policies_cover_all_relations_and_share_endpoints(self):
         self.assertEqual(set(RELATION_POLICIES), set(RELATIONS))
         self.assertEqual(set(RELATION_POLICIES.values()),
-                         {CitationRelation, ValueOwnershipRelation, DomainRelation})
+                         {CitationRelation, ValueOwnershipRelation, DomainRelation, ScStructuralRelation})
         node_classes = dict(NODE_CASES)
         for relation, (starts, ends) in RELATION_ENDPOINTS.items():
             with self.subTest(relation=relation):
                 for start in starts:
                     for end in ends:
                         validate_endpoints(node_classes[start], node_classes[end], relation)
-        with self.assertRaisesRegex(ValueError, 'Invalid endpoints for USES: system -> person'):
-            validate_endpoints(SystemNode, PersonNode, RELATIONS.USES)
+        with self.assertRaisesRegex(ValueError, 'Invalid endpoints for USES: problem -> Entity'):
+            validate_endpoints(ProblemNode, EntityNode, RELATIONS.USES)
 
     def test_evidence_selection_and_source_validation_without_database(self):
         source = SourceNode('Visit', SOURCE)
@@ -141,7 +139,7 @@ class RelationPolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Evidence needs an existing source'):
             validate_evidence(source, 'Missing quote')
         with self.assertRaisesRegex(ValueError, 'Evidence needs an existing source'):
-            validate_evidence(PersonNode('Ada', {}, source=source.id, quote='First observation.'),
+            validate_evidence(EntityNode('Ada', {}, source=source.id, quote='First observation.'),
                               'First observation.')
         self.assertEqual(CitationRelation.evidence_id('target', None, 'quote', False), 'target')
         self.assertEqual(DomainRelation.evidence_id('target', 'source', 'quote', True), 'source')
@@ -175,8 +173,8 @@ class GraphTest(unittest.TestCase):
                                     source=self.evidence.id, quote='First observation.')
 
     def test_identity_is_generated_not_merged_by_name(self):
-        first = self.add('Ada', TYPES.PERSON, role='CFO')
-        second = self.add('Ada', TYPES.PERSON, role='CEO')
+        first = self.add('Ada', TYPES.ENTITY, category='person', role='CFO')
+        second = self.add('Ada', TYPES.ENTITY, category='person', role='CEO')
         self.assertNotEqual(first.id, second.id)
         self.assertEqual(str(UUID(first.id)), first.id)
         self.assertEqual(len(self.graph.find_nodes(name='Ada')), 2)
@@ -186,13 +184,13 @@ class GraphTest(unittest.TestCase):
 
     def test_reserved_metadata_and_immutable_id(self):
         meta = {'role': 'CFO'}
-        node = self.add('Ada', TYPES.PERSON, **meta)
+        node = self.add('Ada', TYPES.ENTITY, category='person', **meta)
         self.assertEqual(meta, {'role': 'CFO'})
         for fields in ({'id': str(uuid4())}, {'name': 'Other'}, {'type': 'source'},
                        {'labels': ['source']}, {'source_id': self.evidence.id},
                        {'sources': []}, {'links': []}, {'review': 'approved'}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
-                PersonNode('Ada', fields,
+                EntityNode('Ada', fields,
                            source=self.evidence.id, quote='First observation.')
         for changes in ({'id': node.id}, {'id': None}, {'name': ''},
                         {'name': None}, {'review': 'invented'}, {'type': 'invented'}):
@@ -206,10 +204,10 @@ class GraphTest(unittest.TestCase):
                 self.graph.update_node(str(uuid4()), changes)
 
     def test_global_database_identity_constraint(self):
-        node = self.add('Ada', TYPES.PERSON)
+        node = self.add('Ada', TYPES.ENTITY, category='person')
         for statement in (
-            'CREATE (:FdeNode:system {id: $id, name: $name})',
-            'CREATE (:FdeNode:system {name: $name})',
+            'CREATE (:FdeNode:Entity {id: $id, name: $name})',
+            'CREATE (:FdeNode:Entity {name: $name})',
         ):
             with self.subTest(statement=statement), self.assertRaises(relate.IntegrityError):
                 self.graph.query(statement, {'id': node.id, 'name': 'Duplicate'})
@@ -219,10 +217,10 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(self.graph.ontology(), ONTOLOGY)
         document = json.loads(self.graph.ontology('json'))
         nodes, relationships = document['nodes'], document['relationships']
-        self.assertEqual(set(nodes), {'FdeNode', 'DataSource', 'Entity', *TYPES})
+        self.assertEqual(set(nodes), {'FdeNode', *TYPES})
         for kind in TYPES:
             self.assertEqual(nodes[kind]['labels'], {'identifier': kind, 'implied': ['FdeNode']})
-        self.assertEqual(set(relationships), {*RELATIONS, 'STEMS_FROM', 'JOINS', 'MAPS_TO'})
+        self.assertEqual(set(relationships), set(RELATIONS))
         for relation, (starts, ends) in RELATION_ENDPOINTS.items():
             with self.subTest(relation=relation):
                 entry = relationships[relation]
@@ -259,21 +257,21 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(changed.properties['body'], 'Corrected before citation.')
 
     def test_invalid_quotes_and_sources_create_nothing(self):
-        company = self.add('Acme', TYPES.COMPANY)
+        company = self.add('Acme', TYPES.ENTITY, category='company')
         for source, quote in (
             (None, None), (self.evidence.id, ''), (self.evidence.id, '  '),
             (self.evidence.id, 'Invented quotation'), (company.id, 'First observation.'),
             (str(uuid4()), 'First observation.'), (self.evidence.id, 123),
         ):
             with self.subTest(source=source, quote=quote), self.assertRaises(ValueError):
-                self.graph.add_node('Ada', TYPES.PERSON, {}, source=source, quote=quote)
+                self.graph.add_node('Ada', TYPES.ENTITY, {'category': 'person'}, source=source, quote=quote)
         self.assertEqual(self.graph.find_nodes(name='Ada'), [])
         self.assertEqual(self.count('(n)'), 2)
 
     def test_quote_normalization_and_distinct_quotes(self):
         self.assertTrue(quote_found('She said: „YES” — twice.\n Next.', 'she said: "yes" - twice. next.'))
         self.assertFalse(quote_found('Actual evidence', 'Invented evidence'))
-        node = self.add('Ada', TYPES.PERSON)
+        node = self.add('Ada', TYPES.ENTITY, category='person')
         for _ in range(2):
             self.graph.link_node(node.id, self.evidence.id, RELATIONS.SOURCED_FROM,
                                  quote='Second observation.')
@@ -284,7 +282,7 @@ class GraphTest(unittest.TestCase):
                          ['First observation.', 'Second observation.'])
 
     def test_source_content_cannot_change_after_entity_citation(self):
-        self.add('Ada', TYPES.PERSON)
+        self.add('Ada', TYPES.ENTITY, category='person')
         for changes in ({'body': 'Rewritten'}, {'kind': 'document'}, {'date': '2026-11-13'},
                         {'provenance': 'Other file'}, {'consent': None}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
@@ -294,7 +292,7 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(renamed.id, self.evidence.id)
 
     def test_domain_edges_need_evidence_and_preserve_each_quote(self):
-        person, system = self.add('Ada', TYPES.PERSON), self.add('ERP', TYPES.SYSTEM)
+        person, system = self.add('Ada', TYPES.ENTITY, category='person'), self.add('ERP', TYPES.ENTITY, category='system')
         for evidence in ({}, {'source_id': person.id, 'quote': 'First observation.'},
                          {'source_id': self.evidence.id, 'quote': 'Not in the source'},
                          {'source_id': self.evidence.id, 'quote': 'First observation.', 'first_hand': 'yes'}):
@@ -307,10 +305,11 @@ class GraphTest(unittest.TestCase):
         rows = self.graph.query('MATCH ()-[r:USES]->() RETURN r.first_hand AS direct ORDER BY r.quote')
         self.assertEqual([r['direct'] for r in rows], [True, False])
         with self.assertRaises(ValueError):
-            self.link(system, person, RELATIONS.USES)
+            problem = self.add('Rework', TYPES.PROBLEM)
+            self.link(problem, system, RELATIONS.USES)
 
     def test_link_policy_validation_order_and_special_arguments(self):
-        person, system = self.add('Ada', TYPES.PERSON), self.add('ERP', TYPES.SYSTEM)
+        person, system = self.add('Ada', TYPES.ENTITY, category='person'), self.add('ERP', TYPES.ENTITY, category='system')
         problem = self.add('Rework', TYPES.PROBLEM)
         value = self.value(problem)
         cases = (
@@ -334,7 +333,7 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(self.count('()-[:HAS_VALUE]->()'), 1)
 
     def test_source_protection_includes_domain_only_evidence(self):
-        person, company = self.add('Ada', TYPES.PERSON), self.add('Acme', TYPES.COMPANY)
+        person, company = self.add('Ada', TYPES.ENTITY, category='person'), self.add('Acme', TYPES.ENTITY, category='company')
         other = self.graph.add_node('Other', TYPES.SOURCE, {**SOURCE, 'kind': 'document'})
         self.link(person, company, RELATIONS.WORKS_IN, source_id=other.id)
         with self.assertRaises(ValueError):
@@ -342,8 +341,8 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(self.graph.find_nodes(name='Other'), [other])
 
     def test_related_to_uses_target_id_not_ambiguous_name(self):
-        company, other = self.add('Acme', TYPES.COMPANY), self.add('Acme', TYPES.COMPANY)
-        department, person = self.add('Sales', TYPES.DEPARTMENT), self.add('Ada', TYPES.PERSON)
+        company, other = self.add('Acme', TYPES.ENTITY, category='company'), self.add('Acme', TYPES.ENTITY, category='company')
+        department, person = self.add('Sales', TYPES.ENTITY, category='department'), self.add('Ada', TYPES.ENTITY, category='person')
         self.link(department, company, RELATIONS.PART_OF)
         self.link(person, department, RELATIONS.WORKS_IN)
         self.assertEqual([n.name for n in self.graph.find_nodes(related_to=company.id)], ['Ada', 'Sales'])
@@ -355,20 +354,20 @@ class GraphTest(unittest.TestCase):
             self.graph.find_nodes(relation=RELATIONS.PART_OF)
 
     def test_type_correction_validates_incoming_and_outgoing_edges(self):
-        person, company = self.add('Ada', TYPES.PERSON), self.add('Acme', TYPES.COMPANY)
+        person, company = self.add('Ada', TYPES.ENTITY, category='person'), self.add('Acme', TYPES.ENTITY, category='company')
         self.link(person, company, RELATIONS.WORKS_IN)
-        for node, type in ((person, TYPES.PROCESS), (company, TYPES.SYSTEM),
+        for node, type in ((person, TYPES.DATA_SOURCE), (company, TYPES.PROBLEM),
                            (company, TYPES.SOURCE), (company, TYPES.VALUE)):
             with self.subTest(type=type), self.assertRaises(ValueError):
                 self.graph.update_node(node.id, {'name': 'Changed', 'type': type})
             self.assertEqual(self.graph.find_nodes(name=node.name), [node])
-        department = self.graph.update_node(company.id, {'type': TYPES.DEPARTMENT})
+        department = self.graph.update_node(company.id, {'category': 'department'})
         self.assertEqual(department.id, company.id)
-        self.assertEqual(department.type, TYPES.DEPARTMENT)
-        self.assertIs(department.__class__, DepartmentNode)
-        self.assertIs(self.graph.find_nodes(name=company.name)[0].__class__, DepartmentNode)
+        self.assertEqual(department.type, TYPES.ENTITY)
+        self.assertEqual(department.properties['category'], 'department')
+        self.assertIs(self.graph.find_nodes(name=company.name)[0].__class__, EntityNode)
         with self.assertRaises(ValueError):
-            self.graph.update_node(self.evidence.id, {'type': TYPES.PERSON})
+            self.graph.update_node(self.evidence.id, {'type': TYPES.ENTITY})
 
     def test_values_are_owned_components_not_generic_nodes(self):
         problem = self.add('Rework', TYPES.PROBLEM, baseline='No rework', unit_of_occurrence='Visit')
@@ -450,7 +449,7 @@ class GraphTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.value(problem)
             with self.assertRaises(RuntimeError):
-                self.add('Unwritten', TYPES.PERSON)
+                self.add('Unwritten', TYPES.ENTITY, category='person')
         self.assertEqual(self.count('(n:value)'), 0)
         self.assertEqual(self.graph.find_nodes(name='Unwritten'), [])
         self.assertEqual(self.count('()-[:HAS_VALUE]->()'), 0)
@@ -478,11 +477,11 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(updated.id, node.id)
 
     def test_search_matches_names_and_aliases_without_changing_find_nodes(self):
-        person = self.add('Ada Lovelace', TYPES.PERSON, aliases=['Countess', 'Augusta'])
-        self.add('Countess engine', TYPES.SYSTEM)
+        person = self.add('Ada Lovelace', TYPES.ENTITY, category='person', aliases=['Countess', 'Augusta'])
+        self.add('Countess engine', TYPES.PROBLEM)
         for name in ('ADA', 'lovel', 'COUNTESS', 'augusta'):
             with self.subTest(name=name):
-                page = self.reader.search_nodes(name=name, type=TYPES.PERSON)
+                page = self.reader.search_nodes(name=name, type=TYPES.ENTITY)
                 self.assertEqual([n['id'] for n in page['nodes']], [person.id])
                 self.assertIsNone(page['next_offset'])
         self.assertEqual(self.graph.find_nodes(name='countess'), [])
@@ -495,20 +494,20 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(page['nodes'][0]['aliases'], ['Countess', 'Augusta'])
 
     def test_search_pages_duplicate_names_deterministically(self):
-        people = [self.add(name, TYPES.PERSON) for name in ('beta', 'Ada', 'ada', 'Ada', 'Zed')]
+        people = [self.add(name, TYPES.ENTITY, category='person') for name in ('beta', 'Ada', 'ada', 'Ada', 'Zed')]
         expected = [n.id for n in sorted(people, key=lambda n: (n.name.lower(), n.id))]
         found, offset = [], 0
         while offset is not None:
-            page = self.reader.search_nodes(type=TYPES.PERSON, limit=2, offset=offset)
+            page = self.reader.search_nodes(type=TYPES.ENTITY, limit=2, offset=offset)
             found.extend(n['id'] for n in page['nodes'])
             self.assertLessEqual(len(page['nodes']), 2)
             offset = page['next_offset']
         self.assertEqual(found, expected)
-        self.assertEqual(self.reader.search_nodes(type=TYPES.PERSON, offset=5),
+        self.assertEqual(self.reader.search_nodes(type=TYPES.ENTITY, offset=5),
                          {'nodes': [], 'next_offset': None})
 
     def test_read_nodes_preserves_write_metadata_without_source_body(self):
-        person = self.add('Ada', TYPES.PERSON, aliases=['Augusta'], role='CFO')
+        person = self.add('Ada', TYPES.ENTITY, category='person', aliases=['Augusta'], role='CFO')
         rows = self.graph.read_nodes([person.id.upper(), self.evidence.id, person.id])
         self.assertEqual(len(rows), 2)
         by_id = {row['id']: row for row in rows}
@@ -523,10 +522,10 @@ class GraphTest(unittest.TestCase):
             self.graph.read_nodes([person.id, str(uuid4())])
 
     def test_context_connects_two_hops_values_and_shared_evidence(self):
-        owner = self.add('Ada', TYPES.PERSON)
+        owner = self.add('Ada', TYPES.ENTITY, category='person')
         problem = self.add('Rework', TYPES.PROBLEM, baseline='No rework')
-        system = self.add('ERP', TYPES.SYSTEM)
-        downstream = self.add('Downstream', TYPES.SYSTEM)
+        system = self.add('ERP', TYPES.ENTITY, category='system')
+        downstream = self.add('Downstream', TYPES.ENTITY, category='system')
         self.link(owner, problem, RELATIONS.OWNS, first_hand=True)
         self.link(problem, system, RELATIONS.AFFECTS)
         self.link(system, downstream, RELATIONS.FEEDS)
@@ -578,7 +577,7 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(len(sources), 1, 'Shared evidence must be emitted once, not once per citation')
 
     def test_context_retains_incoming_relationship_direction(self):
-        owner = self.add('Ada', TYPES.PERSON)
+        owner = self.add('Ada', TYPES.ENTITY, category='person')
         problem = self.add('Rework', TYPES.PROBLEM)
         self.link(owner, problem, RELATIONS.OWNS, first_hand=True)
         pages = self._pages(self.reader, 'get_context', nodes=[problem.id])
@@ -622,7 +621,7 @@ class GraphTest(unittest.TestCase):
         needle = 'obsidianquartz'
         body = ('Unrelated preamble. ' * 800) + needle + (' Closing notes.' * 800)
         source = self.graph.add_node('Interview', TYPES.SOURCE, {**SOURCE, 'body': body})
-        person = self.graph.add_node('Ada', TYPES.PERSON, {}, source=source.id, quote=needle)
+        person = self.graph.add_node('Ada', TYPES.ENTITY, {'category': 'person'}, source=source.id, quote=needle)
         self.assertEqual(self.reader.search_nodes(name=needle)['nodes'], [])
         reader = AgentContext(self.graph, max_bytes=8192)
         pages = self._pages(reader, 'get_context', max_bytes=8192, query=needle.upper())
@@ -639,9 +638,9 @@ class GraphTest(unittest.TestCase):
     def test_body_match_seeds_domain_only_evidence_endpoints_and_their_neighbors(self):
         needle = 'obsidianquartz'
         source = self.graph.add_node('Interview', TYPES.SOURCE, {**SOURCE, 'body': needle})
-        person = self.add('Ada', TYPES.PERSON)
-        system = self.add('ERP', TYPES.SYSTEM)
-        downstream = self.add('Warehouse', TYPES.SYSTEM)
+        person = self.add('Ada', TYPES.ENTITY, category='person')
+        system = self.add('ERP', TYPES.ENTITY, category='system')
+        downstream = self.add('Warehouse', TYPES.ENTITY, category='system')
         self.link(person, system, RELATIONS.USES, source_id=source.id, quote=needle)
         self.link(system, downstream, RELATIONS.FEEDS)
         pages = self._pages(self.reader, 'get_context', query=needle)
@@ -655,8 +654,8 @@ class GraphTest(unittest.TestCase):
         self.assertIn(source.id, {item['id'] for page in pages for item in page['sources']})
 
     def test_context_keeps_conflicting_and_rejected_evidence(self):
-        person = self.add('Ada', TYPES.PERSON)
-        system = self.add('ERP', TYPES.SYSTEM)
+        person = self.add('Ada', TYPES.ENTITY, category='person')
+        system = self.add('ERP', TYPES.ENTITY, category='system')
         statements = ('Ada uses ERP every day.', 'Ada never uses ERP.')
         source_ids = set()
         for index, statement in enumerate(statements):
@@ -696,7 +695,7 @@ class GraphTest(unittest.TestCase):
     def test_context_source_cursor_reads_full_attached_body(self):
         body = ('Zażółć 🦊. ' * 2000) + 'The decisive observation.' + (' Afterward.' * 2000)
         source = self.graph.add_node('Long interview', TYPES.SOURCE, {**SOURCE, 'body': body})
-        person = self.graph.add_node('Ada', TYPES.PERSON, {}, source=source.id,
+        person = self.graph.add_node('Ada', TYPES.ENTITY, {'category': 'person'}, source=source.id,
                                      quote='The decisive observation.')
         reader = AgentContext(self.graph, max_bytes=8192)
         pages = self._pages(reader, 'get_context', max_bytes=8192, nodes=[person.id])
@@ -711,8 +710,8 @@ class GraphTest(unittest.TestCase):
         self.assertFalse(reader.has_pending)
 
     def test_context_pages_all_high_degree_cyclic_edges_in_deterministic_order(self):
-        owner = self.add('Ada', TYPES.PERSON, aliases=['integration-hub'])
-        systems = [self.add(f'System {index:03}', TYPES.SYSTEM) for index in range(130)]
+        owner = self.add('Ada', TYPES.ENTITY, category='person', aliases=['integration-hub'])
+        systems = [self.add(f'System {index:03}', TYPES.ENTITY, category='system') for index in range(130)]
         for system in systems:
             self.link(owner, system, RELATIONS.USES)
         for system, downstream in zip(systems, systems[1:] + systems[:1]):
@@ -759,14 +758,14 @@ class GraphTest(unittest.TestCase):
             self.assertEqual((page['nodes'], page['relationships'], page['sources']), ([], [], []))
             self.assertIsNone(page['next_cursor'])
             self.assertFalse(reader.has_pending)
-        person = self.add('Ada', TYPES.PERSON)
+        person = self.add('Ada', TYPES.ENTITY, category='person')
         pages = self._pages(self.reader, 'get_context', nodes=[person.id.upper(), person.id])
         self.assertEqual([node['id'] for page in pages for node in page['nodes']], [person.id])
         missing = self.reader.get_context(query='nothing-matches-this')
         self.assertEqual((missing['nodes'], missing['relationships'], missing['sources']), ([], [], []))
 
     def test_read_bounds_selectors_types_and_identifiers_are_validated(self):
-        person = self.add('Ada', TYPES.PERSON)
+        person = self.add('Ada', TYPES.ENTITY, category='person')
         for limit in (0, -1, 101, True, 1.5, '2', None):
             with self.subTest(limit=limit), self.assertRaises(ValueError):
                 self.reader.search_nodes(limit=limit)
@@ -798,7 +797,7 @@ class GraphTest(unittest.TestCase):
                 AgentContext(self.graph, max_bytes=budget)
 
     def test_oversized_indivisible_metadata_fails_explicitly(self):
-        person = self.add('Ada', TYPES.PERSON, description='不可分' * 8000)
+        person = self.add('Ada', TYPES.ENTITY, category='person', description='不可分' * 8000)
         source = self.graph.add_node('Metadata', TYPES.SOURCE,
                                      {**SOURCE, 'provenance': '不可分' * 8000})
         for method, identity in (('get_context', person.id), ('get_sources', source.id)):
@@ -957,11 +956,15 @@ class PersistenceTest(unittest.TestCase):
                                     node = graph.add_value(problem.id, 'frequency', meta,
                                                            source=source.id, quote='First observation.')
                                 else:
+                                    if node_type == TYPES.DATA_SOURCE:
+                                        meta['kind'] = 'table'
                                     node = graph.add_node(node_type, node_type, meta,
                                                           source=source.id, quote='First observation.')
                                 properties = {**meta, 'id': node.id, 'name': node.name, 'review': 'proposed'}
                                 if node_type == TYPES.VALUE:
                                     properties.update(kind='frequency', verdict='unverified')
+                                elif node_type == TYPES.ENTITY:
+                                    properties['kind'] = 'thing'
                                 self.assertIs(type(node), node_class)
                                 self.assertEqual(str(UUID(node.id)), node.id)
                                 self.assertEqual(node.name, 'frequency' if node_type == TYPES.VALUE else node_type)
@@ -986,9 +989,9 @@ class PersistenceTest(unittest.TestCase):
                 with self.subTest(path=path):
                     with Graph(path) as graph:
                         source = graph.add_node('Visit', TYPES.SOURCE, SOURCE)
-                        person = graph.add_node('Ada', TYPES.PERSON, {},
+                        person = graph.add_node('Ada', TYPES.ENTITY, {'category': 'person'},
                                                 source=source.id, quote='First observation.')
-                        renamed = graph.update_node(person.id, {'name': 'Operations', 'type': TYPES.DEPARTMENT})
+                        renamed = graph.update_node(person.id, {'name': 'Operations', 'category': 'department'})
                         problem = graph.add_node('Rework', TYPES.PROBLEM, {},
                                                  source=source.id, quote='First observation.')
                         value = graph.add_value(problem.id, 'frequency', VALUE,
@@ -1003,7 +1006,7 @@ class PersistenceTest(unittest.TestCase):
                             graph.add_node('Forbidden', TYPES.SOURCE, SOURCE)
                     with Graph(path) as graph:
                         with self.assertRaises(relate.IntegrityError):
-                            graph.query('CREATE (:FdeNode:company {id: $id})', {'id': person.id})
+                            graph.query('CREATE (:FdeNode:Entity {id: $id})', {'id': person.id})
 
     def test_directory_allows_independent_reader_while_writer_is_open(self):
         with TemporaryDirectory() as tmp:

@@ -1,27 +1,27 @@
-"""Steering Center ontology layer (DataSource, Entity) and FDE <-> SC bridge in Relate.
+"""Unified Steering Center ontology sync directly on :FdeNode:Entity and :FdeNode:DataSource.
 
-Implements the exact Steering Center ontology specification (sda-client-ontology):
-- DataSource: table | column | document | join (keyed by name)
-- Entity: thing | relationship (keyed by name, stemsFrom exactly one DataSource)
-- SC relationships: STEMS_FROM, PART_OF, JOINS, FROM, TO
-- Bridge: (:FdeNode)-[:MAPS_TO]->(:Entity | :DataSource)
+Implements the Steering Center ontology specification (sda-client-ontology):
+- DataSource: table | column | document | join (unique name)
+- Entity: thing | relationship (unique name, stemsFrom 1..N DataSources in Relate; primary exported to SC YAML)
+- SC relationships: STEMS_FROM, PART_OF (column->table), JOINS (join->tables), FROM, TO
 
-SC nodes live alongside :FdeNode in the same Relate store without colliding with
-FDE discovery nodes, values, or evidence. Importing a new SC ontology replaces only
-the SC layer while preserving all :FdeNode records and valid MAPS_TO bridges.
+There is NO separate SC layer and NO bridge: SC Entities and DataSources ARE the
+unified graph's :FdeNode:Entity and :FdeNode:DataSource nodes. Syncing an updated
+SC ontology.yaml upserts nodes by name, preserving their UUID id, FDE category,
+and all FDE discovery edges (AFFECTS, OWNS, SOURCED_FROM, etc.).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import yaml
 
 SC_DATA_SOURCE_KINDS = ('table', 'column', 'document', 'join')
 SC_ENTITY_KINDS = ('thing', 'relationship')
-SC_LABELS = ('DataSource', 'Entity')
-BRIDGE_FORBIDDEN_FDE_TYPES = {'source', 'value'}
+_DS_PRIORITY = {'table': 0, 'join': 1, 'column': 2, 'document': 3}
 
 
 def _is_nonempty_str(value: Any) -> bool:
@@ -329,7 +329,6 @@ class _ScLoader(yaml.SafeLoader):
     """YAML 1.2-compatible SafeLoader: keeps unquoted 'on'/'off'/'yes'/'no' as strings."""
 
 
-# Remove YAML 1.1 bool implicit resolvers for yes/no/on/off so `on:` stays a string key.
 for _ch in ('y', 'Y', 'n', 'N', 'o', 'O'):
     if _ch in _ScLoader.yaml_implicit_resolvers:
         _ScLoader.yaml_implicit_resolvers[_ch] = [
@@ -365,111 +364,204 @@ def dump_sc_yaml(ontology: ScOntology) -> str:
 class SyncReport:
     data_sources: int
     entities: int
-    preserved_bridges: int
-    dropped_bridges: tuple[dict[str, str], ...]
+    updated: int
+    created: int
+    removed: int
+    orphaned_in_sc: tuple[dict[str, str], ...]
 
 
 def has_sc_ontology(graph) -> bool:
-    rows = graph.query('MATCH (n) WHERE "DataSource" IN labels(n) OR "Entity" IN labels(n) RETURN count(n) AS c')
+    rows = graph.query('MATCH (:Entity)-[:STEMS_FROM]->(:DataSource) RETURN count(*) AS c')
     return bool(rows and rows[0]['c'] > 0)
 
 
 def sync_sc_to_graph(graph, ontology: ScOntology) -> SyncReport:
-    """Atomically replace the SC layer in a Relate Graph while preserving all FDE nodes and valid bridges."""
-    ontology.assert_valid('to store')
+    """Upsert SC DataSources and Entities directly into the unified graph by name.
 
-    existing_bridges = graph.query(
-        'MATCH (f:FdeNode)-[r:MAPS_TO]->(sc) '
-        'WHERE "Entity" IN labels(sc) OR "DataSource" IN labels(sc) '
-        'RETURN f.id AS fde_id, labels(sc) AS sc_labels, sc.name AS sc_name, r.note AS note'
-    )
+    Preserves existing node UUIDs, FDE operational categories/properties, all FDE
+    relationships (AFFECTS, OWNS, SOURCED_FROM, etc.), and every structural edge
+    the sync did not create. Nodes dropped from SC are deleted only when the FDE added
+    nothing to them (no edge, no category); otherwise they stay and are reported in
+    orphaned_in_sc. An SC Entity name shared by several nodes is an error, never a guess.
+    """
+    ontology.assert_valid('to store')
 
     new_ds_names = {ds.name for ds in ontology.data_sources}
     new_ent_names = {ent.name for ent in ontology.entities}
 
-    preserved = 0
-    dropped: list[dict[str, str]] = []
+    created = 0
+    updated = 0
+    removed = 0
+    orphaned: list[dict[str, str]] = []
 
     with graph._transaction():
-        # Clear SC layer only (never touches :FdeNode or FDE relationships)
-        graph.query('MATCH (n:Entity) DETACH DELETE n')
-        graph.query('MATCH (n:DataSource) DETACH DELETE n')
-
+        # 1. Upsert DataSources
         for ds in ontology.data_sources:
-            props: dict[str, Any] = {'name': ds.name, 'kind': ds.kind}
-            if ds.description is not None:
-                props['description'] = ds.description
-            if ds.location is not None:
-                props['location'] = ds.location
-            if ds.on is not None:
-                props['on'] = ds.on
-            graph.query('CREATE (d:DataSource) SET d = $props', {'props': props})
+            existing = graph.query('MATCH (d:DataSource {name: $name}) RETURN d.id AS id', {'name': ds.name})
+            if existing:
+                graph.query(
+                    'MATCH (d:DataSource {name: $name}) '
+                    'SET d.kind = $kind, d.description = $description, d.location = $location, '
+                    'd.`on` = $on, d.review = "approved", d.sc_managed = true',
+                    {'name': ds.name, 'kind': ds.kind, 'description': ds.description,
+                     'location': ds.location, 'on': ds.on},
+                )
+                updated += 1
+            else:
+                props: dict[str, Any] = {
+                    'id': str(uuid4()), 'name': ds.name, 'kind': ds.kind,
+                    'review': 'approved', 'sc_managed': True,
+                }
+                if ds.description is not None:
+                    props['description'] = ds.description
+                if ds.location is not None:
+                    props['location'] = ds.location
+                if ds.on is not None:
+                    props['on'] = ds.on
+                graph.query('CREATE (d:FdeNode:DataSource) SET d = $props', {'props': props})
+                created += 1
+
+        # 2. Upsert Entities (preserving id, category, and FDE properties)
+        entity_ids: dict[str, str] = {}
+        for ent in ontology.entities:
+            node_id = _matching_entity(graph, ent.name)
+            if node_id:
+                graph.query(
+                    'MATCH (e:Entity {id: $id}) '
+                    'SET e.kind = $kind, e.description = $description, '
+                    'e.review = "approved", e.sc_managed = true',
+                    {'id': node_id, 'kind': ent.kind, 'description': ent.description},
+                )
+                updated += 1
+            else:
+                node_id = str(uuid4())
+                props = {
+                    'id': node_id, 'name': ent.name, 'kind': ent.kind,
+                    'description': ent.description, 'review': 'approved', 'sc_managed': True,
+                }
+                graph.query('CREATE (e:FdeNode:Entity) SET e = $props', {'props': props})
+                created += 1
+            entity_ids[ent.name] = node_id
+
+        # 3. Refresh SC structural edges (only edges a sync created; FDE-added ones stay)
+        graph.query('MATCH (:DataSource)-[r:PART_OF]->(:DataSource) WHERE r.sc_managed = true DELETE r')
+        graph.query('MATCH (:DataSource)-[r:JOINS]->(:DataSource) WHERE r.sc_managed = true DELETE r')
+        graph.query('MATCH (:Entity)-[r:STEMS_FROM]->(:DataSource) WHERE r.sc_managed = true DELETE r')
+        graph.query('MATCH (e:Entity)-[r:FROM]->(:Entity) WHERE e.kind = "relationship" AND r.sc_managed = true DELETE r')
+        graph.query('MATCH (e:Entity)-[r:TO]->(:Entity) WHERE e.kind = "relationship" AND r.sc_managed = true DELETE r')
 
         for ds in ontology.data_sources:
             if ds.kind == 'column' and ds.table:
                 graph.query(
                     'MATCH (c:DataSource {name: $col}), (t:DataSource {name: $tbl}) '
-                    'CREATE (c)-[:PART_OF]->(t)',
+                    'MERGE (c)-[r:PART_OF]->(t) SET r.sc_managed = true',
                     {'col': ds.name, 'tbl': ds.table},
                 )
             elif ds.kind == 'join':
                 for tbl in dict.fromkeys(ds.tables):
                     graph.query(
                         'MATCH (j:DataSource {name: $join}), (t:DataSource {name: $tbl}) '
-                        'CREATE (j)-[:JOINS]->(t)',
+                        'MERGE (j)-[r:JOINS]->(t) SET r.sc_managed = true',
                         {'join': ds.name, 'tbl': tbl},
                     )
 
         for ent in ontology.entities:
-            props = {'name': ent.name, 'kind': ent.kind, 'description': ent.description}
-            graph.query('CREATE (e:Entity) SET e = $props', {'props': props})
-
-        for ent in ontology.entities:
             graph.query(
-                'MATCH (e:Entity {name: $ent}), (d:DataSource {name: $ds}) '
-                'CREATE (e)-[:STEMS_FROM]->(d)',
-                {'ent': ent.name, 'ds': ent.stems_from},
+                'MATCH (e:Entity {id: $ent}), (d:DataSource {name: $ds}) '
+                'MERGE (e)-[r:STEMS_FROM]->(d) SET r.sc_managed = true, r.primary = true',
+                {'ent': entity_ids[ent.name], 'ds': ent.stems_from},
             )
             if ent.kind == 'relationship':
                 graph.query(
-                    'MATCH (e:Entity {name: $ent}), (f:Entity {name: $from}), (t:Entity {name: $to}) '
-                    'CREATE (e)-[:FROM]->(f), (e)-[:TO]->(t)',
-                    {'ent': ent.name, 'from': ent.from_thing, 'to': ent.to_thing},
+                    'MATCH (e:Entity {id: $ent}), (f:Entity {id: $from}), (t:Entity {id: $to}) '
+                    'MERGE (e)-[rf:FROM]->(f) SET rf.sc_managed = true '
+                    'MERGE (e)-[rt:TO]->(t) SET rt.sc_managed = true',
+                    {'ent': entity_ids[ent.name], 'from': entity_ids[ent.from_thing],
+                     'to': entity_ids[ent.to_thing]},
                 )
 
-        # Re-attach FDE <-> SC bridges whose target still exists
-        for row in existing_bridges:
-            sc_label = 'Entity' if 'Entity' in row['sc_labels'] else 'DataSource'
-            target_set = new_ent_names if sc_label == 'Entity' else new_ds_names
-            if row['sc_name'] in target_set:
-                graph.query(
-                    f'MATCH (f:FdeNode {{id: $fde_id}}), (sc:{sc_label} {{name: $sc_name}}) '
-                    'MERGE (f)-[r:MAPS_TO]->(sc) SET r.note = $note',
-                    {'fde_id': row['fde_id'], 'sc_name': row['sc_name'], 'note': row.get('note') or ''},
-                )
-                preserved += 1
-            else:
-                dropped.append({
-                    'fde_id': row['fde_id'],
-                    'sc_label': sc_label,
-                    'sc_name': row['sc_name'],
-                    'note': row.get('note') or '',
-                })
+        # 4. Handle previously sc_managed nodes that disappeared from SC
+        for label, keep_names in (('Entity', new_ent_names), ('DataSource', new_ds_names)):
+            stale = graph.query(
+                f'MATCH (n:{label}) WHERE n.sc_managed = true RETURN n.id AS id, n.name AS name'
+            )
+            for row in stale:
+                if row['name'] in keep_names:
+                    continue
+                # Step 3 removed this node's sync-created edges, so whatever is left is FDE work.
+                fde_work = graph.query(
+                    f'MATCH (n:{label} {{id: $id}}) '
+                    'RETURN n.category IS NOT NULL OR EXISTS { MATCH (n)-[]-() } AS kept',
+                    {'id': row['id']},
+                )[0]['kept']
+                if not fde_work:
+                    graph.query(f'MATCH (n:{label} {{id: $id}}) DETACH DELETE n', {'id': row['id']})
+                    removed += 1
+                else:
+                    graph.query(f'MATCH (n:{label} {{id: $id}}) SET n.sc_managed = false', {'id': row['id']})
+                    orphaned.append({'id': row['id'], 'label': label, 'name': row['name']})
 
     return SyncReport(
         data_sources=len(ontology.data_sources),
         entities=len(ontology.entities),
-        preserved_bridges=preserved,
-        dropped_bridges=tuple(dropped),
+        updated=updated,
+        created=created,
+        removed=removed,
+        orphaned_in_sc=tuple(orphaned),
     )
 
 
+def _matching_entity(graph, name: str) -> str | None:
+    """UUID of the Entity an SC name refers to: the one SC already manages, else the only one so named."""
+    rows = graph.query(
+        'MATCH (e:Entity {name: $name}) RETURN e.id AS id, e.sc_managed AS managed', {'name': name},
+    )
+    matches = [row for row in rows if row['managed']] or rows
+    if len(matches) > 1:
+        raise ValueError(f'Entity name "{name}" matches several nodes ({", ".join(sorted(r["id"] for r in matches))}); '
+                         'rename the ones Steering Center does not mean, then import again')
+    return matches[0]['id'] if matches else None
+
+
+def entity_data_sources(graph, entity_name: str) -> list[str]:
+    """Return all DataSource names grounding an Entity via STEMS_FROM (1..N supported)."""
+    rows = graph.query(
+        'MATCH (e:Entity {name: $name})-[r:STEMS_FROM]->(d:DataSource) '
+        'RETURN d.name AS name, d.kind AS kind, r.primary AS primary',
+        {'name': entity_name},
+    )
+    rows.sort(key=lambda r: (not bool(r.get('primary')), _DS_PRIORITY.get(r.get('kind', ''), 9), r['name']))
+    return [row['name'] for row in rows]
+
+
 def read_sc_from_graph(graph) -> ScOntology:
-    """Read and validate the Steering Center ontology layer stored in a Relate Graph."""
-    ds_rows = graph.query('MATCH (d:DataSource) RETURN properties(d) AS props ORDER BY d.name')
-    ent_rows = graph.query('MATCH (e:Entity) RETURN properties(e) AS props ORDER BY e.name')
-    if not ds_rows and not ent_rows:
+    """Read and validate the Steering Center ontology (Entities with STEMS_FROM + their DataSources)."""
+    stems_rows = graph.query(
+        'MATCH (e:Entity)-[r:STEMS_FROM]->(d:DataSource) '
+        'WHERE (e.review IS NULL OR e.review <> "rejected") '
+        'AND (d.review IS NULL OR d.review <> "rejected") '
+        'RETURN e.id AS ent, d.name AS ds, d.kind AS ds_kind, r.primary AS primary'
+    )
+    if not stems_rows:
         raise ValueError('No Steering Center ontology is stored in this graph')
+
+    # Pick primary DataSource per Entity (supports 1..N STEMS_FROM in Relate, exports 1 to SC YAML)
+    by_ent: dict[str, list[dict[str, Any]]] = {}
+    for row in stems_rows:
+        by_ent.setdefault(row['ent'], []).append(row)
+    stems: dict[str, str] = {}
+    for ent_id, candidates in by_ent.items():
+        candidates.sort(key=lambda r: (not bool(r.get('primary')), _DS_PRIORITY.get(r.get('ds_kind', ''), 9), r['ds']))
+        stems[ent_id] = candidates[0]['ds']
+
+    ds_rows = graph.query(
+        'MATCH (d:DataSource) WHERE (d.review IS NULL OR d.review <> "rejected") '
+        'RETURN properties(d) AS props ORDER BY d.name'
+    )
+    ent_rows = graph.query(
+        'MATCH (e:Entity) WHERE e.id IN $ids RETURN properties(e) AS props ORDER BY e.name, e.id',
+        {'ids': sorted(stems)},
+    )
 
     col_tables = {
         row['col']: row['tbl']
@@ -483,25 +575,33 @@ def read_sc_from_graph(graph) -> ScOntology:
     ):
         join_tables.setdefault(row['join'], []).append(row['tbl'])
 
-    stems = {
-        row['ent']: row['ds']
-        for row in graph.query(
-            'MATCH (e:Entity)-[:STEMS_FROM]->(d:DataSource) RETURN e.name AS ent, d.name AS ds'
-        )
-    }
     froms = {
         row['ent']: row['target']
-        for row in graph.query('MATCH (e:Entity)-[:FROM]->(t:Entity) RETURN e.name AS ent, t.name AS target')
+        for row in graph.query('MATCH (e:Entity)-[:FROM]->(t:Entity) WHERE e.kind = "relationship" RETURN e.id AS ent, t.name AS target')
     }
     tos = {
         row['ent']: row['target']
-        for row in graph.query('MATCH (e:Entity)-[:TO]->(t:Entity) RETURN e.name AS ent, t.name AS target')
+        for row in graph.query('MATCH (e:Entity)-[:TO]->(t:Entity) WHERE e.kind = "relationship" RETURN e.id AS ent, t.name AS target')
     }
+
+    # Include only DataSources used directly by SC Entities or supporting their columns/joins
+    ds_by_name = {row['props']['name']: row['props'] for row in ds_rows}
+    used_ds = set(stems.values())
+    for name in list(used_ds):
+        props = ds_by_name.get(name)
+        if not props:
+            continue
+        if props.get('kind') == 'column' and name in col_tables:
+            used_ds.add(col_tables[name])
+        elif props.get('kind') == 'join':
+            used_ds.update(join_tables.get(name, ()))
 
     data_sources = []
     for row in ds_rows:
         p = row['props']
         name = p['name']
+        if name not in used_ds:
+            continue
         kind = p['kind']
         data_sources.append(DataSource(
             kind=kind,
@@ -521,75 +621,11 @@ def read_sc_from_graph(graph) -> ScOntology:
         entities.append(Entity(
             kind=kind,
             name=name,
-            stems_from=stems.get(name, ''),
-            description=p.get('description', ''),
-            from_thing=froms.get(name) if kind == 'relationship' else None,
-            to_thing=tos.get(name) if kind == 'relationship' else None,
+            stems_from=stems[p['id']],
+            description=p.get('description') or p.get('summary') or name,
+            from_thing=froms.get(p['id']) if kind == 'relationship' else None,
+            to_thing=tos.get(p['id']) if kind == 'relationship' else None,
         ))
 
     ontology = ScOntology(tuple(data_sources), tuple(entities))
     return ontology.assert_valid('stored in this graph')
-
-
-def link_fde_to_sc(graph, fde_node_id: str, sc_label: str, sc_name: str, *, note: str = '') -> dict[str, Any]:
-    """Create or update a MAPS_TO bridge from an FDE node to a Steering Center Entity or DataSource."""
-    if sc_label not in SC_LABELS:
-        raise ValueError(f'sc_label must be one of {", ".join(SC_LABELS)}')
-    if not _is_nonempty_str(sc_name):
-        raise ValueError('sc_name must be a non-empty string')
-    if not isinstance(note, str):
-        raise ValueError('note must be a string')
-
-    with graph._transaction():
-        fde_node = graph._get(fde_node_id)
-        if str(fde_node.type) in BRIDGE_FORBIDDEN_FDE_TYPES:
-            raise ValueError(f'Cannot map {fde_node.type} node to Steering Center ontology')
-        sc_rows = graph.query(f'MATCH (sc:{sc_label} {{name: $name}}) RETURN sc.name AS name', {'name': sc_name.strip()})
-        if not sc_rows:
-            raise ValueError(f'Steering Center {sc_label} "{sc_name}" does not exist in this graph')
-        graph.query(
-            f'MATCH (f:FdeNode {{id: $fde_id}}), (sc:{sc_label} {{name: $sc_name}}) '
-            'MERGE (f)-[r:MAPS_TO]->(sc) SET r.note = $note',
-            {'fde_id': fde_node.id, 'sc_name': sc_name.strip(), 'note': note.strip()},
-        )
-    return {'fde_id': fde_node.id, 'fde_name': fde_node.name, 'fde_type': str(fde_node.type),
-            'sc_label': sc_label, 'sc_name': sc_name.strip(), 'note': note.strip()}
-
-
-def unlink_fde_from_sc(graph, fde_node_id: str, sc_label: str, sc_name: str) -> bool:
-    """Remove a MAPS_TO bridge between an FDE node and a Steering Center node."""
-    if sc_label not in SC_LABELS:
-        raise ValueError(f'sc_label must be one of {", ".join(SC_LABELS)}')
-    with graph._transaction():
-        rows = graph.query(
-            f'MATCH (f:FdeNode {{id: $fde_id}})-[r:MAPS_TO]->(sc:{sc_label} {{name: $sc_name}}) '
-            'DELETE r RETURN count(r) AS deleted',
-            {'fde_id': fde_node_id, 'sc_name': sc_name},
-        )
-    return bool(rows and rows[0]['deleted'] > 0)
-
-
-def list_sc_bridges(graph, *, fde_node_id: str | None = None, sc_name: str | None = None) -> list[dict[str, Any]]:
-    """List MAPS_TO bridges between FDE nodes and Steering Center nodes."""
-    rows = graph.query(
-        'MATCH (f:FdeNode)-[r:MAPS_TO]->(sc) '
-        'WHERE ("Entity" IN labels(sc) OR "DataSource" IN labels(sc)) '
-        'AND ($fde_id IS NULL OR f.id = $fde_id) '
-        'AND ($sc_name IS NULL OR sc.name = $sc_name) '
-        'RETURN f.id AS fde_id, f.name AS fde_name, labels(f) AS fde_labels, '
-        'labels(sc) AS sc_labels, sc.name AS sc_name, sc.kind AS sc_kind, r.note AS note '
-        'ORDER BY f.name, sc.name',
-        {'fde_id': fde_node_id, 'sc_name': sc_name},
-    )
-    return [
-        {
-            'fde_id': row['fde_id'],
-            'fde_name': row['fde_name'],
-            'fde_type': next((l for l in row['fde_labels'] if l != 'FdeNode'), 'unknown'),
-            'sc_label': 'Entity' if 'Entity' in row['sc_labels'] else 'DataSource',
-            'sc_name': row['sc_name'],
-            'sc_kind': row['sc_kind'],
-            'note': row.get('note') or '',
-        }
-        for row in rows
-    ]

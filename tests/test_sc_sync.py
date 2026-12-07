@@ -1,4 +1,4 @@
-"""Tests for Steering Center ontology alignment, validation, two-layer Relate sync, CLI and MCP."""
+"""Tests for the unified Steering Center + FDE graph: validation, upsert sync, 1..N STEMS_FROM, CLI and MCP."""
 import asyncio
 import json
 import subprocess
@@ -9,19 +9,18 @@ from pathlib import Path
 
 from tools import workspace
 from tools.mcp.server import create_server
-from tools.ontology.enums import TYPES
+from tools.ontology.enums import RELATIONS, TYPES
 from tools.ontology.graph import Graph
 from tools.ontology.sc import (
     dump_sc_yaml,
+    entity_data_sources,
     has_sc_ontology,
-    link_fde_to_sc,
-    list_sc_bridges,
     load_sc_yaml,
     parse_sc_document,
     read_sc_from_graph,
     sync_sc_to_graph,
-    unlink_fde_from_sc,
 )
+from tools.workflow import EngagementWorkflow
 
 SAMPLE_SC_YAML = """
 dataSources:
@@ -84,7 +83,7 @@ entities:
   - kind: thing
     name: Zamówienie
     stemsFrom: zamowienia
-    description: Jedno zamówienie klienta.
+    description: Jedno zamówienie klienta (nowy opis).
   - kind: thing
     name: Faktura
     stemsFrom: faktury
@@ -98,9 +97,8 @@ entities:
 """
 
 
-class ScOntologyTests(unittest.TestCase):
+class UnifiedScOntologyTests(unittest.TestCase):
     def test_valid_sc_yaml_round_trip_and_supporting_table_rule(self):
-        # Table `klienci` is only used via join (no direct Entity stemsFrom it) -> still valid!
         yaml_text = """
 dataSources:
   - kind: table
@@ -130,8 +128,8 @@ entities:
         doc = {
             'dataSources': [
                 {'kind': 'table', 'name': 't1'},
-                {'kind': 'table', 'name': 't1'},  # duplicate
-                {'kind': 'table', 'name': 'unused_tbl'},  # unused
+                {'kind': 'table', 'name': 't1'},
+                {'kind': 'table', 'name': 'unused_tbl'},
                 {'kind': 'column', 'name': 'bad_col', 'table': 'missing_tbl'},
                 {'kind': 'join', 'name': 'bad_join', 'tables': ['t1'], 'on': '1=1'},
             ],
@@ -143,68 +141,125 @@ entities:
             ],
         }
         ont = parse_sc_document(doc)
-        issues = ont.violations()
-        joined = '\n'.join(issues)
-        self.assertIn('DataSource name "t1" is used more than once.', joined)
-        self.assertIn('Entity name "E1" is used more than once.', joined)
-        self.assertIn('unused_tbl', joined)
-        self.assertIn('bad_col', joined)
-        self.assertIn('bad_join', joined)
-        self.assertIn('missing_ds', joined)
-        self.assertIn('NotAThing', joined)
-        with self.assertRaises(ValueError):
-            ont.assert_valid('in test')
+        joined = '\n'.join(ont.violations())
+        for needle in ('DataSource name "t1" is used more than once.',
+                       'Entity name "E1" is used more than once.',
+                       'unused_tbl', 'bad_col', 'bad_join', 'missing_ds', 'NotAThing'):
+            self.assertIn(needle, joined)
 
-    def test_two_layer_sync_preserves_fde_nodes_and_tracks_bridges(self):
+    def test_unified_upsert_preserves_uuid_category_fde_edges_and_multi_stems_from(self):
         with tempfile.TemporaryDirectory() as tmp:
             client = Path(tmp)
             with Graph(workspace.graph_path(client)) as graph:
-                src = graph.add_node('Wywiad', TYPES.SOURCE, {
-                    'kind': 'fde_note', 'date': '2026-12-07',
-                    'provenance': 'Notatka FDE', 'body': 'ERP trzyma zamówienia i klientów. Problem z opóźnieniami.',
-                })
-                sys_node = graph.add_node('ERP', TYPES.SYSTEM, {}, source=src.id, quote='ERP trzyma zamówienia')
-                prob = graph.add_node('Opóźnienia', TYPES.PROBLEM, {}, source=src.id, quote='Problem z opóźnieniami.')
-
                 self.assertFalse(has_sc_ontology(graph))
-                ont1 = load_sc_yaml(SAMPLE_SC_YAML)
-                r1 = sync_sc_to_graph(graph, ont1)
-                self.assertEqual((r1.data_sources, r1.entities, r1.preserved_bridges), (5, 5, 0))
+                r1 = sync_sc_to_graph(graph, load_sc_yaml(SAMPLE_SC_YAML))
+                self.assertEqual((r1.data_sources, r1.entities, r1.created, r1.updated), (5, 5, 10, 0))
                 self.assertTrue(has_sc_ontology(graph))
 
-                # Read back from Relate and verify exact match
-                stored = read_sc_from_graph(graph)
-                self.assertEqual(len(stored.data_sources), 5)
-                self.assertEqual(len(stored.entities), 5)
+                # Uncategorized SC entities produce NO false FDE per-node gaps
+                gaps_before = EngagementWorkflow(graph).gaps()
+                self.assertEqual(gaps_before, ['No company node yet: start with guidelines/start.md.'])
 
-                # Bridge FDE nodes to SC Entity and DataSource
-                link_fde_to_sc(graph, sys_node.id, 'Entity', 'Zamówienie', note='ERP zapisuje zamówienia')
-                link_fde_to_sc(graph, sys_node.id, 'Entity', 'Klient', note='ERP ma klientów')
-                link_fde_to_sc(graph, prob.id, 'DataSource', 'zamowienia', note='widać w tabeli')
-                self.assertEqual(len(list_sc_bridges(graph)), 3)
+                # Attach FDE evidence, category, extra STEMS_FROM, and a problem directly to SC Entities
+                zam = graph.find_nodes(name='Zamówienie', type=TYPES.ENTITY)[0]
+                klient = graph.find_nodes(name='Klient', type=TYPES.ENTITY)[0]
+                cennik_ds = graph.find_nodes(name='DOC-cennik', type=TYPES.DATA_SOURCE)[0]
 
-                # Cannot bridge source or value nodes
-                with self.assertRaises(ValueError):
-                    link_fde_to_sc(graph, src.id, 'Entity', 'Zamówienie')
+                src = graph.add_node('Wywiad', TYPES.SOURCE, {
+                    'kind': 'fde_note', 'date': '2026-12-07',
+                    'provenance': 'Notatka FDE', 'body': 'Opóźnienia w zamówieniach i problemy u klientów.',
+                })
+                graph.update_node(zam.id, {'category': 'process'})
+                # Add a second STEMS_FROM DataSource to Zamówienie (1..N supported!)
+                graph.link_node(zam.id, cennik_ds.id, RELATIONS.STEMS_FROM)
+                self.assertEqual(entity_data_sources(graph, 'Zamówienie'), ['zamowienia', 'DOC-cennik'])
 
-                # Sync updated SC ontology where Klient is removed and Faktura is added
-                ont2 = load_sc_yaml(UPDATED_SC_YAML)
-                r2 = sync_sc_to_graph(graph, ont2)
+                prob = graph.add_node('Opóźnienia', TYPES.PROBLEM, {}, source=src.id, quote='Opóźnienia w zamówieniach')
+                graph.link_node(prob.id, zam.id, RELATIONS.AFFECTS, source_id=src.id, quote='Opóźnienia w zamówieniach')
+                graph.link_node(prob.id, klient.id, RELATIONS.AFFECTS, source_id=src.id, quote='problemy u klientów')
+
+                # Now sync updated SC ontology: Zamówienie updated, Klient removed from SC (has FDE link!), Cennik removed (no FDE link)
+                r2 = sync_sc_to_graph(graph, load_sc_yaml(UPDATED_SC_YAML))
                 self.assertEqual((r2.data_sources, r2.entities), (3, 3))
-                self.assertEqual(r2.preserved_bridges, 2)  # Zamówienie + zamowienia preserved
-                self.assertEqual(len(r2.dropped_bridges), 1)  # Klient dropped and reported
-                self.assertEqual(r2.dropped_bridges[0]['sc_name'], 'Klient')
 
-                # FDE nodes untouched!
-                self.assertEqual(len(graph.find_nodes(type=TYPES.SYSTEM)), 1)
-                self.assertEqual(len(graph.find_nodes(type=TYPES.PROBLEM)), 1)
-                self.assertEqual(len(graph.find_nodes(type=TYPES.SOURCE)), 1)
+                # Zamówienie kept its exact UUID, category, updated SC description, and problem edge!
+                zam_after = graph.find_nodes(name='Zamówienie', type=TYPES.ENTITY)[0]
+                self.assertEqual(zam_after.id, zam.id)
+                self.assertEqual(zam_after.properties['category'], 'process')
+                self.assertEqual(zam_after.properties['description'], 'Jedno zamówienie klienta (nowy opis).')
 
-                # Unlink works
-                self.assertTrue(unlink_fde_from_sc(graph, prob.id, 'DataSource', 'zamowienia'))
-                self.assertEqual(len(list_sc_bridges(graph)), 1)
+                # Klient had FDE problem edge -> NOT deleted, reported as orphaned_in_sc!
+                orphaned_names = {o['name'] for o in r2.orphaned_in_sc}
+                self.assertIn('Klient', orphaned_names)
+                self.assertEqual(len(graph.find_nodes(name='Klient', type=TYPES.ENTITY)), 1)
 
-    def test_cli_and_mcp_sc_sync(self):
+                # Cennik (Entity) had NO FDE edges -> cleanly removed!
+                self.assertEqual(graph.find_nodes(name='Cennik', type=TYPES.ENTITY), [])
+
+                # Problem still directly affects Zamówienie in the unified graph
+                affected = graph.query(
+                    'MATCH (p:problem {id: $pid})-[:AFFECTS]->(e:Entity) RETURN e.name AS name ORDER BY name',
+                    {'pid': prob.id},
+                )
+                self.assertEqual([r['name'] for r in affected], ['Klient', 'Zamówienie'])
+
+                # Export produces valid SC YAML (ignoring orphaned Klient without STEMS_FROM)
+                exported = read_sc_from_graph(graph)
+                self.assertEqual({e.name for e in exported.entities}, {'Zamówienie', 'Faktura', 'Faktura do zamówienia'})
+
+    def test_import_keeps_fde_structure_and_nodes_with_any_fde_work(self):
+        with Graph() as graph:
+            sync_sc_to_graph(graph, load_sc_yaml(SAMPLE_SC_YAML))
+            note = 'Arkusz ma kolumnę rabat. Cennik jest częścią oferty.'
+            src = graph.add_node('Notatka', TYPES.SOURCE, {
+                'kind': 'fde_note', 'date': '2026-12-07', 'provenance': 'FDE', 'body': note})
+            evidence = {'source': src.id, 'quote': 'Arkusz ma kolumnę rabat.'}
+            table = graph.add_node('arkusz', TYPES.DATA_SOURCE, {'kind': 'table'}, **evidence)
+            column = graph.add_node('rabat', TYPES.DATA_SOURCE, {'kind': 'column'}, **evidence)
+            graph.link_node(column.id, table.id, RELATIONS.PART_OF, source_id=src.id, quote=evidence['quote'])
+            order = graph.find_nodes(name='Zamówienie', type=TYPES.ENTITY)[0]
+            doc = graph.find_nodes(name='DOC-cennik', type=TYPES.DATA_SOURCE)[0]
+            graph.link_node(order.id, doc.id, RELATIONS.STEMS_FROM)
+            price_list = graph.find_nodes(name='Cennik', type=TYPES.ENTITY)[0]
+            graph.link_node(price_list.id, order.id, RELATIONS.PART_OF,
+                            source_id=src.id, quote='Cennik jest częścią oferty.')
+            sales = graph.find_nodes(name='Sprzedaż netto', type=TYPES.ENTITY)[0]
+            graph.update_node(sales.id, {'category': 'metric'})
+
+            report = sync_sc_to_graph(graph, load_sc_yaml(UPDATED_SC_YAML))
+
+            self.assertEqual({o['name'] for o in report.orphaned_in_sc}, {'DOC-cennik', 'Cennik', 'Sprzedaż netto'})
+            self.assertEqual(entity_data_sources(graph, 'Zamówienie'), ['zamowienia', 'DOC-cennik'])
+            kept = graph.query('MATCH (a)-[:PART_OF]->(b) RETURN a.name AS a, b.name AS b ORDER BY a')
+            self.assertEqual([(row['a'], row['b']) for row in kept], [('Cennik', 'Zamówienie'), ('rabat', 'arkusz')])
+            self.assertEqual({e.name for e in read_sc_from_graph(graph).entities},
+                             {'Zamówienie', 'Faktura', 'Faktura do zamówienia'})
+
+    def test_repeated_entity_names_are_never_merged_by_import(self):
+        with Graph() as graph:
+            src = graph.add_node('Notatka', TYPES.SOURCE, {
+                'kind': 'fde_note', 'date': '2026-12-07', 'provenance': 'FDE', 'body': 'Klient'})
+
+            def add():
+                return graph.add_node('Klient', TYPES.ENTITY, {}, source=src.id, quote='Klient')
+
+            first, second = add(), add()
+            with self.assertRaisesRegex(ValueError, 'matches several nodes'):
+                sync_sc_to_graph(graph, load_sc_yaml(SAMPLE_SC_YAML))
+            self.assertFalse(has_sc_ontology(graph))  # the failed import left nothing behind
+            self.assertEqual(graph.find_nodes(type=TYPES.DATA_SOURCE), [])
+
+            graph.update_node(second.id, {'name': 'Klient detaliczny'})
+            sync_sc_to_graph(graph, load_sc_yaml(SAMPLE_SC_YAML))
+            third = add()  # later namesake: SC keeps meaning the node it already manages
+            sync_sc_to_graph(graph, load_sc_yaml(SAMPLE_SC_YAML))
+            nodes = {n.id: n for n in graph.find_nodes(name='Klient', type=TYPES.ENTITY)}
+            self.assertEqual(set(nodes), {first.id, third.id})
+            self.assertTrue(nodes[first.id].properties['sc_managed'])
+            self.assertNotIn('sc_managed', nodes[third.id].properties)
+            self.assertEqual(len(read_sc_from_graph(graph).entities), 5)
+
+    def test_cli_and_mcp_unified_sc_sync(self):
         with tempfile.TemporaryDirectory() as tmp:
             client = Path(tmp) / 'client'
             client.mkdir()
@@ -220,7 +275,7 @@ entities:
                 return res.stdout
 
             self.assertIn('OK: 5 dataSources, 5 entities', run_cli('check', str(sc_file)))
-            self.assertIn('Synced SC layer: 5 dataSources, 5 entities', run_cli('import', str(sc_file)))
+            self.assertIn('Synced SC ontology: 5 dataSources, 5 entities', run_cli('import', str(sc_file)))
             run_cli('export', '--out', str(out_file))
             exported = load_sc_yaml(out_file)
             self.assertEqual(len(exported.data_sources), 5)
@@ -229,28 +284,15 @@ entities:
             self.assertTrue(status['has_sc'])
             self.assertEqual(status['entities'], 5)
 
-            # MCP read + bridge
-            with Graph(workspace.graph_path(client)) as graph:
-                src = graph.add_node('Note', TYPES.SOURCE, {
-                    'kind': 'fde_note', 'date': '2026-12-07',
-                    'provenance': 'Test', 'body': 'System ERP.',
-                })
-                erp = graph.add_node('ERP', TYPES.SYSTEM, {}, source=src.id, quote='System ERP.')
-
             srv = create_server(client)
 
             async def call():
-                res1 = await srv.call_tool('link_to_sc', {
-                    'node': erp.id, 'sc_label': 'Entity', 'sc_name': 'Zamówienie', 'note': 'via MCP',
-                })
-                res2 = await srv.call_tool('get_sc_ontology', {})
-                return res1, res2
+                return await srv.call_tool('get_sc_ontology', {})
 
-            _, sc_res = asyncio.run(call())
+            sc_res = asyncio.run(call())
             payload = json.loads(sc_res[0].text) if isinstance(sc_res, list) else json.loads(sc_res[0][0].text)
             self.assertTrue(payload['has_sc'])
-            self.assertEqual(len(payload['bridges']), 1)
-            self.assertEqual(payload['bridges'][0]['sc_name'], 'Zamówienie')
+            self.assertEqual(payload['entityDataSources']['Zamówienie'], ['zamowienia'])
 
 
 if __name__ == '__main__':

@@ -87,14 +87,14 @@ Import the public APIs from these packages:
 - `tools.workflow.EngagementWorkflow` owns investigation gaps, discovery
   priorities, POC qualification, and stage selection, including their private
   fact queries. An incomplete investigation is not an invalid node.
-- `tools.ontology.nodes` exports `Node`, the 13 concrete node classes, and
+- `tools.ontology.nodes` exports `Node`, the 7 concrete node classes, and
   `NODE_CLASSES`. Nodes own intrinsic creation and update rules:
-  - `nodes/organisation.py`: company, department, person, process, system,
-    service, metric, and money flow.
+  - `nodes/entity.py`: `Entity` (business concepts; people, processes, systems
+    and so on are a `category`) and `DataSource`, both shared with Steering Center.
   - `nodes/evidence.py`: sources, quote checks, and `CitationRelation`.
   - `nodes/valuation.py`: problems, values, solutions, trials, confirmation
     predicates, and `ValueOwnershipRelation`.
-- `tools.ontology.enums` defines lowercase `TYPES` and uppercase `RELATIONS`.
+- `tools.ontology.enums` defines `TYPES` and uppercase `RELATIONS`.
   `tools.ontology.relations` defines endpoints, `DomainRelation`, and policy
   dispatch; citation and value-ownership policies stay with their domains.
 

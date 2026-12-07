@@ -12,10 +12,11 @@ from .. import workspace
 from ..ontology.enums import RELATIONS, TYPES
 from ..ontology.graph import Graph
 from ..ontology.nodes.base import RESERVED, REVIEW
+from ..ontology.nodes.entity import DATA_SOURCE_KINDS, ENTITY_CATEGORIES, ENTITY_KINDS
 from ..ontology.nodes.evidence import SOURCE_KINDS
 from ..ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
 from ..ontology.relations import RELATION_ENDPOINTS
-from ..ontology.sc import has_sc_ontology, link_fde_to_sc, list_sc_bridges, read_sc_from_graph
+from ..ontology.sc import entity_data_sources, has_sc_ontology, read_sc_from_graph
 from ..workflow import EngagementWorkflow
 from .reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
 
@@ -91,6 +92,12 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
             'metadata': {
                 'reserved': sorted(RESERVED),
                 'common': {'review': sorted(REVIEW), 'aliases': 'Optional list of alternative names'},
+                'Entity': {'required': ['kind'], 'kind': list(ENTITY_KINDS),
+                           'category': list(ENTITY_CATEGORIES),
+                           'description': 'What the business concept means and how to read its data.'},
+                'DataSource': {'required': ['kind'], 'kind': list(DATA_SOURCE_KINDS),
+                               'on': 'Required for join DataSources (exact SQL join condition).',
+                               'location': 'Optional location for document DataSources.'},
                 'source': {'required': ['kind', 'body', 'provenance', 'date'],
                            'kind': sorted(SOURCE_KINDS), 'date': 'YYYY-MM-DD',
                            'body': 'Nonempty original text', 'provenance': 'Nonempty origin description',
@@ -226,23 +233,16 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
 
     @server.tool()
     def get_sc_ontology() -> dict[str, Any]:
-        """Read the Steering Center ontology layer (DataSources, Entities) and FDE <-> SC bridges stored in this workspace."""
+        """Read the Steering Center ontology (Entities with STEMS_FROM and their DataSources) stored in this unified graph."""
         with graph_call() as graph:
             if not has_sc_ontology(graph):
-                return {'has_sc': False, 'dataSources': [], 'entities': [], 'bridges': []}
+                return {'has_sc': False, 'dataSources': [], 'entities': [], 'entityDataSources': {}}
             ont = read_sc_from_graph(graph)
             return {
                 'has_sc': True,
                 **ont.to_document(),
-                'bridges': list_sc_bridges(graph),
+                'entityDataSources': {e.name: entity_data_sources(graph, e.name) for e in ont.entities},
             }
-
-    @server.tool()
-    def link_to_sc(node: str, sc_label: Literal['Entity', 'DataSource'], sc_name: str,
-                   note: str = '') -> dict[str, Any]:
-        """Link an FDE node UUID to a Steering Center Entity or DataSource by name (MAPS_TO bridge)."""
-        with graph_call(write=True) as graph:
-            return {'bridge': link_fde_to_sc(graph, node, sc_label, sc_name, note=note)}
 
     return server
 

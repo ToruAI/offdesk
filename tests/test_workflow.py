@@ -25,11 +25,11 @@ class WorkflowTest(unittest.TestCase):
                                     quote=self.quote, first_hand=first_hand)
 
     def ready_problem(self):
-        self.add('Acme', TYPES.COMPANY)
+        self.add('Acme', TYPES.ENTITY, category='company')
         problem = self.add('Delayed orders', TYPES.PROBLEM, kind='one_off',
                            baseline='Orders delivered on time', unit_of_occurrence='one order')
-        person = self.add('Owner and decider', TYPES.PERSON, influence='decider')
-        system = self.add('ERP', TYPES.SYSTEM, access='Read-only export')
+        person = self.add('Owner and decider', TYPES.ENTITY, category='person', influence='decider')
+        system = self.add('ERP', TYPES.ENTITY, category='system', access='Read-only export')
         self.link(person, problem, RELATIONS.OWNS, first_hand=True)
         self.link(person, problem, RELATIONS.DECIDES_ON, first_hand=True)
         self.link(problem, system, RELATIONS.AFFECTS)
@@ -147,12 +147,12 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(ValueNode.confirmation_eligible(value.properties, citations))
 
     def test_breadth_queries_ignore_rejected_nodes_and_edges(self):
-        self.add('Acme', TYPES.COMPANY)
-        department = self.add('Sales', TYPES.DEPARTMENT)
-        service = self.add('Delivery', TYPES.SERVICE)
-        process = self.add('Offer', TYPES.PROCESS, journey_step=1)
+        self.add('Acme', TYPES.ENTITY, category='company')
+        department = self.add('Sales', TYPES.ENTITY, category='department')
+        service = self.add('Delivery', TYPES.ENTITY, category='service')
+        process = self.add('Offer', TYPES.ENTITY, category='process', journey_step=1)
         problem = self.add('Delay', TYPES.PROBLEM)
-        person = self.add('Ada', TYPES.PERSON, influence='user')
+        person = self.add('Ada', TYPES.ENTITY, category='person', influence='user')
         self.link(process, department, RELATIONS.PART_OF)
         self.link(person, department, RELATIONS.WORKS_IN)
         self.link(person, process, RELATIONS.OWNS, first_hand=True)

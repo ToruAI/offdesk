@@ -34,8 +34,8 @@ with Graph() as graph:
         ),
     })
     person = graph.add_node(
-        "Ada — fictional operations lead", TYPES.PERSON,
-        {"role": "operations lead", "influence": "decider"},
+        "Ada — fictional operations lead", TYPES.ENTITY,
+        {"category": "person", "role": "operations lead", "influence": "decider"},
         source=interview.id, quote="I own the rework problem.",
     )
     problem = graph.add_node("Fictional rework", TYPES.PROBLEM, {
@@ -207,7 +207,7 @@ Readers open `Graph(client / "graph", read_only=True)` for an existing store and
 
 ## Apply the same contracts to other types
 
-Use `add_node(name, TYPES.TYPE, meta, source=source.id, quote=quote)` for company, department, process, system, service, metric, money flow, solution, and trial nodes. Use source UUIDs returned by the API, not invented IDs or file paths. Source nodes themselves have no citation.
+Use `add_node(name, TYPES.TYPE, meta, source=source.id, quote=quote)` for solution and trial nodes. Companies, departments, people, processes, systems, services, metrics, and money flows are `TYPES.ENTITY` with a `category` in `meta`, for example `{"category": "process"}`; tables and documents are `TYPES.DATA_SOURCE` with a `kind`. Use source UUIDs returned by the API, not invented IDs or file paths. Source nodes themselves have no citation.
 
 `find_nodes(type=TYPES.PROBLEM)` returns graph nodes; inspect identity and evidence before deciding whether a match is the same entity. Keep references in requests and questions as UUIDs. Renaming through `update_node(node.id, {"name": name})` preserves identity.
 

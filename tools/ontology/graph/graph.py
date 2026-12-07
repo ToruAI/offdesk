@@ -14,6 +14,7 @@ from ..nodes.evidence import CitationRelation, validate_evidence
 from ..nodes.valuation import ValueOwnershipRelation
 from ..relations import (
     RELATION_POLICIES,
+    ScStructuralRelation,
     validate_endpoints,
     validate_first_hand,
 )
@@ -51,10 +52,8 @@ class Graph:
                     'CREATE CONSTRAINT sc_datasource_name IF NOT EXISTS '
                     'FOR (n:DataSource) REQUIRE n.name IS NODE KEY'
                 )
-                self.query(
-                    'CREATE CONSTRAINT sc_entity_name IF NOT EXISTS '
-                    'FOR (n:Entity) REQUIRE n.name IS NODE KEY'
-                )
+                # Entity names may repeat (two people called Ada); tools.ontology.sc checks SC names.
+                self.query('DROP CONSTRAINT sc_entity_name IF EXISTS')
         except Exception:
             self.close()
             raise
@@ -163,6 +162,12 @@ class Graph:
                 self.query(
                     'MATCH (p:problem {id: $source}), (v:value {id: $target}) '
                     'MERGE (p)-[:HAS_VALUE]->(v)', {'source': source, 'target': target},
+                )
+            elif policy is ScStructuralRelation and evidence_id is None:
+                self.query(
+                    'MATCH (n:FdeNode {id: $source}), (t:FdeNode {id: $target}) '
+                    'MERGE (n)-[:$($relation)]->(t)',
+                    {'source': source, 'target': target, 'relation': relation},
                 )
             else:
                 self._evidence(evidence_id, quote)

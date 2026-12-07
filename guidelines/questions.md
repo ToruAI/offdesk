@@ -15,7 +15,7 @@ At the first visit widen dominates (guidelines/first-visit.md). If the last two 
 
 1. Run `uv run python tools/render.py CLIENT --check` from the framework root (`CLIENT` is the client folder) and read the gaps. This reads `graph/` without writing it.
 2. Pick the deepen gaps with the most money at stake, then the widen gaps.
-3. Before writing, open `Graph(client / "graph", read_only=True)` for this read and use `find_nodes(type=TYPES.PERSON)` to check what you know about the person you will meet: their role and influence decide what they can answer. Close the connection afterwards. Do not ask a warehouse worker about margins.
+3. Before writing, open `Graph(client / "graph", read_only=True)` for this read and use `find_nodes(type=TYPES.ENTITY)`, keeping nodes with `category: person`, to check what you know about the person you will meet: their role and influence decide what they can answer. Close the connection afterwards. Do not ask a warehouse worker about margins.
 4. Write `questions/<date>-<who>.md`:
 
 ```markdown
