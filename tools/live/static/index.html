@@ -36,11 +36,10 @@
       <div class="nav-top"><button class="nav-search" id="openPalette" type="button" title="Szukaj zakładki (⌘K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="lbl">Szukaj…</span><kbd class="lbl">⌘K</kbd></button>
         <button class="nav-collapse" id="navCollapse" type="button" title="Zwiń pasek" aria-label="Zwiń pasek">«</button></div>
       <p class="nav-h"><span class="lbl">Praca</span></p>
-      <button class="tab" role="tab" data-p="chat" aria-selected="true" title="Agent główny"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="lbl">Agent główny</span></button>
+      <button class="tab" role="tab" data-p="chat" aria-selected="true" title="Agent"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="lbl">Agent</span></button>
       <button class="tab only-phone" role="tab" data-p="trans" aria-selected="false" title="Transkrypcja"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="lbl">Transkrypcja</span></button>
       <button class="tab" role="tab" data-p="map" aria-selected="false" title="Mapa firmy"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="8" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 7l7.5 1M7 8l2 7.5M16.5 10l-5 6" stroke="currentColor" stroke-width="2"/></svg></span><span class="lbl">Mapa firmy</span></button>
       <p class="nav-h"><span class="lbl">Widoki</span></p>
-      <button class="tab" role="tab" data-p="views" aria-selected="false" title="Wszystkie widoki"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><span class="lbl">Wszystkie widoki</span><span class="cnt" id="viewCount"></span></button>
       <div id="agentTabs" class="agent-tabs"></div>
       <button class="tab add" role="tab" data-p="new" aria-selected="false" title="Nowy widok"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="lbl">Nowy widok</span></button>
     </nav>
@@ -51,7 +50,7 @@
           <div class="welcome" id="welcome">
             <p class="eyebrow">Etap pracy</p>
             <p id="welcomeStage" class="welcome-stage"></p>
-            <p class="muted">Agent główny pracuje na całym folderze klienta. Każda zakładka (mapa, widoki) ma też własnego agenta, który zmienia tylko ją.</p>
+            <p class="muted">Agent pracuje na całym folderze klienta: modelu, pytaniach i widokach.</p>
             <div class="sugg" id="welcomeSugg"></div>
           </div>
         </div>
@@ -59,14 +58,8 @@
 
       <div class="pane" data-pane="trans" hidden><div class="lines" id="linesPhone"></div></div>
 
-      <div class="pane pane-frame" data-pane="map" hidden>
-        <div class="framehead"><h3>Mapa firmy</h3><span class="meta" id="mapMeta">z modelu w folderze klienta</span></div>
+      <div class="pane pane-frame pane-map" data-pane="map" hidden>
         <div class="frame-wrap"><iframe id="mapFrame" title="Mapa firmy" sandbox="allow-scripts" src="about:blank"></iframe></div>
-      </div>
-
-      <div class="pane" data-pane="views" hidden>
-        <div class="views-head"><h3>Widoki</h3><p class="muted">Każdy widok zrobił agent z danych w modelu. Kliknij, żeby otworzyć; w środku działa agent tylko tej zakładki.</p></div>
-        <div class="tiles" id="tiles"></div>
       </div>
 
       <div id="agentPanes"></div>
@@ -74,7 +67,7 @@
       <div class="pane" data-pane="new" hidden>
         <div class="newtab">
           <h3>Nowy widok</h3>
-          <p>Napisz w czacie, co chcesz zobaczyć. Agent zrobi z tego zakładkę z danych w modelu firmy i zapisze ją w folderze klienta (<code>view/tabs/</code>). Każda zakładka ma potem własnego agenta, który zmienia tylko ją. Każda liczba ma cytat i oznaczenie: powiedziane albo dokument.</p>
+          <p>Napisz w czacie, co chcesz zobaczyć. Agent zrobi z tego zakładkę z danych w modelu firmy i zapisze ją w folderze klienta (<code>view/tabs/</code>). Widok poprawisz potem przyciskiem „Zmień widok”. Każda liczba ma cytat i oznaczenie: powiedziane albo dokument.</p>
           <div class="sugg" id="newSugg">
             <button type="button">Pokaż ścieżkę zamówienia</button>
             <button type="button">Porównaj trzy największe problemy</button>

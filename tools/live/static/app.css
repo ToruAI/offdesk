@@ -95,6 +95,8 @@ h1, h2, h3, h4 { font-family: var(--display); letter-spacing: -.01em; }
 .pane-frame.side-open { grid-template-columns: minmax(0, 1fr) 340px; }
 .frame-wrap { min-height: 0; display: flex; }
 .pane-frame iframe { flex: 1; width: 100%; min-height: 300px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.pane-map { padding: 0; grid-template-rows: minmax(0, 1fr); }
+.pane-map iframe { border: 0; border-radius: 0; background: var(--panel); }
 .framehead { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .framehead h3 { margin: 0; font-size: 17px; font-weight: 600; }
 .framehead .meta { font-size: 12.5px; color: var(--soft-fg); }
@@ -256,18 +258,6 @@ body.nav-collapsed .nav-search { flex: none; width: 40px; justify-content: cente
 body.nav-collapsed .side-nav .tab { width: 44px; justify-content: center; padding: 8px 0; border-left-width: 0; }
 body.nav-collapsed .side-nav .tab .dot { position: absolute; top: 5px; right: 5px; }
 .nav-burger { display: none; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: var(--on-head); border-radius: 9px; width: 40px; height: 38px; align-items: center; justify-content: center; cursor: pointer; }
-
-/* all views as tiles */
-.views-head h3 { margin: 0 0 4px; font-size: 18px; }
-.views-head p { margin: 0 0 16px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
-.tile { text-align: left; border: 1px solid var(--line); border-left: 4px solid var(--primary); background: var(--panel); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; box-shadow: var(--shadow); font: 14px var(--font); color: var(--fg); }
-.tile:hover { border-color: var(--primary); background: var(--panel-2); }
-.tile .ic { width: 32px; height: 32px; border-radius: 9px; background: var(--lime-soft); color: var(--primary); display: inline-flex; align-items: center; justify-content: center; font: 700 12px var(--font); }
-.tile strong { font: 600 15px var(--display); }
-.tile small { color: var(--soft-fg); font-size: 12px; }
-.tile.add { border-style: dashed; border-left-style: dashed; box-shadow: none; }
-.tile.add .ic { font-size: 18px; background: none; border: 1.5px dashed var(--line-strong); }
 
 /* quick search palette */
 .palette { position: fixed; inset: 0; background: rgba(14, 11, 30, .45); z-index: 40; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; }

@@ -75,6 +75,7 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 {{"text": "the question in Polish", "why": "one sentence: which gap it closes", "rule": "liczba bez źródła | zbyty temat | brakujący krok ścieżki | poszerzenie | dokument"}}
 ```
   The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
+  The card appears exactly where you put the block. Asked for questions, give them first, in order of importance, then at most two short sentences: no list of remarks. Each sentence must make sense to someone who has not opened any file. If you reword a prepared question, say so plainly, with the old wording and the reason, e.g. "W pytaniu 1 usunąłem »co piąte zlecenie«: tę liczbę podał Marek, a właściciel ma podać własną."
 - When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client graph/, each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); unknowns are "nie wiemy", never guessed.
 - Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc, stage or losses. Annual loss comes only from inspect losses: never multiply frequency by cost yourself and never store the product. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
 - MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `uv run --project {framework} python {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
@@ -258,6 +259,17 @@ class Live:
         for card in new:
             self.hub.send('card', card)
         return new
+
+    def place_questions(self, parts, scope):
+        """Return the reply as plain text and, for the main chat, as parts with a card where each question stood."""
+        text = '\n\n'.join(p if isinstance(p, str) else f'**„{str(p["text"]).strip()}”**' for p in parts)
+        if scope != 'main':
+            return text, [{'text': text}]
+        questions = [p for p in parts if isinstance(p, dict)]
+        if questions:
+            self.add_cards(questions, 'chat')
+        ids = {c['text']: c['id'] for c in self.cards()}  # a repeated question points at the card it already has
+        return text, [{'text': p} if isinstance(p, str) else {'card': ids[str(p['text']).strip()]} for p in parts]
 
     def set_card(self, cid, state):
         with self.lock:
@@ -543,10 +555,9 @@ class Live:
             with self.lock:
                 stopped = self.chat_procs.get(scope) == 'stopped'
                 self.chat_procs.pop(scope, None)
-        text_out, found = split_questions(reply)
-        cards = self.add_cards(found, 'chat') if found and scope == 'main' else []
+        text_out, parts = self.place_questions(split_questions(reply), scope)
         entry = {'role': 'assistant', 'text': text_out, 'at': now_iso(), 'cost': cost, 'scope': scope,
-                 'error': 'zatrzymane' if stopped else error, 'cards': [c['id'] for c in cards]}
+                 'error': 'zatrzymane' if stopped else error, 'parts': parts}
         self.append_jsonl(self.scope_file(scope, 'chat'), entry)
         self.hub.send('chat_done', entry)
         if scope == 'map' and not error:
@@ -701,20 +712,23 @@ def tool_detail(block):
 
 
 def split_questions(text):
-    """Cut ```fde-question blocks out of the reply; return (clean text, cards)."""
-    cards = []
+    """Split a reply at its ```fde-question blocks: text (str) and questions (dict), in the order written."""
+    parts, end = [], 0
 
-    def take(m):
+    def add_text(chunk):
+        if chunk.strip():
+            parts.append(re.sub(r'\n{3,}', '\n\n', chunk).strip())
+    for m in re.finditer(r'```fde-question\s*\n(.*?)\n?```', text or '', flags=re.S):
         try:
-            obj = json.loads(m.group(1))
-            for o in (obj if isinstance(obj, list) else [obj]):
-                if isinstance(o, dict) and o.get('text'):
-                    cards.append({'kind': 'question', **o})
+            found = json.loads(m.group(1))
         except json.JSONDecodeError:
-            return m.group(0)
-        return ''
-    clean = re.sub(r'```fde-question\s*\n(.*?)\n?```', take, text or '', flags=re.S)
-    return re.sub(r'\n{3,}', '\n\n', clean).strip(), cards
+            continue  # stays visible as text
+        add_text(text[end:m.start()])
+        end = m.end()
+        parts += [{'kind': 'question', **q} for q in (found if isinstance(found, list) else [found])
+                  if isinstance(q, dict) and str(q.get('text', '')).strip()]
+    add_text((text or '')[end:])
+    return parts
 
 
 def guideline_excerpt(first_visit):
@@ -812,6 +826,8 @@ def make_handler(app):
             if path.startswith('/static/') and path[8:] in statics:
                 return self.send(200, (STATIC / path[8:]).read_bytes(), statics[path[8:]] + '; charset=utf-8')
             if path == '/api/state':
+                if app.setup:  # something was missing: look again, it may be installed by now
+                    threading.Thread(target=app.check_setup, daemon=True).start()
                 return self.send(200, app.state())
             if path == '/api/chat':
                 scope = dict(p.split('=', 1) for p in urlparse(self.path).query.split('&') if '=' in p).get('scope', 'main')

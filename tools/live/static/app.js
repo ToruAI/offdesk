@@ -81,8 +81,10 @@ function md(src) {
   }
   return out.join('');
 }
-// while streaming: hide fde-question blocks (whole or still open); they arrive as cards
-const visibleText = (t) => String(t || '').replace(/```fde-question[\s\S]*?```/g, '').replace(/```fde-question[\s\S]*$/, '').trim();
+// while streaming: a finished fde-question block reads as its question, an open one is hidden; cards replace them at the end
+const visibleText = (t) => String(t || '').replace(/```fde-question\s*\n([\s\S]*?)```/g, (block, json) => {
+  try { return [].concat(JSON.parse(json)).map((q) => `\n\n**„${q.text}”**\n\n`).join(''); } catch { return block; }
+}).replace(/```fde-question(?![\s\S]*```)[\s\S]*$/, '').trim();
 
 // ---------- state ----------
 const S = { stage: null, cards: new Map(), tabs: [], recording: null, transcriptStamp: null, busy: false, seenTabs: new Set() };
@@ -99,6 +101,7 @@ function show(p) {
   document.body.classList.remove('nav-open');
   $('navBurger')?.setAttribute('aria-expanded', 'false'); // tabs have their own agent; the transcript gets the whole height
   if (p === 'map' && $('mapFrame').src === 'about:blank') reloadMap();
+  syncLive();
   if (p === 'chat') scrollChat();
 }
 $('tabs').addEventListener('click', (e) => {
@@ -134,18 +137,6 @@ async function deleteTab(name) {
 }
 
 const initials = (t) => (String(t || '?').match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
-function renderTiles(tabs) {
-  const box = $('tiles');
-  const hid = hiddenTabs();
-  box.innerHTML = tabs.map((t) => `<button type="button" class="tile" data-go="t:${esc(t.name)}"><span class="ic letter">${esc(initials(t.title))}</span><strong>${esc(t.title)}</strong><small>${esc(t.name)} · ${new Date(t.mtime * 1000).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${t.name in hid && t.mtime <= hid[t.name] ? ' · zamknięta' : ''}</small></button>`).join('')
-    + '<button type="button" class="tile add" data-go="new"><span class="ic">+</span><strong>Nowy widok</strong><small>poproś agenta głównego, np. „pokaż ścieżkę zamówienia”</small></button>';
-}
-$('tiles').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-go]');
-  if (!b) return;
-  const go = b.dataset.go;
-  if (go.startsWith('t:')) reopenTab(go.slice(2)); else show(go);
-});
 function reopenTab(name) {
   const h = hiddenTabs();
   if (name in h) { delete h[name]; store.set('fde-hidden-tabs', h); renderTabs(S.tabs, false); }
@@ -172,7 +163,7 @@ document.addEventListener('click', (e) => {
     $('navBurger').setAttribute('aria-expanded', 'false');
   }
 });
-const FIXED = [['chat', 'Agent główny', 'praca'], ['map', 'Mapa firmy', 'praca'], ['trans', 'Transkrypcja', 'praca'], ['views', 'Wszystkie widoki', 'widoki'], ['new', 'Nowy widok', 'widoki']];
+const FIXED = [['chat', 'Agent', 'praca'], ['map', 'Mapa firmy', 'praca'], ['trans', 'Transkrypcja', 'praca'], ['new', 'Nowy widok', 'widoki']];
 let palItems = [];
 let palSel = 0;
 const fold = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
@@ -220,8 +211,6 @@ function renderTabs(tabs, announce) {
   const freshNames = new Set(fresh.map((t) => t.name));
   const wasFresh = new Set([...bar.querySelectorAll('.tab.fresh')].map((b) => b.dataset.p.slice(2)));
   bar.innerHTML = shown.map((t) => `<button class="tab${(announce && freshNames.has(t.name)) || wasFresh.has(t.name) ? ' fresh' : ''}" role="tab" data-p="t:${esc(t.name)}" aria-selected="false" title="${esc(t.title)}"><span class="ic letter">${esc(initials(t.title))}</span><span class="lbl">${esc(t.title)}</span><span class="dot" aria-hidden="true"></span><span class="x" role="button" aria-label="Zamknij zakładkę" title="Zamknij (plik zostaje)">×</span></button>`).join('');
-  $('viewCount').textContent = tabs.length ? String(tabs.length) : '';
-  renderTiles(tabs);
   const keep = new Set(shown.map((t) => `t:${t.name}`));
   panes.querySelectorAll('.pane').forEach((p) => { if (!keep.has(p.dataset.pane)) { side.delete(scopeOf(p.dataset.pane)); p.remove(); } });
   for (const t of shown) {
@@ -239,7 +228,7 @@ function renderTabs(tabs, announce) {
       if (!side.has(sc)) side.set(sc, new SideChat(sc, pane, t.title));
     }
     pane.querySelector('h3').textContent = t.title;
-    pane.querySelector('.meta').textContent = `zakładka agenta · view/tabs/${t.name} · ${new Date(t.mtime * 1000).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
+    pane.querySelector('.meta').textContent = `view/tabs/${t.name} · ${new Date(t.mtime * 1000).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
     const frame = pane.querySelector('iframe');
     frame.title = t.title;
     if (frame.dataset.v !== String(t.mtime)) {
@@ -271,16 +260,16 @@ class SideChat {
     pane.classList.toggle('side-open', open);
     const box = document.createElement('aside');
     box.className = 'side';
-    box.innerHTML = `<header class="side-head"><span class="dot"></span><div class="who"><strong>Agent zakładki</strong><small></small></div><button class="btn ghost small" data-act="hide" type="button" title="Schowaj panel" aria-label="Schowaj panel">⟩</button></header>
+    box.innerHTML = `<header class="side-head"><span class="dot"></span><div class="who"><strong>Zmień widok</strong><small></small></div><button class="btn ghost small" data-act="hide" type="button" title="Schowaj panel" aria-label="Schowaj panel">⟩</button></header>
       <div class="side-log"><p class="side-empty"></p></div>
-      <form class="side-form"><textarea rows="2" placeholder="Do agenta tej zakładki…" aria-label="Wiadomość do agenta zakładki"></textarea><div class="side-row"><span class="hint">Enter wysyła</span><button class="btn small" data-act="stop" type="button" hidden>Zatrzymaj</button><button class="btn primary small" type="submit">Wyślij</button></div></form>`;
+      <form class="side-form"><textarea rows="2" placeholder="Co zmienić w tym widoku?" aria-label="Co zmienić w tym widoku"></textarea><div class="side-row"><span class="hint">Enter wysyła</span><button class="btn small" data-act="stop" type="button" hidden>Zatrzymaj</button><button class="btn primary small" type="submit">Wyślij</button></div></form>`;
     box.querySelector('small').textContent = label;
-    box.querySelector('.side-empty').textContent = hint || 'Ten agent pracuje tylko na tej zakładce. Napisz, co zmienić, np. „dodaj kolumnę ze źródłem” albo „pokaż tylko problemy z wyceną”.';
+    box.querySelector('.side-empty').textContent = hint || 'Napisz, co zmienić w tym widoku, np. „dodaj kolumnę ze źródłem” albo „pokaż tylko problemy z wyceną”.';
     pane.appendChild(box);
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'btn small agent-toggle';
-    toggle.innerHTML = '<span class="dot"></span>Agent zakładki';
+    toggle.innerHTML = '<span class="dot"></span>Zmień widok';
     const head = pane.querySelector('.framehead');
     let acts = head.querySelector('.acts');
     if (!acts) { acts = document.createElement('span'); acts.className = 'acts'; head.appendChild(acts); }
@@ -376,7 +365,6 @@ window.addEventListener('message', async (ev) => {
 
 function reloadMap() {
   $('mapFrame').src = `/view/index.html?v=${Date.now()}${mapEdit ? '#edit' : ''}`;
-  $('mapMeta').textContent = `z modelu w folderze klienta · odświeżona ${new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 // ---------- stage ----------
@@ -411,11 +399,22 @@ function userMsg(entry) {
   return add(d);
 }
 function agentMsg(entry) {
-  const d = el('msg agent', '<div class="text"></div>');
-  d.querySelector('.text').innerHTML = md(entry.text);
-  if (entry.error) d.appendChild(el('err', esc(`Błąd: ${entry.error}`)));
-  if (entry.cost != null) d.appendChild(el('foot', esc(`${hhmm(entry.at)} · koszt ok. $${Number(entry.cost).toFixed(3)}`)));
-  return add(d);
+  // parts keep the order the agent wrote; entries saved before parts existed list their cards after the text
+  const parts = entry.parts || [{ text: entry.text }, ...(entry.cards || []).map((card) => ({ card }))];
+  let last = null;
+  for (const p of parts) {
+    if (p.card) {
+      if (S.cards.has(p.card)) { add(cardEl(S.cards.get(p.card))); last = null; }
+    } else {
+      last = add(el('msg agent', '<div class="text"></div>'));
+      last.querySelector('.text').innerHTML = md(p.text);
+    }
+  }
+  if (!entry.error && entry.cost == null) return;
+  last = last || add(el('msg', ''));
+  if (entry.error) last.appendChild(el('err', esc(`Błąd: ${entry.error}`)));
+  if (entry.cost != null) last.appendChild(el('foot', esc(`${hhmm(entry.at)} · koszt ok. $${Number(entry.cost).toFixed(3)}`)));
+  scrollChat();
 }
 const RULE_KIND = { question: 'pytanie', note: 'uwaga' };
 function cardEl(c) {
@@ -444,9 +443,9 @@ chat.addEventListener('click', async (e) => {
 });
 function upsertCard(c) {
   S.cards.set(c.id, c);
-  const existing = chat.querySelector(`.card[data-id="${CSS.escape(c.id)}"]`);
-  if (existing) fillCard(existing, c);
-  else add(cardEl(c));
+  const existing = chat.querySelectorAll(`.card[data-id="${CSS.escape(c.id)}"]`); // a repeated question is shown twice
+  existing.forEach((d) => fillCard(d, c));
+  if (!existing.length && c.source !== 'chat') add(cardEl(c)); // chat cards are placed by their message
 }
 
 function startPending() {
@@ -523,11 +522,16 @@ function setLive(hidden) {
   document.body.classList.toggle('live-hidden', hidden);
   store.set('fde-live-hidden', hidden);
 }
-setLive(store.get('fde-live-hidden', false));
+// The map takes the transcript's place while nothing is being recorded.
+function syncLive() {
+  document.body.classList.toggle('live-hidden', store.get('fde-live-hidden', false) || (current() === 'map' && !local && !S.recording));
+}
+syncLive();
 $('liveHide').addEventListener('click', () => setLive(true));
 $('liveShow').addEventListener('click', () => setLive(false));
 function setRecUi() {
   const on = !!local;
+  if (on) syncLive();
   $('liveShow').classList.toggle('rec', !!local || !!S.recording);
   const elsewhere = !local && !!S.recording;
   $('rec').classList.toggle('off', !on);
@@ -646,13 +650,14 @@ setInterval(() => {
 }, 10000);
 
 // ---------- setup check (tools/doctor.py) ----------
-function renderSetup(list) {
+function renderSetup(all) {
+  const list = all.filter((r) => r.level === 'error'); // minor notes stay in the terminal (tools/doctor.py)
   const box = $('setup');
   box.replaceChildren();
   box.hidden = !list.length;
   if (!list.length) return;
   const h = document.createElement('strong');
-  h.textContent = list.some((r) => r.level === 'error') ? 'Zanim zaczniesz, popraw instalację:' : 'Uwagi do instalacji:';
+  h.textContent = 'Zanim zaczniesz, popraw instalację:';
   box.appendChild(h);
   const ul = document.createElement('ul');
   for (const r of list) {
@@ -681,10 +686,7 @@ async function load() {
   for (const it of items) {
     if (it.c) add(cardEl(it.c));
     else if (it.m.role === 'user') userMsg(it.m);
-    else {
-      agentMsg(it.m);
-      for (const id of it.m.cards || []) if (S.cards.has(id)) add(cardEl(S.cards.get(id)));
-    }
+    else agentMsg(it.m);
   }
   pending = null;
   setBusy(false);
@@ -696,7 +698,6 @@ async function load() {
   st.tabs.forEach((t) => S.seenTabs.add(`${t.name}:${t.mtime}`));
   renderTabs(st.tabs, false);
   if ($('mapFrame').src !== 'about:blank' || st.map) reloadMap();
-  if (!side.has('map')) side.set('map', new SideChat('map', document.querySelector('.pane[data-pane="map"]'), 'Mapa firmy · połączenia w modelu', 'Ten agent zmienia tylko połączenia między węzłami modelu i odświeża mapę. Np. „połącz kierownika sklepu z systemem e-commerce jako użytkownika” albo „które systemy nie mają właściciela?”. Nowe osoby, systemy i liczby dodaje agent główny.', false));
   for (const sc of st.busy_scopes || []) if (sc !== 'main') sideFor(sc)?.start();
   setRecUi();
   if (document.fonts) document.fonts.ready.then(scrollChat);
@@ -744,12 +745,10 @@ function connect() {
   } }));
   on('chat_done', routed({ side: (c, m) => c.onDone(m), main: (m) => {
     if (pending) {
-      const cards = [...chat.querySelectorAll('.card')].filter((c) => (m.cards || []).includes(c.dataset.id));
       pending.el.remove();
       pending = null;
-      agentMsg(m);
-      cards.forEach((c) => add(c));
-    } else agentMsg(m);
+    }
+    agentMsg(m);
     setBusy(false);
   } }));
   on('card', upsertCard);

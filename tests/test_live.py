@@ -37,6 +37,23 @@ class WorkspaceLiveTests(unittest.TestCase):
             graph.add_node('Acme', TYPES.ENTITY, {'category': 'company'}, source=source.id, quote='Acme')
             return source.id
 
+    def test_questions_stay_where_the_agent_wrote_them(self):
+        self.app.live = self.client
+        self.app.lock = threading.RLock()
+        block = '```fde-question\n{"text": "%s", "why": "gap"}\n```'
+        reply = f'Intro:\n\n{block % "First?"}\n\n{block % "Second?"}\n\nAfter.\n\n```fde-question\nnot json\n```'
+        text, parts = self.app.place_questions(server.split_questions(reply), 'main')
+        ids = {c['text']: c['id'] for c in self.app.cards()}
+        self.assertEqual(parts, [{'text': 'Intro:'}, {'card': ids['First?']}, {'card': ids['Second?']},
+                                 {'text': 'After.\n\n```fde-question\nnot json\n```'}])
+        self.assertLess(text.index('First?'), text.index('After.'))
+        _, again = self.app.place_questions(server.split_questions(block % 'First?'), 'main')
+        self.assertEqual(again, [{'card': ids['First?']}])  # repeated: same card, not an empty answer
+        self.assertEqual(len(self.app.cards()), 2)
+        _, side = self.app.place_questions(server.split_questions(block % 'Third?'), 'tab-overview')
+        self.assertEqual(side, [{'text': '**„Third?”**'}])
+        self.assertEqual(len(self.app.cards()), 2)
+
     def test_missing_store_stays_absent(self):
         before = workspace.revision(self.client)
         self.assertEqual(workspace.stage(self.client)['stage'], 'start')
