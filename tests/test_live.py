@@ -1,0 +1,180 @@
+"""Network-free workspace and live refresh checks using real Relate stores."""
+import asyncio
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from tools import workspace
+from tools.live import server
+from tools.mcp.server import create_server
+from tools.ontology.enums import TYPES
+from tools.ontology.graph import Graph
+
+
+class WorkspaceLiveTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.client = Path(self.temp.name)
+        self.app = server.Live.__new__(server.Live)
+        self.app.client = self.client
+        self.app.lang = 'pl'
+        self.app.tabs_dir = self.client / 'view' / 'tabs'
+        self.app.hub = Mock()
+
+    def create_graph(self):
+        with Graph(workspace.graph_path(self.client)) as graph:
+            source = graph.add_node('Company notes', TYPES.SOURCE, {
+                'kind': 'fde_note', 'date': '2026-11-14',
+                'provenance': 'Test workspace notes', 'body': 'Acme. Second. Forbidden.',
+            })
+            graph.add_node('Acme', TYPES.COMPANY, {}, source=source.id, quote='Acme')
+            return source.id
+
+    def test_missing_store_stays_absent(self):
+        before = workspace.revision(self.client)
+        self.assertEqual(workspace.stage(self.client)['stage'], 'start')
+        workspace.gaps(self.client)
+        self.assertEqual(workspace.revision(self.client), before)
+        self.assertFalse(workspace.exists(self.client))
+
+    def test_persistence_read_only_and_revision(self):
+        source = self.create_graph()
+        before = workspace.revision(self.client)
+        with workspace.open_graph(self.client) as graph:
+            self.assertEqual(graph.query('MATCH (n:company) RETURN n.name AS name')[0]['name'], 'Acme')
+            with self.assertRaises(Exception):
+                graph.add_node('Forbidden', TYPES.COMPANY, {}, source=source, quote='Forbidden')
+        workspace.stage(self.client)
+        workspace.gaps(self.client)
+        self.assertEqual(workspace.revision(self.client), before)
+        root = workspace.graph_path(self.client)
+        (root / 'test.lease').write_text('ephemeral')
+        (root / 'test.lock').write_text('ephemeral')
+        self.assertEqual(workspace.revision(self.client), before)
+        with Graph(root) as graph:
+            graph.add_node('Second', TYPES.COMPANY, {}, source=source, quote='Second')
+        self.assertNotEqual(workspace.revision(self.client), before)
+        self.assertGreater(workspace.last_modified(self.client), 0)
+        shutil.rmtree(root)
+        self.assertFalse(workspace.revision(self.client)[0])
+
+    def test_reader_process_beside_writer(self):
+        with Graph(workspace.graph_path(self.client)) as graph:
+            source = graph.add_node('Company notes', TYPES.SOURCE, {
+                'kind': 'fde_note', 'date': '2026-11-14',
+                'provenance': 'Test workspace notes', 'body': 'Acme.',
+            })
+            graph.add_node('Acme', TYPES.COMPANY, {}, source=source.id, quote='Acme')
+            result = subprocess.run(
+                [sys.executable, '-c',
+                 'from pathlib import Path\nfrom tools import workspace\nimport sys\n'
+                 'with workspace.open_graph(Path(sys.argv[1])) as graph:\n'
+                 ' assert graph.query("MATCH (n:company) RETURN n.name AS name")[0]["name"] == "Acme"\n',
+                 str(self.client)], cwd=server.FRAMEWORK, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_invalid_store_is_not_missing(self):
+        workspace.graph_path(self.client).write_text('not a database directory')
+        with self.assertRaises(ValueError):
+            workspace.stage(self.client)
+        self.assertIn('error', self.app.stage())
+        self.assertEqual(self.app.stage()['stage'], 'unknown')
+
+    def test_render_failure_does_not_accept_stale_html(self):
+        view = self.client / 'view' / 'index.html'
+        view.parent.mkdir()
+        view.write_text('old')
+        with patch.object(server.subprocess, 'run', return_value=Mock(returncode=1, stderr='broken graph', stdout='')):
+            self.assertFalse(self.app.render_map())
+        with patch.object(server.subprocess, 'run', side_effect=subprocess.TimeoutExpired('render', 60)):
+            self.assertFalse(self.app.render_map())
+
+    def test_real_render_and_poll_refresh(self):
+        source = self.create_graph()
+        self.assertTrue(self.app.render_map())
+        last = {'model': None, 'tabs': None, 'other': None, 'view': None}
+        self.app.poll(last)
+        self.app.hub.reset_mock()
+        with workspace.open_graph(self.client) as graph:
+            graph.query('MATCH (n) RETURN n LIMIT 1')
+        self.app.poll(last)
+        self.assertFalse(self.app.hub.send.called)
+        with Graph(workspace.graph_path(self.client)) as graph:
+            graph.add_node('Second', TYPES.COMPANY, {}, source=source, quote='Second')
+        old_revision = last['model']
+        with patch.object(self.app, 'render_map', return_value=False):
+            self.app.poll(last)
+        self.assertEqual(last['model'], old_revision)
+        self.assertNotIn('map', [call.args[0] for call in self.app.hub.send.call_args_list])
+        self.app.hub.reset_mock()
+        self.app.poll(last)
+        self.assertNotEqual(last['model'], old_revision)
+        self.assertIn('map', [call.args[0] for call in self.app.hub.send.call_args_list])
+
+    def test_chat_mcp_config_is_scoped_to_client(self):
+        self.app.claude = 'claude'
+        self.app.claude_help = '--permission-prompts'
+        self.app.repo = self.client.parent
+        tools = asyncio.run(create_server(self.client).list_tools())
+        expected_mcp = {f'mcp__fde__{tool.name}' for tool in tools}
+        for client in (self.client, self.client / 'another client'):
+            self.app.client = client
+            cmd = self.app.chat_cmd({'session_id': 'test-session', 'started': False})
+            config = json.loads(cmd[cmd.index('--mcp-config') + 1])
+            self.assertEqual(config, {'mcpServers': {'fde': {
+                'command': 'uv',
+                'args': ['run', '--directory', str(server.FRAMEWORK), 'python', '-m',
+                         'tools.mcp', str(client.resolve())],
+            }}})
+            allowed = cmd[cmd.index('--allowedTools') + 1:cmd.index('--disallowedTools')]
+            self.assertEqual({tool for tool in allowed if tool.startswith('mcp__')}, expected_mcp)
+            self.assertEqual(cmd[cmd.index('--permission-prompts') + 1], 'none')
+            self.assertNotIn('--dangerously-skip-permissions', cmd)
+
+    def test_analysis_has_no_graph_tools(self):
+        self.app.claude = 'claude'
+        self.app.claude_help = '--strict-mcp-config --safe-mode'
+        self.app.analysis_model = 'sonnet'
+        self.app.live = self.client
+        self.app.lock = threading.RLock()
+        self.app.transcript_file = Mock(return_value=self.client / 'transcript.jsonl')
+        self.app.spans = Mock(return_value=[{
+            't0': 0, 't1': 1000,
+            'text': 'A sufficiently long transcript fragment for analysis to run.',
+        }])
+        self.app.cards = Mock(return_value=[])
+        self.app.add_cards = Mock(return_value=[])
+        with patch.object(server.subprocess, 'run', return_value=Mock(
+                returncode=0, stdout='{"structured_output": {"cards": []}}')) as run:
+            self.assertTrue(self.app._analyse(False)['ok'])
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[cmd.index('--tools') + 1], '')
+        self.assertIn('--strict-mcp-config', cmd)
+        self.assertIn('--safe-mode', cmd)
+        self.assertNotIn('--mcp-config', cmd)
+        self.assertNotIn('--allowedTools', cmd)
+        self.assertFalse(any('mcp__fde__' in arg for arg in cmd))
+
+    def test_analysis_propagates_graph_errors_without_llm(self):
+        self.app.claude = 'unused'
+        self.app.transcript_file = Mock(return_value=self.client / 'transcript.jsonl')
+        self.app.spans = Mock(return_value=[{'t0': 0, 'text': 'A sufficiently long transcript fragment for analysis to run.'}])
+        self.app.cards = Mock(return_value=[])
+        with patch.object(server.workspace, 'stage', side_effect=ValueError('corrupt')):
+            self.assertFalse(self.app._analyse(False)['ok'])
+        with patch.object(server.workspace, 'stage', return_value={'stage': 'start'}), \
+                patch.object(server.workspace, 'gaps', side_effect=ValueError('corrupt')):
+            result = self.app._analyse(False)
+        self.assertFalse(result['ok'])
+        self.assertIn('corrupt', result['message'])
+
+
+if __name__ == '__main__':
+    unittest.main()

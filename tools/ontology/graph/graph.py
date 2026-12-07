@@ -1,0 +1,283 @@
+"""Own a Relate connection and persist ontology changes atomically."""
+
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import relate
+
+from ..enums import RELATIONS, TYPES
+from ..nodes import NODE_CLASSES, Node, ProblemNode, SourceNode, ValueNode
+from ..nodes.evidence import CitationRelation, validate_evidence
+from ..nodes.valuation import ValueOwnershipRelation
+from ..relations import (
+    RELATION_POLICIES,
+    validate_endpoints,
+    validate_first_hand,
+)
+from .records import metadata, metadata_projection, node_from_record
+
+READ_BATCH = 100
+ONTOLOGY = (Path(__file__).parents[1] / 'ontology.yaml').read_text(encoding='utf-8')
+
+# The db.ontology.* procedures are a Relate preview, read when a store opens.
+os.environ.setdefault('RELATE_PREVIEW', 'ontology')
+
+
+class Graph:
+    """Own connection lifetime, stored-node reads, and atomic validated writes."""
+
+    def __init__(self, database: str | Path = ':memory:', *, read_only: bool = False):
+        self._conn = relate.connect(str(database), read_only=read_only)
+        self._read_only = read_only
+        try:
+            if not read_only:
+                if self.ontology() != ONTOLOGY:
+                    self.query('CALL db.ontology.set($ontology)', {'ontology': ONTOLOGY})
+                    if str(database) != ':memory:':
+                        # Relate 1.0.1 and 1.1.0: the WAL record db.ontology.set writes cannot be
+                        # replayed ("WAL commit timestamp N must advance past N"), so readers beside
+                        # this writer fail and a crash leaves the store unopenable. Closing
+                        # checkpoints it away. Drop the reopen once Relate fixes the record.
+                        self._conn.close()
+                        self._conn = relate.connect(str(database))
+                self.query(
+                    'CREATE CONSTRAINT fde_node_id IF NOT EXISTS '
+                    'FOR (n:FdeNode) REQUIRE n.id IS NODE KEY'
+                )
+        except Exception:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        self._conn.close()
+
+    def query(self, statement: str, params: dict[str, Any] | None = None) -> list:
+        """Execute native Cypher eagerly; raw writes bypass application validation."""
+        return list(self._conn.execute(statement, params or {}))
+
+    def ontology(self, format: str = 'yaml') -> str | None:
+        """The Ontology Graph Spec document stored with this graph; None before a writer stored one."""
+        return self.query('CALL db.ontology.get($format)', {'format': format})[0]['ontology']
+
+    def read_nodes(self, ids: list[str]) -> list[dict]:
+        """Read validated UUID metadata without loading source bodies."""
+        ids = self._read_ids(ids)
+        rows = self.query(
+            'MATCH (n:FdeNode) WHERE n.id IN $ids '
+            f'RETURN {metadata_projection("n")} AS node LIMIT $limit',
+            {'ids': ids, 'limit': len(ids)},
+        )
+        records = {row['node']['properties']['id']: metadata(row['node']) for row in rows}
+        if any(node not in records for node in ids):
+            raise ValueError('Node must exist in this store')
+        return [records[node] for node in ids]
+
+    def find_nodes(self, *, name: str | None = None, type: TYPES | None = None,
+                   relation: RELATIONS | None = None, related_to: str | None = None) -> list[Node]:
+        if type is not None:
+            type = TYPES(type)
+        if relation is not None:
+            relation = RELATIONS(relation)
+            if not related_to:
+                raise ValueError('relation needs related_to')
+        rows = self.query(
+            'MATCH (n:FdeNode) '
+            'WHERE ($name IS NULL OR n.name = $name) '
+            'AND ($type IS NULL OR $type IN labels(n)) '
+            'AND ($related_to IS NULL OR EXISTS { '
+            'MATCH path = (n)-[*1..]->(t {id: $related_to}) '
+            'WHERE $relation IS NULL OR all(r IN relationships(path) WHERE type(r) = $relation) '
+            '}) RETURN n ORDER BY n.name, n.id',
+            {'name': name, 'type': type, 'related_to': related_to, 'relation': relation},
+        )
+        return [node_from_record(row['n']) for row in rows]
+
+    def verification_citations(self, value_properties):
+        """Read the selected verification citation, retaining source and edge review."""
+        if not ValueNode.is_confirmed(value_properties):
+            return []
+        return self.query(
+            'MATCH (v:value {id: $id})-[r:SOURCED_FROM]->(s:source) '
+            'WHERE s.kind = $basis AND s.id = $source AND r.quote = $quote '
+            'RETURN properties(s) AS source, r.quote AS quote, r.review AS review',
+            {'id': value_properties['id'], 'basis': value_properties['basis'],
+             'source': value_properties['verification_source'], 'quote': value_properties['verification_quote']},
+        )
+
+    def add_node(self, name: str, type: TYPES, meta: dict[str, Any], *,
+                 source: str | None = None, quote: str | None = None) -> Node:
+        node = NODE_CLASSES[TYPES(type)].create(name, meta, source=source, quote=quote)
+        with self._transaction():
+            if source is not None:
+                self._evidence(source, quote)
+            self._create(node)
+            if source is not None:
+                self._citation(node.id, source, quote)
+        return node
+
+    def add_value(self, problem: str, kind: str, meta: dict[str, Any], *,
+                  source: str, quote: str) -> ValueNode:
+        with self._transaction():
+            owner = self._get(problem)
+            node = ValueNode.create(kind, meta, owner=owner, source=source, quote=quote)
+            self._value_slot(problem, kind)
+            self._evidence(source, quote)
+            self._create(node)
+            self._citation(node.id, source, quote)
+            self.query(
+                'MATCH (p:problem {id: $problem}), (v:value {id: $value}) '
+                'CREATE (p)-[:HAS_VALUE]->(v)',
+                {'problem': problem, 'value': node.id},
+            )
+        return node
+
+    def link_node(self, source: str, target: str, relation: RELATIONS, *,
+                  quote: str | None = None, source_id: str | None = None,
+                  first_hand: bool = False) -> Node:
+        relation = RELATIONS(relation)
+        policy = RELATION_POLICIES[relation]
+        validate_first_hand(first_hand)
+        with self._transaction():
+            node, destination = self._get(source), self._get(target)
+            validate_endpoints(node, destination, relation)
+            evidence_id = policy.evidence_id(target, source_id, quote, first_hand)
+            if policy is ValueOwnershipRelation:
+                self._value_slot(source, destination.properties['kind'], target)
+                self.query(
+                    'MATCH (p:problem {id: $source}), (v:value {id: $target}) '
+                    'MERGE (p)-[:HAS_VALUE]->(v)', {'source': source, 'target': target},
+                )
+            else:
+                self._evidence(evidence_id, quote)
+                if policy is CitationRelation:
+                    self._citation(source, target, quote)
+                else:
+                    self.query(
+                        'MATCH (n:FdeNode {id: $source}), (t:FdeNode {id: $target}) '
+                        'MERGE (n)-[r:$($relation) {source_id: $source_id, quote: $quote}]->(t) '
+                        'SET r.first_hand = $first_hand',
+                        {'source': source, 'target': target, 'relation': relation,
+                         'source_id': source_id, 'quote': quote, 'first_hand': first_hand},
+                    )
+        return node
+
+    def update_node(self, node: str, changes: dict[str, Any]) -> Node:
+        with self._transaction():
+            current = self._get(node)
+            updated = current.updated(changes)
+            if isinstance(current, SourceNode):
+                self._source_update(current, updated)
+            if updated.type != current.type:
+                for row in self.query(
+                    'MATCH (a)-[r]->(b) WHERE a.id = $id OR b.id = $id '
+                    'RETURN a, b, type(r) AS relation', {'id': node},
+                ):
+                    a, b = node_from_record(row['a']), node_from_record(row['b'])
+                    validate_endpoints(updated if a.id == node else a,
+                                       updated if b.id == node else b, RELATIONS(row['relation']))
+            if isinstance(updated, ValueNode):
+                self._value_update(updated)
+            rows = self.query(
+                'MATCH (n:FdeNode {id: $id}) REMOVE n:$($old_type) '
+                'SET n:$($type) SET n = $properties RETURN n',
+                {'id': node, 'old_type': current.type, 'type': updated.type, 'properties': updated.properties},
+            )
+            result = node_from_record(rows[0]['n'])
+        return result
+
+
+    @staticmethod
+    def _read_ids(ids):
+        if not isinstance(ids, list) or not 1 <= len(ids) <= READ_BATCH:
+            raise ValueError(f'nodes must be a nonempty UUID list of at most {READ_BATCH} entries')
+        result = []
+        for node in ids:
+            if not isinstance(node, str):
+                raise ValueError('node must be a UUID string')
+            try:
+                node = str(UUID(node))
+            except ValueError:
+                raise ValueError('node must be a UUID string') from None
+            if node not in result:
+                result.append(node)
+        return result
+
+    @contextmanager
+    def _transaction(self):
+        if self._read_only:
+            raise relate.OperationalError('Graph is read-only')
+        self._conn.autocommit = False
+        try:
+            yield
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
+        finally:
+            self._conn.autocommit = True
+
+    def _get(self, node):
+        rows = self.query('MATCH (n:FdeNode {id: $id}) RETURN n', {'id': node})
+        if not rows:
+            raise ValueError('Node must exist in this store')
+        return node_from_record(rows[0]['n'])
+
+    def _evidence(self, source, quote):
+        node = self._get(source)
+        validate_evidence(node, quote)
+
+    def _create(self, node):
+        self.query('CREATE (n:FdeNode:$($type)) SET n = $properties',
+                   {'type': node.type, 'properties': node.properties})
+
+    def _citation(self, node, source, quote):
+        self.query(
+            'MATCH (n:FdeNode {id: $node}), (s:source {id: $source}) '
+            'MERGE (n)-[:SOURCED_FROM {quote: $quote}]->(s)',
+            {'node': node, 'source': source, 'quote': quote},
+        )
+
+    def _value_slot(self, problem, kind, value=None):
+        ProblemNode.validate_value_owner(self._get(problem))
+        rows = self.query(
+            'MATCH (p:problem {id: $problem})-[:HAS_VALUE]->(v) '
+            'WHERE v.kind = $kind AND ($value IS NULL OR v.id <> $value) RETURN v.id AS id',
+            {'problem': problem, 'kind': kind, 'value': value},
+        )
+        ProblemNode.validate_value_attachment(len(rows) + 1)
+        other_owners = value is not None and self.query(
+            'MATCH (p)-[:HAS_VALUE]->(v:value {id: $value}) '
+            'WHERE p.id <> $problem RETURN p.id AS id',
+            {'value': value, 'problem': problem},
+        )
+        ValueNode.validate_owners(len(other_owners) + 1 if other_owners else 1)
+
+    def _source_update(self, current, updated):
+        if not current.content_changed(updated.properties):
+            return
+        cited = self.query(
+            'MATCH (n)-[:SOURCED_FROM]->(s:source {id: $id}) RETURN n.id AS id LIMIT 1',
+            {'id': current.id},
+        ) or self.query(
+            'MATCH ()-[r]->() WHERE r.source_id = $id RETURN r LIMIT 1', {'id': current.id},
+        )
+        current.validate_content_change(updated.properties, cited=bool(cited))
+
+    def _value_update(self, node):
+        owners = self.query(
+            'MATCH (p)-[:HAS_VALUE]->(v:value {id: $id}) RETURN p.id AS id', {'id': node.id},
+        )
+        node.validate_owners(len(owners))
+        self._value_slot(owners[0]['id'], node.properties['kind'], node.id)
+        node.validate_confirmation(
+            (row['source'], row['quote']) for row in self.verification_citations(node.properties)
+        )

@@ -1,38 +1,50 @@
 # Evidence and value
 
-## Every node and every number has evidence
+Use this guide to record claims and numeric ranges in the client graph. It covers evidence and valuation, not the independent verification procedure; see [verification](verification.md).
 
-`sources` on a node: `[{"source": "<id of a file in evidence/>", "quote": "<exact words>"}]`. The quote is what the person said or the document shows, verbatim, in the original language, copied from that file in `evidence/` (never from raw input or memory). `render.py --check` fails when a quote is not in its source file. No quote — no node.
+## Preserve evidence
 
-Each number in a problem's value block has:
-- `low`, `high`, `unit` — always a range; one value means low = high,
-- `basis` — where it comes from: `stated` (someone said it), `document` (a document shows it), `data` (computed from data), `estimate` (your own estimate — allowed, always visible as such, never confirmed),
-- `verdict` — `unverified` (default), `confirmed` (checked against a document or data by someone other than the author, see verification.md), `artifact` (the number comes from how data is defined or collected, not from the business),
-- `evidence` — list of `{source, quote}` or `{query, result}`; a request file can be a source (`requests/<date>-<slug>`). An evidence entry can carry its own `"verdict": "artifact"` with a one-line reason when only that piece is an artifact; the number then rests on the remaining entries.
+Create a `source` node before citing it. Required properties are `kind` (`interview`, `fde_note`, `document`, or `data`), a nonempty full `body`, `date` in `YYYY-MM-DD` form, and nonempty `provenance`. Provenance identifies origin and capture method; for data, include the query, filters, period, units, and reproducible result in the source body. Keep raw personal data and credentials outside Git.
 
-## The problem model
+An interview requires boolean `consent: True`, not a descriptive string. Record the consent context in the body or provenance. A note supplies leads and estimates, not independent confirmation.
 
-```json
-"stage": "open | diagnosed | in_trial | solved | rejected",
-"kind": "one_off | persistent | external",
-"symptom": "how the client describes it, in their words",
-"value": {
-  "unit_of_occurrence": "what counts as one occurrence",
-  "baseline": "what the number would be without the problem, and why (best period, industry, plan)",
-  "frequency": {...}, "cost_per_occurrence": {...},
-  "annual_loss": {...}, "annual_gain": {...}
-}
-```
+Every non-source node, including each value, needs a `SOURCED_FROM` edge to an existing source with a quote found in its body. Copy the original words, not a paraphrase from memory. Matching normalizes whitespace, case, and selected punctuation; that tolerance isn't permission to invent quotations. Domain edges separately carry `source_id`, `quote`, and boolean `first_hand`.
 
-Plus links: `affects` (where it hurts), `owns` from a person at the client (who is responsible), optionally `caused_by`.
+Once cited by a node or domain edge, a source's `body`, `provenance`, `date`, `kind`, and `consent` are immutable through the API. Record corrections as a new source and cite it explicitly. Retain contradictions and ask a question rather than silently rewriting evidence.
 
-- **Annual loss = frequency × cost per occurrence**, ranges multiplied low×low and high×high. Write the arithmetic in the evidence.
-- **Without a baseline there is no loss**, only a cost. Ask for the baseline before you rank.
-- **Basis of a computed number is its weakest part.** Annual loss built from one case, from the largest case, or with a baseline you assumed (e.g. zero) is `estimate`, not `stated`, and you say so when you mention it. If you cannot defend the range, leave `annual_loss` null and ask. Never give the FDE a single headline number that rests on one case.
-- **Spending is not loss.** A cost is a loss only against a baseline that shows it could be lower.
-- **Persistent and external problems** (law, market) cannot be "solved"; they can be mitigated.
-- Contradictions between people stay visible: keep both quotes and add a question.
+Request files and optional `evidence/` documents aren't citation identities. Capture their relevant complete result as a source node and cite its UUID.
 
-## Ranking
+## Record value components
 
-`render.py` ranks problems by the lower bound of annual loss. In the client view only confirmed numbers are shown; the rest reads "being verified". Three valued problems after the first month is a good result.
+A problem stores `baseline` and `unit_of_occurrence` directly. It owns separate `value` nodes through `HAS_VALUE`. Use `Graph.add_value(problem_id, kind, meta, source=source_id, quote=quote)`.
+
+The four component kinds are `frequency`, `cost_per_occurrence`, `annual_loss`, and `annual_gain`. A problem has at most one component of each kind, including rejected or artifact components. Each value belongs to exactly one problem. Update the existing value rather than adding duplicates; omit an unknown component instead of fabricating a range.
+
+Each value has these properties:
+
+| Property | Contract |
+|---|---|
+| `low`, `high` | Finite numbers with `low <= high`; use equal bounds for a point measurement |
+| `unit` | Nonempty unit, including period where needed |
+| `author` | Nonempty author identity, immutable after creation |
+| `basis` | `stated`, `document`, `data`, or `estimate` |
+| `verdict` | Starts `unverified`; later `confirmed` or `artifact` |
+| `review` | Starts `proposed`; FDE acceptance is separate from verification |
+
+`stated` means testimony; `document` means documentary evidence; `data` means a reproducible calculation; `estimate` means an explicit assumption or estimate. Confirmation additionally requires `verified_by`, `verification_source`, and `verification_quote`; see [verification](verification.md).
+
+## Distinguish loss from spending
+
+Problem workflow fields are `stage` (`open`, `diagnosed`, `in_trial`, `solved`, or `rejected`), `kind` (`one_off`, `persistent`, or `external`), and `symptom` in the client's words. Connect the problem through `AFFECTS`, ownership through an incoming `OWNS`, and supported causal claims through `CAUSED_BY`.
+
+- Annual loss = annual frequency × loss per occurrence. Code computes it; never multiply it yourself and never store the product. Record `frequency` (per year) and `cost_per_occurrence`; `ValueNode.annual_loss`, shown by the map, `EngagementWorkflow(graph).annual_losses()` and MCP `inspect(section="losses")`, multiplies low × low and high × high for nonnegative ranges. The result takes the weakest `basis` of the two and is `confirmed` only when both are.
+- Store an `annual_loss` value only when a source gives that annual figure directly, with its own quote. A stored figure is used instead of the computed one.
+- Without a defensible baseline, there is cost, not demonstrated loss. Ask before ranking.
+- A computed number inherits the weakest assumption. A single case, largest case, or assumed zero baseline makes extrapolated loss an `estimate`, not `stated`.
+- If you cannot defend the range, omit `annual_loss` and ask. Don't headline a single-case extrapolation.
+- Persistent and external problems can be mitigated, not assumed permanently solved.
+- Preserve contradictory citations and identify the uncertainty explicitly.
+
+## Rank defensible problems
+
+Rank by the lower bound of annual loss, excluding `artifact` values and rejected records. Client-facing numeric claims require confirmation; unverified values remain visibly under verification. FDE review approval alone never makes an estimate confirmed.
