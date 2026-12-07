@@ -21,8 +21,8 @@ from tools.ontology.graph import Graph
 
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
-TOOLS = {'get_schema', 'find_nodes', 'get_context', 'get_sources', 'inspect',
-         'add_node', 'add_value', 'link_node', 'update_node'}
+TOOLS = {'get_schema', 'find_nodes', 'get_context', 'get_sources', 'inspect', 'get_sc_ontology',
+         'add_node', 'add_value', 'link_node', 'update_node', 'link_to_sc'}
 BODY = 'Acme employs Ada. Delays cost 10 to 20 PLN. Ada owns Delays. Another quote.'
 
 

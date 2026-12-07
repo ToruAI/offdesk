@@ -104,6 +104,26 @@ nodes:
       verified_by: {type: STRING, description: Required when confirmed; distinct from author.}
       verification_source: {type: STRING, description: Source UUID; required when confirmed.}
       verification_quote: {type: STRING, description: Required when confirmed.}
+  DataSource:
+    label: DataSource
+    description: >-
+      Steering Center ontology layer: factual basis in the client's data or documents
+      (table, column, document, or join). Keyed by unique name; synced via tools.sc_sync.
+    properties:
+      name: {type: STRING, key: true, description: "Unique among DataSources. A table is named as in the database."}
+      kind: {type: STRING, must_exist: true, one_of: [table, column, document, join]}
+      description: {type: STRING}
+      location: {type: STRING, description: "document only: where it is kept."}
+      "on": {type: STRING, description: "join only, required: the exact SQL join condition."}
+  Entity:
+    label: Entity
+    description: >-
+      Steering Center ontology layer: business concept (thing or relationship) grounded
+      in exactly one DataSource. Keyed by unique name; synced via tools.sc_sync.
+    properties:
+      name: {type: STRING, key: true, description: Unique among Entities; the client's own term.}
+      kind: {type: STRING, must_exist: true, one_of: [thing, relationship]}
+      description: {type: STRING, must_exist: true, description: What the concept means and how to read its data.}
 relationships:
   PART_OF:
     type: PART_OF
@@ -226,3 +246,24 @@ relationships:
     from: {node: problem}
     to: {node: value}
     extensions: {custom: {from: [problem], to: [value]}}
+  STEMS_FROM:
+    type: STEMS_FROM
+    description: "Steering Center layer: the one DataSource that grounds an Entity."
+    from: {node: Entity}
+    to: {node: DataSource}
+  JOINS:
+    type: JOINS
+    description: "Steering Center layer: a join DataSource connects two or more table DataSources."
+    from: {node: DataSource}
+    to: {node: DataSource}
+  MAPS_TO:
+    type: MAPS_TO
+    description: Bridge from an FDE discovery node to a Steering Center Entity or DataSource.
+    from: {node: FdeNode}
+    to: {node: Entity}
+    properties:
+      note: {type: STRING, description: Optional mapping note.}
+    extensions:
+      custom:
+        from: [company, department, metric, money_flow, person, problem, process, service, solution, system, trial]
+        to: [DataSource, Entity]

@@ -47,6 +47,14 @@ class Graph:
                     'CREATE CONSTRAINT fde_node_id IF NOT EXISTS '
                     'FOR (n:FdeNode) REQUIRE n.id IS NODE KEY'
                 )
+                self.query(
+                    'CREATE CONSTRAINT sc_datasource_name IF NOT EXISTS '
+                    'FOR (n:DataSource) REQUIRE n.name IS NODE KEY'
+                )
+                self.query(
+                    'CREATE CONSTRAINT sc_entity_name IF NOT EXISTS '
+                    'FOR (n:Entity) REQUIRE n.name IS NODE KEY'
+                )
         except Exception:
             self.close()
             raise

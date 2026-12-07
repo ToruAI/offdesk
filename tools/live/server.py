@@ -44,7 +44,7 @@ CARD_STATES = {'open', 'asked', 'later', 'skipped'}
 SCOPE_RE = re.compile(r'^(main|map|tab-[a-z0-9][a-z0-9-]{0,60})$')
 READ_MCP_TOOLS = [
     'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_context',
-    'mcp__fde__get_sources', 'mcp__fde__inspect',
+    'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__get_sc_ontology',
 ]
 
 # Tools the headless chat may use without asking. acceptEdits auto-accepts file edits inside
@@ -52,8 +52,9 @@ READ_MCP_TOOLS = [
 ALLOWED_TOOLS = [
     'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebFetch',
     'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_context',
-    'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__add_node',
-    'mcp__fde__add_value', 'mcp__fde__link_node', 'mcp__fde__update_node',
+    'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__get_sc_ontology',
+    'mcp__fde__add_node', 'mcp__fde__add_value', 'mcp__fde__link_node',
+    'mcp__fde__update_node', 'mcp__fde__link_to_sc',
     'Bash(uv run python *)', f'Bash(uv run --project {FRAMEWORK} python *)',
     'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
     'Bash(python3 .claude/skills/krs/scripts/*)', 'Bash(python3 */krs/scripts/*)',

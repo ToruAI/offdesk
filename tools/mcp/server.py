@@ -15,6 +15,7 @@ from ..ontology.nodes.base import RESERVED, REVIEW
 from ..ontology.nodes.evidence import SOURCE_KINDS
 from ..ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
 from ..ontology.relations import RELATION_ENDPOINTS
+from ..ontology.sc import has_sc_ontology, link_fde_to_sc, list_sc_bridges, read_sc_from_graph
 from ..workflow import EngagementWorkflow
 from .reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
 
@@ -222,6 +223,26 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
                 if current['type'] == TYPES.VALUE:
                     changes.update(verdict='unverified', **{key: None for key in _VERIFICATION})
             return {'node': _summary(graph.update_node(node, changes))}
+
+    @server.tool()
+    def get_sc_ontology() -> dict[str, Any]:
+        """Read the Steering Center ontology layer (DataSources, Entities) and FDE <-> SC bridges stored in this workspace."""
+        with graph_call() as graph:
+            if not has_sc_ontology(graph):
+                return {'has_sc': False, 'dataSources': [], 'entities': [], 'bridges': []}
+            ont = read_sc_from_graph(graph)
+            return {
+                'has_sc': True,
+                **ont.to_document(),
+                'bridges': list_sc_bridges(graph),
+            }
+
+    @server.tool()
+    def link_to_sc(node: str, sc_label: Literal['Entity', 'DataSource'], sc_name: str,
+                   note: str = '') -> dict[str, Any]:
+        """Link an FDE node UUID to a Steering Center Entity or DataSource by name (MAPS_TO bridge)."""
+        with graph_call(write=True) as graph:
+            return {'bridge': link_fde_to_sc(graph, node, sc_label, sc_name, note=note)}
 
     return server
 

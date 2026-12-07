@@ -219,10 +219,10 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(self.graph.ontology(), ONTOLOGY)
         document = json.loads(self.graph.ontology('json'))
         nodes, relationships = document['nodes'], document['relationships']
-        self.assertEqual(set(nodes), {'FdeNode', *TYPES})
+        self.assertEqual(set(nodes), {'FdeNode', 'DataSource', 'Entity', *TYPES})
         for kind in TYPES:
             self.assertEqual(nodes[kind]['labels'], {'identifier': kind, 'implied': ['FdeNode']})
-        self.assertEqual(set(relationships), set(RELATIONS))
+        self.assertEqual(set(relationships), {*RELATIONS, 'STEMS_FROM', 'JOINS', 'MAPS_TO'})
         for relation, (starts, ends) in RELATION_ENDPOINTS.items():
             with self.subTest(relation=relation):
                 entry = relationships[relation]
