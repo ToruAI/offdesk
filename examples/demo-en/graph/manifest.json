@@ -1,0 +1,117 @@
+{
+  "format_version": 6,
+  "next_node_id": 29,
+  "next_rel_id": 65,
+  "checkpoint_lsn": 92,
+  "commit_ts": 93,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-fd09dc9b1da82252c1e5ffaa44516b07.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 29,
+      "bytes": 7071
+    }
+  ],
+  "rel_parts": [
+    {
+      "path": "relationships/0-262144-94ecc1c5241ee474893fa7a3517daf1e.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 65,
+      "bytes": 3813
+    }
+  ],
+  "bytes_per_node": 243.8275862068965,
+  "bytes_per_rel": 58.661538461538456,
+  "codec": "parquet",
+  "indexes": [
+    {
+      "name": "fde_node_id",
+      "label": "FdeNode",
+      "property": "id#RANGE#fde_node_id"
+    },
+    {
+      "name": "sc_datasource_name",
+      "label": "DataSource",
+      "property": "name#RANGE#sc_datasource_name"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "fde_node_id",
+      "relationship": false,
+      "label": "FdeNode",
+      "properties": [
+        "id"
+      ],
+      "kind": "key",
+      "property_type": null
+    },
+    {
+      "name": "sc_datasource_name",
+      "relationship": false,
+      "label": "DataSource",
+      "properties": [
+        "name"
+      ],
+      "kind": "key",
+      "property_type": null
+    }
+  ],
+  "theater": {
+    "databases": {
+      "neo4j": [
+        25,
+        false
+      ],
+      "system": [
+        25,
+        false
+      ],
+      "system_ontologies": [
+        25,
+        false
+      ]
+    },
+    "index_details": {
+      "fde_node_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "FdeNode"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "sc_datasource_name": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DataSource"
+        ],
+        "properties": [
+          "name"
+        ],
+        "with_properties": []
+      }
+    },
+    "index_options": {
+      "fde_node_id": {},
+      "sc_datasource_name": {}
+    },
+    "graph_types": {},
+    "current_graph_type": {
+      "node_types": [],
+      "edge_types": [],
+      "constraints": [],
+      "drop_constraint_names": []
+    },
+    "derived_constraints": {}
+  },
+  "ontology_path": "ontology/f46a02f441bd294581312e6f4d18b746.json",
+  "query_engine": "in-memory",
+  "write_engine": "local"
+}

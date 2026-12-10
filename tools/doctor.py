@@ -94,51 +94,72 @@ def elevenlabs(key):
         return False, f'Brak połączenia z ElevenLabs: {e}'
 
 
-def run_checks(repo=None, network=True):
+def run_checks(repo=None, network=True, lang='pl'):
+    en = lang == 'en'
     out = []
     v = sys.version_info
-    out.append(check('python', v >= (3, 10), f'Python {v.major}.{v.minor}', 'Potrzebny Python 3.10 lub nowszy.'))
+    out.append(check('python', v >= (3, 10), f'Python {v.major}.{v.minor}',
+                     'Python 3.10+ required.' if en else 'Potrzebny Python 3.10 lub nowszy.'))
 
     claude = shutil.which('claude')
-    out.append(check('claude', claude, 'Claude Code zainstalowany',
-                     'Zainstaluj Claude Code: https://docs.claude.com/en/docs/claude-code (np. `curl -fsSL https://claude.ai/install.sh | bash`).'))
+    agy = shutil.which('agy')
+    has_cli = bool(claude or agy)
+    out.append(check(
+        'agent-cli', has_cli,
+        ('Coding agent CLI (claude / agy)' if en else 'Agent CLI (claude / agy)'),
+        ('Install Claude Code (`claude`) or Antigravity CLI (`agy`) so chat and live analysis can run.' if en
+         else 'Zainstaluj Claude Code (`claude`) albo Antigravity CLI (`agy`), aby czat i analiza działały.'),
+    ))
     if claude:
         _, ver = run([claude, '--version'])
         m = re.search(r'(\d+)\.(\d+)\.(\d+)', ver)
         got = tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
         out.append(check('claude-version', got >= MIN_CLAUDE, f'Claude Code {".".join(map(str, got))}',
-                         f'Ekran potrzebuje co najmniej {".".join(map(str, MIN_CLAUDE))}: wpisz `claude update`.', 'warn'))
+                         (f'Recommended >= {".".join(map(str, MIN_CLAUDE))}: run `claude update`.' if en
+                          else f'Ekran potrzebuje co najmniej {".".join(map(str, MIN_CLAUDE))}: wpisz `claude update`.'), 'warn'))
         code, txt = run([claude, 'auth', 'status'])
         logged = False
         try:
             logged = bool(json.loads(txt[txt.find('{'):]).get('loggedIn'))
         except Exception:
             logged = code == 0 and 'loggedIn' in txt and 'false' not in txt.lower()
-        out.append(check('claude-login', logged, 'Claude Code zalogowany w terminalu',
-                         'Wpisz w terminalu `claude`, wybierz logowanie kontem Claude (nie kluczem API) i kliknij w przeglądarce. '
-                         'Logowanie w aplikacji Claude na komputerze się nie liczy.'))
+        out.append(check('claude-login', logged,
+                         'Claude Code logged in' if en else 'Claude Code zalogowany w terminalu',
+                         ('Run `claude` in a terminal and sign in.' if en
+                          else 'Wpisz w terminalu `claude`, wybierz logowanie kontem Claude i kliknij w przeglądarce.'),
+                         'warn' if agy else 'error'))
 
     key = load_key()
-    out.append(check('elevenlabs-key', key, 'Klucz ElevenLabs (transkrypcja)',
-                     'Dopisz do ~/.claude/.env linię `ELEVENLABS_API_KEY=...` (klucz z konta ElevenLabs) i ustaw `chmod 600 ~/.claude/.env`.'))
+    out.append(check('elevenlabs-key', key,
+                     'ElevenLabs key (live transcription)' if en else 'Klucz ElevenLabs (transkrypcja na żywo)',
+                     ('Optional: add ELEVENLABS_API_KEY in Settings (⚙) or ~/.claude/.env to enable live transcription.' if en
+                      else 'Opcjonalnie: dodaj klucz ELEVENLABS_API_KEY w Ustawieniach (⚙) albo w ~/.claude/.env, aby włączyć transkrypcję na żywo.'),
+                     'warn'))
     if key and network:
         ok, why = elevenlabs(key)
-        out.append(check('elevenlabs-api', ok, 'ElevenLabs przyjmuje klucz (HTTPS działa)', why))
+        out.append(check('elevenlabs-api', ok,
+                         'ElevenLabs API reachable' if en else 'ElevenLabs przyjmuje klucz (HTTPS działa)', why, 'warn'))
 
-    out.append(check('uv', shutil.which('uv'), 'uv', 'Zainstaluj uv: `brew install uv` (Mac) albo https://docs.astral.sh/uv/.'))
-    out.append(check('ffmpeg', shutil.which('ffmpeg'), 'ffmpeg (długie nagrania)', 'Zainstaluj ffmpeg: `brew install ffmpeg`.', 'warn'))
-    out.append(check('chrome', chrome_found(), 'Google Chrome (ekran, sprawozdania z KRS)',
-                     'Zainstaluj Google Chrome; bez niego KRS pobierze tylko odpis, bez sprawozdań.', 'warn'))
+    out.append(check('uv', shutil.which('uv'), 'uv',
+                     'Install uv: https://docs.astral.sh/uv/' if en else 'Zainstaluj uv: `brew install uv` (Mac) albo https://docs.astral.sh/uv/.'))
+    out.append(check('ffmpeg', shutil.which('ffmpeg'),
+                     'ffmpeg (long recordings)' if en else 'ffmpeg (długie nagrania)',
+                     'Install ffmpeg: `brew install ffmpeg`.' if en else 'Zainstaluj ffmpeg: `brew install ffmpeg`.', 'warn'))
+    out.append(check('chrome', chrome_found(),
+                     'Google Chrome (live screen)' if en else 'Google Chrome (ekran na żywo)',
+                     'Install Google Chrome for the best live recording experience.' if en else 'Zainstaluj Google Chrome dla najlepszego działania nagrywania.', 'warn'))
 
     if repo:
         code, url = run(['git', '-C', str(repo), 'remote', 'get-url', 'origin'])
         has = code == 0 and url.strip()
-        out.append(check('git-remote', has, 'Repo klienta ma zdalny adres (remote)',
-                         'Repo nie ma remote origin: sklonuj je z serwera git zespołu (`git clone <adres-repozytorium-klienta>`), inaczej praca nie trafi do zespołu.', 'warn'))
+        out.append(check('git-remote', has,
+                         'Git remote configured' if en else 'Repo klienta ma remote origin',
+                         'No git remote configured.' if en else 'Repo nie ma remote origin (praca zostaje lokalnie).', 'warn'))
         if has and network:
             code, txt = run(['git', '-C', str(repo), 'ls-remote', '--heads', 'origin'], timeout=20)
-            out.append(check('git-access', code == 0, 'Dostęp do zdalnego repo',
-                             'Git nie może połączyć się z repo: sprawdź login/token serwera git albo klucz SSH. ' + txt.strip()[:160], 'warn'))
+            out.append(check('git-access', code == 0,
+                             'Git remote reachable' if en else 'Dostęp do remote Git',
+                             (('Git cannot reach remote: ' if en else 'Git nie może połączyć się z repo: ') + txt.strip()[:160]), 'warn'))
     return out
 
 

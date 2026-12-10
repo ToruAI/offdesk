@@ -410,6 +410,23 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(AgentContext(graph).get_sources(nodes=[source])['sources'][0]['body'], BODY)
         self.assertFalse((elsewhere / 'graph').exists())
 
+    async def test_string_aliases_match_in_find_nodes_and_get_context(self):
+        with Graph(workspace.graph_path(self.client)) as graph:
+            source = graph.add_node('Visit', TYPES.SOURCE, {
+                'kind': 'document', 'body': BODY, 'date': '2026-11-14', 'provenance': 'Notes',
+            }).id
+            sys_node = graph.add_node('Estimating Suite', TYPES.ENTITY, {'category': 'system'},
+                                      source=source, quote='Acme employs Ada.').id
+            # Legacy/imported nodes can carry aliases as a plain STRING rather than LIST<STRING>.
+            graph.query('MATCH (n:FdeNode {id: $id}) SET n.aliases = $aliases',
+                        {'id': sys_node, 'aliases': 'Kosztorysant, kosztorys'})
+        async with self.session() as session:
+            found = await self.call(session, 'find_nodes', name='kosztorysant')
+            self.assertEqual([n['id'] for n in found['nodes']], [sys_node])
+            self.assertEqual(found['nodes'][0]['aliases'], ['Kosztorysant, kosztorys'])
+            ctx = await self.call(session, 'get_context', query='kosztorysant')
+            self.assertIn(sys_node, {n['id'] for n in ctx['nodes']})
+
 
 if __name__ == '__main__':
     unittest.main()

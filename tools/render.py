@@ -33,11 +33,16 @@ ASSETS = Path(__file__).resolve().parent / 'map'
 LABELS = {
     'pl': {
         'title': 'Mapa firmy', 'map': 'Mapa', 'process': 'Mapa procesu', 'problems': 'Problemy', 'gaps': 'Do zapytania',
-        'find': 'Szukaj…', 'fit': 'Dopasuj', 'structure': 'Struktura działów', 'sections': 'Kolumny',
+        'find': 'Szukaj…', 'fit': 'Reset widoku', 'zoom_in': 'Przybliż', 'zoom_out': 'Oddal',
+        'structure': 'Struktura działów', 'sections': 'Kolumny',
         'structure_title': 'Pokaż też relacje organizacyjne (kto w jakim dziale pracuje)',
-        'sections_title': 'Przełącz układ między grafem (chmura) a kolumnami wg typu',
-        'filter_all': 'Wszystkie', 'filter_top3': 'Top 3 problemy', 'filter_problems': 'Problemy',
-        'filter_processes': 'Procesy', 'filter_people': 'Ludzie', 'filter_systems': 'Systemy i dane',
+        'sections_title': 'Przełącz układ między ścieżką procesu a kolumnami wg typu',
+        'filter_all': 'Cały graf', 'filter_top3': 'Top 3 problemy',
+        'filter_proc_sys': 'Proces i systemy', 'filter_people_org': 'Ludzie i działy',
+        'gap_cats': {'all': 'Wszystkie', 'numbers': 'Brakujące liczby', 'verify': 'Do weryfikacji', 'owner': 'Odpowiedzialność', 'widen': 'Poszerzenie'},
+        'ask_agent': 'Zapytaj w czacie →', 'copy_q': 'Kopiuj', 'copied': 'Skopiowano',
+        'probs_summary': 'Problemów: {total} · z wyceną: {valued} · bez wyceny: {unvalued}',
+        'show_on_map': 'Pokaż na grafie', 'show_on_process': 'Mapa procesu',
         'empty': 'Model jest pusty. Mapa pojawi się po pierwszych węzłach.', 'no_problems': 'Brak problemów.',
         'no_gaps': 'Brak luk.', 'loss_unknown': 'jeszcze nieznana', 'whole_company': 'Cała firma',
         'gaps_intro': 'Tego jeszcze nie wiemy. Agent układa z tego pytania na wizytę.',
@@ -81,11 +86,16 @@ LABELS = {
     },
     'en': {
         'title': 'Company map', 'map': 'Map', 'process': 'Process map', 'problems': 'Problems', 'gaps': 'To ask',
-        'find': 'Search…', 'fit': 'Fit', 'structure': 'Org structure', 'sections': 'Columns',
+        'find': 'Search…', 'fit': 'Reset view', 'zoom_in': 'Zoom in', 'zoom_out': 'Zoom out',
+        'structure': 'Org structure', 'sections': 'Columns',
         'structure_title': 'Also show organisational links (PART_OF, WORKS_IN)',
-        'sections_title': 'Toggle between Obsidian-style force graph and typed columns',
-        'filter_all': 'All', 'filter_top3': 'Top 3 problems', 'filter_problems': 'Problems',
-        'filter_processes': 'Processes', 'filter_people': 'People', 'filter_systems': 'Systems & data',
+        'sections_title': 'Toggle between process backbone and typed columns',
+        'filter_all': 'Full graph', 'filter_top3': 'Top 3 problems',
+        'filter_proc_sys': 'Process & systems', 'filter_people_org': 'People & org',
+        'gap_cats': {'all': 'All', 'numbers': 'Missing numbers', 'verify': 'Needs verification', 'owner': 'Ownership', 'widen': 'Widen scope'},
+        'ask_agent': 'Ask in chat →', 'copy_q': 'Copy', 'copied': 'Copied',
+        'probs_summary': 'Problems: {total} · valued: {valued} · unvalued: {unvalued}',
+        'show_on_map': 'Show on graph', 'show_on_process': 'Process map',
         'empty': 'The model is empty. The map appears with the first nodes.', 'no_problems': 'No problems yet.',
         'no_gaps': 'No gaps.', 'loss_unknown': 'unknown', 'whole_company': 'Whole company',
         'gaps_intro': 'What we do not know yet. The agent turns this into questions for the visit.', 'none': 'unknown', 'pending': 'being verified', 'per_year': 'per year',
@@ -206,7 +216,7 @@ def render(client, graph, mode, lang):
         loss = losses[problem]
         return f'<span class="amount">{esc(fmt(loss, mode, L))}</span>' if loss else f'<span class="muted">{L["loss_unknown"]}</span>'
 
-    def card(problem):
+    def card(problem, rank):
         rows = ''
         for kind in VALUE_KEYS:
             for value in values.get((problem['id'], kind), []):
@@ -215,10 +225,37 @@ def render(client, graph, mode, lang):
                 rows += f'<p>{L[kind]}: <b>{esc(fmt(value, mode, L))}</b> <small>{esc(trust(value))}</small></p>{quotes}'
         rows += ''.join(f'<p>{L[key]}: {esc(problem[key])}</p>' for key in ('unit_of_occurrence', 'baseline')
                         if problem.get(key) and not (key == 'baseline' and ProblemNode.missing_baseline(problem)))
-        symptom = f'<p>„{esc(problem["symptom"])}”</p>' if problem.get('symptom') else ''
-        return (f'<article class="card" data-id="{esc(problem["id"])}"><h2><button type="button" data-node="{esc(problem["id"])}">'
-                f'{esc(problem["name"])}</button><span class="loss"><small>{L["annual_loss"]}</small>{amount(problem["id"])}</span></h2>{symptom}'
+        symptom = f'<blockquote class="symptom-q">„{esc(problem["symptom"])}”</blockquote>' if problem.get('symptom') else ''
+        affected = [shown[e['t']]['name'] for e in links if e['s'] == problem['id'] and e['r'] in ('AFFECTS', 'CAUSED_BY') and e['t'] in shown][:4]
+        owners = [shown[e['s']]['name'] for e in links if e['t'] == problem['id'] and e['r'] in ('OWNS', 'DECIDES_ON') and e['s'] in shown][:2]
+        n_quotes = len(citations.get(problem['id'], []))
+        pills = ''.join(f'<span class="pill">{esc(x)}</span>' for x in affected)
+        pills += ''.join(f'<span class="pill pill-owner">{esc(x)}</span>' for x in owners)
+        if n_quotes:
+            pills += f'<span class="pill pill-soft">{n_quotes} {esc(L["ui"]["process"]["quotes"])}</span>'
+        has_loss = losses[problem['id']] is not None
+        loss_cls = 'loss-pill valued' if has_loss else 'loss-pill empty-val'
+        actions = (f'<div class="card-acts">'
+                   f'<button type="button" class="mini-btn" data-node="{esc(problem["id"])}">{esc(L["show_on_map"])}</button>'
+                   f'<button type="button" class="mini-btn" data-proc-node="{esc(problem["id"])}">{esc(L["show_on_process"])}</button>'
+                   f'</div>')
+        return (f'<article class="card" data-id="{esc(problem["id"])}">'
+                f'<h2><span class="prob-title"><span class="rank">#{rank}</span>'
+                f'<button type="button" data-node="{esc(problem["id"])}">{esc(problem["name"])}</button></span>'
+                f'<span class="{loss_cls}"><small>{L["annual_loss"]}</small>{amount(problem["id"])}</span></h2>'
+                f'{symptom}'
+                + (f'<div class="pill-row">{pills}</div>' if pills else '')
+                + actions
                 + (f'<details><summary>{L["evidence"]}</summary>{rows}</details>' if rows else '') + '</article>')
+
+    def gap_category(code):
+        if code in ('no_value', 'missing_component', 'unit', 'baseline', 'no_source'):
+            return 'numbers'
+        if code in ('unverified', 'artifact', 'not_confirmed'):
+            return 'verify'
+        if code in ('no_owner', 'owner_second_hand', 'no_decider'):
+            return 'owner'
+        return 'widen'
 
     tab = lambda view, label, count='': (f'<button type="button" role="tab" data-view="{view}" aria-selected="{str(view == "map").lower()}">'
                                          f'{label}{f" {count}" if count else ""}</button>')
@@ -228,18 +265,43 @@ def render(client, graph, mode, lang):
         gaps = EngagementWorkflow(graph).gap_items()
         gap_tab = tab('gaps', L['gaps'], len(gaps))
         texts, groups = GAP_TEXT.get(lang, GAP_TEXT['en']), {problem['id']: [] for problem in problems}  # costliest problem first
+        cat_counts = {'all': len(gaps), 'numbers': 0, 'verify': 0, 'owner': 0, 'widen': 0}
         for gap in gaps:
             words = {**gap, 'kind': L.get(gap.get('kind'), ''), 'basis': L.get('only', L['basis']).get(gap.get('basis'), '')}
-            groups.setdefault(gap['id'], []).append(texts[gap['code']].format(**words))
-        node_gaps = {nid: list(items) for nid, items in groups.items() if nid is not None and items}
+            txt = texts[gap['code']].format(**words)
+            cat = gap_category(gap['code'])
+            cat_counts[cat] += 1
+            groups.setdefault(gap['id'], []).append((txt, cat))
+        node_gaps = {nid: [t for t, _ in items] for nid, items in groups.items() if nid is not None and items}
         groups[None] = groups.pop(None, [])  # the whole company last
+        cat_bar = ''.join(
+            f'<button type="button" class="gcat-btn" data-gcat="{k}" aria-pressed="{str(k == "all").lower()}">'
+            f'{esc(L["gap_cats"][k])} <small>{cat_counts[k]}</small></button>'
+            for k in ('all', 'numbers', 'verify', 'owner', 'widen') if k == 'all' or cat_counts[k]
+        )
         sections = ''
         for node, items in groups.items():
             if items:
-                title = (f'<button type="button" data-node="{esc(node)}">{esc(shown[node]["name"])}</button> '
-                         f'<small>{L["ui"]["types"].get(shown[node].get("category") or shown[node]["type"], "")}</small>') if node else L['whole_company']
-                sections += f'<section class="card"><h2><span>{title}</span></h2><ul>{"".join(f"<li>{esc(item)}</li>" for item in items)}</ul></section>'
-        gap_view = f'<div id="gaps" class="view" hidden><div class="page"><p class="muted">{L["gaps_intro"] if gaps else L["no_gaps"]}</p>{sections}</div></div>'
+                node_name = shown[node]['name'] if node else L['whole_company']
+                node_type = L['ui']['types'].get(shown[node].get('category') or shown[node]['type'], '') if node else ''
+                title = (f'<button type="button" data-node="{esc(node)}">{esc(node_name)}</button> '
+                         f'<span class="pill">{esc(node_type)}</span>') if node else f'<span>{esc(L["whole_company"])}</span>'
+                rows_html = ''
+                for txt, cat in items:
+                    ask_prompt = f'{node_name}: {txt}' if node else txt
+                    rows_html += (f'<li class="gap-row" data-cat="{cat}">'
+                                  f'<span class="gbadge g-{cat}">{esc(L["gap_cats"][cat])}</span>'
+                                  f'<span class="gap-txt">{esc(txt)}</span>'
+                                  f'<button type="button" class="ask-btn" data-ask="{esc(ask_prompt)}">{esc(L["ask_agent"])}</button>'
+                                  f'</li>')
+                cats_attr = ' '.join(sorted({c for _, c in items}))
+                sections += (f'<section class="card gap-card" data-cats="{cats_attr}">'
+                             f'<h2><span class="gap-head">{title}</span><span class="gap-cnt">{len(items)}</span></h2>'
+                             f'<ul class="gap-list">{rows_html}</ul></section>')
+        gap_view = (f'<div id="gaps" class="view" hidden><div class="page">'
+                    f'<div class="page-head"><p class="muted">{L["gaps_intro"] if gaps else L["no_gaps"]}</p>'
+                    + (f'<div class="gcat-bar">{cat_bar}</div>' if gaps else '')
+                    + f'</div>{sections}</div></div>')
 
     def record(i, n):
         loss = losses.get(i)
@@ -261,17 +323,16 @@ def render(client, graph, mode, lang):
             'nodes': [record(i, n) for i, n in displayed.items()], 'edges': links}
     payload = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     asset = lambda name: (ASSETS / name).read_text(encoding='utf-8')
-    cards = ''.join(card(problem) for problem in problems) or f'<p class="muted">{L["no_problems"]}</p>'
-    filters = ''.join(
-        f'<option value="{val}">{esc(L[key])}</option>'
-        for val, key in (('all', 'filter_all'), ('top3', 'filter_top3'), ('problem', 'filter_problems'),
-                         ('process', 'filter_processes'), ('person', 'filter_people'), ('system', 'filter_systems'))
-    )
+    valued_count = sum(1 for p in problems if losses[p['id']] is not None)
+    probs_head = (f'<div class="page-head"><p class="muted">'
+                  f'{esc(L["probs_summary"].format(total=len(problems), valued=valued_count, unvalued=len(problems) - valued_count))}'
+                  f'</p></div>') if problems else ''
+    cards = probs_head + (''.join(card(problem, idx + 1) for idx, problem in enumerate(problems)) or f'<p class="muted">{L["no_problems"]}</p>')
     return f"""<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(company)} — {L["title"]}</title><style>
 {asset("map.css")}</style></head><body>
 <header class="bar"><h1>{esc(company)}</h1><nav role="tablist">{tab("map", L["map"])}{tab("process", L["process"])}{tab("problems", L["problems"], len(problems))}{gap_tab}</nav>
-<div class="tools"><input id="find" type="search" placeholder="{L["find"]}" aria-label="{L["find"]}"><select id="filter" aria-label="{L["filter_all"]}">{filters}</select><button type="button" id="layout" aria-pressed="false" title="{esc(L["sections_title"])}">{L["sections"]}</button><button type="button" id="structure" aria-pressed="false" title="{esc(L["structure_title"])}">{L["structure"]}</button><button type="button" id="fit">{L["fit"]}</button></div></header>
+<div class="tools"><input id="find" type="search" placeholder="{L["find"]}" aria-label="{L["find"]}"><span class="zoom-grp"><button type="button" id="zoomOut" title="{esc(L["zoom_out"])}" aria-label="{esc(L["zoom_out"])}">−</button><button type="button" id="fit" title="{esc(L["fit"])}" aria-label="{esc(L["fit"])}">⌖</button><button type="button" id="zoomIn" title="{esc(L["zoom_in"])}" aria-label="{esc(L["zoom_in"])}">+</button></span></div></header>
 <div id="map" class="view"><div id="stage"><svg id="graph"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1.5L9 5L0 8.5z"/></marker></defs></svg>
 <div id="legend" class="g-legend" hidden></div><p class="empty" id="nothing" hidden>{L["empty"]}</p><aside id="info" hidden></aside></div><div id="loose" hidden></div></div>
 <div id="process" class="view" hidden></div>
@@ -290,6 +351,7 @@ def main():
     ap.add_argument('--mode', choices=['work', 'client'], default='work')
     ap.add_argument('--check', action='store_true', help='print discovery gaps only')
     ap.add_argument('--stage', action='store_true', help='print the work stage and next step (JSON line + sentence), write nothing')
+    ap.add_argument('--lang', choices=['pl', 'en'], help='override UI language (default: fde.json language)')
     ap.add_argument('--out', type=Path)
     args = ap.parse_args()
     client = args.client.resolve()
@@ -297,7 +359,7 @@ def main():
         cfg = json.loads((client / 'fde.json').read_text(encoding='utf-8')) if (client / 'fde.json').exists() else {}
         if not client.is_dir() or (not (client / 'fde.json').is_file() and not workspace.exists(client)):
             raise ValueError(f'{client} is not an FDE client; create it from templates/client first')
-        lang = cfg.get('language', 'pl')
+        lang = args.lang or cfg.get('language', 'pl')
         with workspace.open_graph(client) as graph:
             if args.stage:
                 stage = EngagementWorkflow(graph).stage(lang=lang, **workspace.visit_files(client))

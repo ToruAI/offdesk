@@ -302,7 +302,7 @@ class AgentContext:
         rows = self.graph.query(
             'MATCH (n:FdeNode) '
             'WHERE ($name IS NULL OR toLower(n.name) CONTAINS $name '
-            'OR any(alias IN coalesce(n.aliases, []) WHERE toLower(alias) CONTAINS $name)) '
+            f'OR {self._alias_match("n", "$name")}) '
             'AND ($kind IS NULL OR $kind IN labels(n)) '
             'RETURN n.id AS id, labels(n) AS labels, n.name AS name, '
             'coalesce(n.aliases, []) AS aliases, n.review AS review '
@@ -310,7 +310,8 @@ class AgentContext:
             {'name': name, 'kind': kind, 'limit': limit, 'offset': offset},
         )
         return [{'id': row['id'], 'type': node_type(row['labels']).value, 'name': row['name'],
-                 'aliases': row['aliases'], 'review': row['review']} for row in rows]
+                 'aliases': [row['aliases']] if isinstance(row['aliases'], str) else row['aliases'],
+                 'review': row['review']} for row in rows]
 
     def _resolve_context(self, selection):
         semantic = selection.get('semantic') or {}
@@ -495,10 +496,18 @@ class AgentContext:
                 'complete': row['offset'] == 0 and len(row['body']) == row['length']}
 
     @staticmethod
-    def _lexical(variable):
+    def _alias_match(variable, param):
+        return (
+            f'CASE WHEN {variable}.aliases IS :: STRING '
+            f'THEN toLower({variable}.aliases) CONTAINS {param} '
+            f'ELSE any(alias IN coalesce({variable}.aliases, []) WHERE toLower(alias) CONTAINS {param}) END'
+        )
+
+    @classmethod
+    def _lexical(cls, variable):
         return (
             f'(toLower({variable}.name) CONTAINS $query '
-            f'OR any(alias IN coalesce({variable}.aliases, []) WHERE toLower(alias) CONTAINS $query) '
+            f'OR {cls._alias_match(variable, "$query")} '
             f'OR toLower({variable}.body) CONTAINS $query)'
         )
 

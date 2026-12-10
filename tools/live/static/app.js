@@ -1,8 +1,9 @@
-// FDE live screen: chat with the FDE's Claude Code, live transcript, analysis cards,
-// company map and tabs written by the agent. Plain ES module, no build step.
+// FDE live screen: chat history sidebar, top view tabs, Settings modal (EN/PL i18n,
+// agent CLI backend, live analysis, ElevenLabs key), live transcription (mic / call audio),
+// and company map + custom tabs. Plain ES module, no build step.
 import { startStt } from './stt.js';
 
-const TOKEN = document.querySelector('meta[name="fde-token"]').content;
+let TOKEN = document.querySelector('meta[name="fde-token"]').content;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const store = {
@@ -10,11 +11,176 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-async function api(path, body, method = 'POST') {
+// ---------- EN / PL i18n ----------
+const I18N = {
+  en: {
+    appTitle: 'FDE Live',
+    tab_chat: 'Agent', tab_map: 'Company map', tab_trans: 'Transcript', newViewTitle: 'New view',
+    consent: 'consent', audioMic: 'Mic', audioCall: 'Call: mic + PC', audioRaw: 'Mic (no AEC)',
+    recStart: 'record', recStop: 'stop', recOther: 'recording elsewhere', recStopping: 'stopping…',
+    analyze: 'Analyze', analyzing: 'Analyzing…', settings: 'Settings',
+    newConv: 'New conversation', search: 'Search…', conversations: 'Conversations',
+    mainConv: 'Main conversation', topic: 'Topic', stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel',
+    convTitlePh: 'Conversation title (optional — auto-set from 1st message)',
+    convDescPh: 'Short description / context (optional)',
+    welcomeTitle: 'How can I help?',
+    welcomeSub: 'Pick a topic from the Relate graph or ask anything below',
+    qBarTitle: 'Open questions', qAnswer: 'Answer', qMarkDone: 'Mark answered', liveBadge: 'From call',
+    ansTitle: 'Answer question', ansPh: 'Type or dictate the answer…',
+    ansMicStart: 'Dictate with mic', ansMicStop: 'Stop dictation', ansMicListening: 'Listening…',
+    ansMicNone: 'Speech recognition unavailable — type your answer below.',
+    ansJustClose: 'Mark answered only', ansSubmit: 'Save & update graph',
+    ansAutoToast: (q) => `✓ Question answered automatically: ${q}`,
+    thinkWorking: 'Thinking…', thinkWorkingStep: (name, n) => `${name} (${n})`,
+    thinkDone: (n, sec) => {
+      const bits = [];
+      if (n) bits.push(`${n} ${n === 1 ? 'step' : 'steps'}`);
+      if (sec) bits.push(`${sec}s`);
+      return bits.length ? `Thought & worked · ${bits.join(' · ')}` : 'Thought process';
+    },
+    msgPh: 'Message the agent, paste notes, or ask a question…',
+    hintIdle: 'Enter sends, Shift+Enter new line', hintBusy: 'Agent is responding…',
+    liveTitle: 'Live transcript', liveStrip: 'Transcript',
+    liveEmpty: 'Click "Record" to start live transcription here.',
+    liveFoot: 'Saved to <code>raw/live/</code> in the client folder. Speaker diarization runs after the meeting via the transcribe skill.',
+    newTabH: 'New custom view',
+    newTabP: 'Ask the agent in chat what you want to see. It generates a self-contained tab from the client Relate graph in <code>view/tabs/</code>. Every number cites its quote and basis.',
+    newTabSugg: ['Show the order path', 'Compare the top 3 problems', 'Show who decides on what', 'Show what we still do not know'],
+    palPh: 'Jump to… conversation, map, view', palFoot: '↑↓ navigate · Enter open · Esc close', palNone: 'No matches',
+    setLang: 'Interface language', setAgent: 'Agent CLI backend', setModel: 'Model override (optional)', setModelPh: 'default',
+    confirmStopRec: 'Stop active recording?',
+    setAnalysis: 'Live transcript analysis', setAuto: 'auto every', setMin: 'min',
+    setKey: 'ElevenLabs API key', setKeyOk: 'configured', setKeyMissing: 'not set',
+    setKeyPh: 'sk_… (leave blank to keep current)',
+    setKeyHint: 'Saved locally to ~/.claude/.env (mode 600). Never printed or returned to the browser.',
+    setFolder: 'Client workspace folder', saveSettings: 'Save settings', settingsSaved: 'Settings saved.',
+    setupHeader: 'Before you start, check setup:',
+    sttReady: 'ready', sttNoKey: 'no ElevenLabs key',
+    sttMap: { connecting: 'connecting…', reconnecting: 'reconnecting…', live: 'live', failed: 'unavailable', stopped: 'stopped' },
+    stageMap: { start: () => 'start', 'before-visit': (s) => `before visit ${s.visit}`, 'after-visit': (s) => `after visit ${s.visit}`, poc: () => 'POC', questions: () => 'between visits' },
+    suggByStage: {
+      start: ['start', 'Inspect what we know so far'],
+      'before-visit': ['Remind me of the top 3 questions for this visit', 'Show the order path', 'Which gaps matter most?'],
+      'after-visit': ['Process the latest recording (after-visit)'],
+      poc: ['Which problem is ready for a POC and what is missing?'],
+      questions: ['Prepare questions for the next visit'],
+    },
+    cardKind: { question: 'question', note: 'note' },
+    cardState: { asked: 'asked', skippedNote: 'hidden', skipped: 'skipped', later: 'later' },
+    btnHide: 'Hide', btnAsked: 'Asked', btnLater: 'Later', btnSkip: 'Skip', btnUndo: 'undo',
+    reload: 'Refresh', deleteFile: 'Delete file', editView: 'Edit view',
+    sideEmpty: 'Tell the tab agent what to change, e.g. "add a source column" or "show only valued problems".',
+    sidePh: 'What should change in this view?', sideHint: 'Enter sends',
+    noAgentToast: 'Neither claude nor agy CLI was found in PATH: chat and analysis will not run.',
+    consentNeeded: 'Tick participant consent before recording.',
+    noSysAudio: 'No computer/tab audio shared — recording microphone only.',
+    recSaved: (s) => `Recording saved: raw/${s}.webm, transcript raw/live/${s}.md`,
+    costLabel: (c) => `est. $${Number(c).toFixed(3)}`,
+    suggTitle: 'Suggested questions', suggSub: 'From visit plan & Relate graph', suggAskHint: 'Ask agent ↗',
+    suggPromptPrepared: (q) => `Give me graph context and follow-up phrasing for this question: "${q}"`,
+    suggPromptGap: (q) => `Draft a concrete client question to close this graph gap: ${q}`,
+    palKinds: { conv: 'conversation', work: 'workspace', view: 'view' },
+  },
+  pl: {
+    appTitle: 'FDE na żywo',
+    tab_chat: 'Agent', tab_map: 'Mapa firmy', tab_trans: 'Transkrypcja', newViewTitle: 'Nowy widok',
+    consent: 'zgoda', audioMic: 'Mikrofon', audioCall: 'Call: mikr. + PC', audioRaw: 'Mikrofon (bez echa)',
+    recStart: 'nagrywaj', recStop: 'stop', recOther: 'nagrywa inne okno', recStopping: 'kończę…',
+    analyze: 'Analizuj', analyzing: 'Analizuję…', settings: 'Ustawienia',
+    newConv: 'Nowa rozmowa', search: 'Szukaj…', conversations: 'Rozmowy',
+    mainConv: 'Rozmowa główna', topic: 'Opis', stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj',
+    convTitlePh: 'Nazwa rozmowy (opcjonalnie — domyślnie z 1. wiadomości)',
+    convDescPh: 'Krótki opis / kontekst rozmowy (opcjonalnie)',
+    welcomeTitle: 'W czym pomóc?',
+    welcomeSub: 'Wybierz temat z grafu Relate albo napisz poniżej',
+    qBarTitle: 'Do zapytania', qAnswer: 'Odpowiedz', qMarkDone: 'Oznacz jako odpowiedziane', liveBadge: 'Z rozmowy',
+    ansTitle: 'Odpowiedz na pytanie', ansPh: 'Wpisz lub podyktuj odpowiedź…',
+    ansMicStart: 'Podyktuj mikrofonem', ansMicStop: 'Zatrzymaj dyktowanie', ansMicListening: 'Słucham…',
+    ansMicNone: 'Brak transkrypcji mikrofonu — wpisz odpowiedź ręcznie.',
+    ansJustClose: 'Tylko oznacz', ansSubmit: 'Zapisz i zaktualizuj graf',
+    ansAutoToast: (q) => `✓ Pytanie zamknięte automatycznie: ${q}`,
+    thinkWorking: 'Myśli…', thinkWorkingStep: (name, n) => `${name} (${n})`,
+    thinkDone: (n, sec) => {
+      const bits = [];
+      if (n) bits.push(`${n} ${n === 1 ? 'krok' : n < 5 ? 'kroki' : 'kroków'}`);
+      if (sec) bits.push(`${sec}s`);
+      return bits.length ? `Przeanalizowano · ${bits.join(' · ')}` : 'Tok myślenia';
+    },
+    msgPh: 'Napisz do agenta, wklej notatkę albo zadaj pytanie…',
+    hintIdle: 'Enter wysyła, Shift+Enter nowa linia', hintBusy: 'Agent odpowiada…',
+    liveTitle: 'Transkrypcja na żywo', liveStrip: 'Transkrypcja',
+    liveEmpty: 'Kliknij „Nagrywaj”, aby uruchomić transkrypcję na żywo.',
+    liveFoot: 'Zapis idzie do <code>raw/live/</code> w folderze klienta. Podział na mówców zrobi skill transcribe po spotkaniu.',
+    newTabH: 'Nowy widok',
+    newTabP: 'Napisz w czacie, co chcesz zobaczyć. Agent wygeneruje zakładkę z danych w grafie Relate (<code>view/tabs/</code>). Każda liczba ma cytat i źródło.',
+    newTabSugg: ['Pokaż ścieżkę zamówienia', 'Porównaj trzy największe problemy', 'Pokaż, kto decyduje o czym', 'Pokaż, czego jeszcze nie wiemy'],
+    palPh: 'Przejdź do… rozmowa, mapa, widok', palFoot: '↑↓ wybór · Enter otwiera · Esc zamyka', palNone: 'Nic nie pasuje',
+    setLang: 'Język interfejsu', setAgent: 'Backend agenta CLI', setModel: 'Nadpisanie modelu (opcjonalnie)', setModelPh: 'domyślny',
+    confirmStopRec: 'Zatrzymać aktywne nagrywanie?',
+    setAnalysis: 'Analiza transkrypcji na żywo', setAuto: 'automatycznie co', setMin: 'min',
+    setKey: 'Klucz API ElevenLabs', setKeyOk: 'ustawiony', setKeyMissing: 'brak',
+    setKeyPh: 'sk_… (zostaw puste, żeby zachować obecny)',
+    setKeyHint: 'Zapisywany lokalnie w ~/.claude/.env (chmod 600). Nigdy nie jest wypisywany ani zwracany do przeglądarki.',
+    setFolder: 'Folder roboczy klienta', saveSettings: 'Zapisz ustawienia', settingsSaved: 'Zapisano ustawienia.',
+    setupHeader: 'Zanim zaczniesz, popraw instalację:',
+    sttReady: 'gotowa', sttNoKey: 'brak klucza ElevenLabs',
+    sttMap: { connecting: 'łączę…', reconnecting: 'łączę ponownie…', live: 'na żywo', failed: 'niedostępna', stopped: 'zatrzymana' },
+    stageMap: { start: () => 'start', 'before-visit': (s) => `przed wizytą ${s.visit}`, 'after-visit': (s) => `po wizycie ${s.visit}`, poc: () => 'POC', questions: () => 'między wizytami' },
+    suggByStage: {
+      start: ['zaczynamy'],
+      'before-visit': ['Przypomnij trzy najważniejsze pytania na tę wizytę', 'Pokaż ścieżkę zamówienia', 'Które luki są najważniejsze?'],
+      'after-visit': ['Zróbmy after-visit z ostatniego nagrania'],
+      poc: ['Który problem nadaje się na POC i czego jeszcze brakuje?'],
+      questions: ['Przygotuj pytania na następną wizytę'],
+    },
+    cardKind: { question: 'pytanie', note: 'uwaga' },
+    cardState: { asked: 'zadane', skippedNote: 'ukryte', skipped: 'pominięte', later: 'na później' },
+    btnHide: 'Ukryj', btnAsked: 'Zadane', btnLater: 'Później', btnSkip: 'Pomiń', btnUndo: 'cofnij',
+    reload: 'Odśwież', deleteFile: 'Usuń plik', editView: 'Zmień widok',
+    sideEmpty: 'Napisz, co zmienić w tym widoku, np. „dodaj kolumnę ze źródłem” albo „pokaż tylko problemy z wyceną”.',
+    sidePh: 'Co zmienić w tym widoku?', sideHint: 'Enter wysyła',
+    noAgentToast: 'Nie znaleziono polecenia claude ani agy w PATH: czat i analiza nie zadziałają.',
+    consentNeeded: 'Najpierw zaznacz zgodę rozmówców na nagranie.',
+    noSysAudio: 'Nie udostępniono dźwięku komputera/karty — nagrywam sam mikrofon.',
+    recSaved: (s) => `Nagranie zapisane: raw/${s}.webm, transkrypt raw/live/${s}.md`,
+    costLabel: (c) => `koszt ok. $${Number(c).toFixed(3)}`,
+    suggTitle: 'Proponowane pytania', suggSub: 'Z planu wizyty i luk w grafie Relate', suggAskHint: 'Zapytaj agenta ↗',
+    suggPromptPrepared: (q) => `Przygotuj kontekst z grafu i dopytania do tego pytania: „${q}”`,
+    suggPromptGap: (q) => `Zaproponuj konkretne pytanie do klienta, które zamknie tę lukę w grafie: ${q}`,
+    palKinds: { conv: 'rozmowa', work: 'widok główny', view: 'widok' },
+  },
+};
+
+const S = {
+  lang: 'en', settings: null, stage: null, suggestions: [], prompts: [], qIdx: 0, qFilter: 'all', cards: new Map(), tabs: [],
+  recording: null, transcriptStamp: null, busy: false, seenTabs: new Set(),
+  conversations: [], conv: store.get('fde-active-conv', 'main'),
+  agentBackend: 'claude', agentBackends: [], sttOk: false,
+};
+const T = () => I18N[S.lang] || I18N.en;
+let pending = null;
+const isChatScope = (sc) => sc === 'main' || String(sc || '').startsWith('conv-');
+
+async function refreshToken() {
+  const html = await fetch('/', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''));
+  const m = html.match(/name="fde-token"\s+content="([^"]+)"/);
+  if (m && m[1]) {
+    TOKEN = m[1];
+    const meta = document.querySelector('meta[name="fde-token"]');
+    if (meta) meta.content = TOKEN;
+    return true;
+  }
+  return false;
+}
+
+async function api(path, body, method = 'POST', _retried = false) {
   const r = await fetch(path, {
     method, headers: { 'Content-Type': 'application/json', 'X-FDE-Token': TOKEN },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (r.status === 403 && !_retried && await refreshToken()) {
+    return api(path, body, method, true);
+  }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
@@ -22,174 +188,196 @@ async function api(path, body, method = 'POST') {
 
 let toastTimer;
 function toast(text, ms = 4000) {
-  const t = $('toast');
-  t.textContent = text;
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+  const t = $('toast'); t.textContent = text; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 const hhmm = (iso) => (iso ? String(iso).slice(11, 16) : '');
 const mmss = (ms) => {
-  const s = Math.floor((ms || 0) / 1000);
-  const p = (n) => String(n).padStart(2, '0');
+  const s = Math.floor((ms || 0) / 1000), p = (n) => String(n).padStart(2, '0');
   return s >= 3600 ? `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${p(Math.floor(s / 60))}:${p(s % 60)}`;
 };
 
-// ---------- markdown (small, escapes first) ----------
+function applyLang() {
+  const L = T();
+  document.documentElement.lang = S.lang;
+  document.title = `${L.appTitle} · ${$('client').textContent || ''}`;
+  document.querySelectorAll('[data-i18n]').forEach((el2) => { const k = el2.dataset.i18n; if (L[k]) el2.textContent = L[k]; });
+  $('audioMode').options[0].textContent = L.audioMic;
+  $('audioMode').options[1].textContent = L.audioCall;
+  $('audioMode').options[2].textContent = L.audioRaw;
+  $('analyzeLbl').textContent = L.analyze;
+  $('newConvLbl').textContent = L.newConv;
+  $('searchLbl').textContent = L.search;
+  $('histLbl').textContent = L.conversations;
+  $('openSettings').title = L.settings;
+  $('openSettings').setAttribute('aria-label', L.settings);
+  $('quickLang').textContent = S.lang.toUpperCase();
+  $('qBarTitle').textContent = L.qBarTitle;
+  $('ansTitle').textContent = L.ansTitle;
+  $('ansText').placeholder = L.ansPh;
+  $('ansJustClose').textContent = L.ansJustClose;
+  $('cancelAnswer').textContent = L.cancel;
+  $('submitAnswer').textContent = L.ansSubmit;
+  if (!ansDict) $('ansMicLbl').textContent = L.ansMicStart;
+  $('convTitleInput').placeholder = L.convTitlePh;
+  $('convDescInput').placeholder = L.convDescPh;
+  $('convSaveBtn').textContent = L.save;
+  $('convCancelBtn').textContent = L.cancel;
+  $('welcomeTitle').textContent = L.welcomeTitle;
+  $('welcomeSub').textContent = L.welcomeSub;
+  $('msg').placeholder = L.msgPh;
+  $('editConvLbl').textContent = L.topic;
+  $('stop').textContent = L.stop;
+  $('send').textContent = L.send;
+  $('liveTitle').textContent = L.liveTitle;
+  $('liveStripLbl').textContent = L.liveStrip;
+  $('liveFoot').innerHTML = L.liveFoot;
+  $('palInput').placeholder = L.palPh;
+  $('palFoot').textContent = L.palFoot;
+  $('setTitle').textContent = L.settings;
+  $('setLangLbl').textContent = L.setLang;
+  $('setAgentLbl').textContent = L.setAgent;
+  $('setModelLbl').textContent = L.setModel;
+  $('setModel').placeholder = L.setModelPh;
+  $('setAnalysisLbl').textContent = L.setAnalysis;
+  $('setAutoLbl').textContent = L.setAuto;
+  $('setMinLbl').textContent = L.setMin;
+  $('setKeyLbl').firstChild.textContent = `${L.setKey} `;
+  $('setElevenKey').placeholder = L.setKeyPh;
+  $('setKeyHint').textContent = L.setKeyHint;
+  $('setFolderLbl').textContent = L.setFolder;
+  $('cancelSettings').textContent = L.cancel;
+  $('saveSettings').textContent = L.saveSettings;
+  setBusy(S.busy);
+  setRecUi();
+  if (!local && !S.recording) {
+    $('sttStatus').textContent = S.sttOk ? L.sttReady : L.sttNoKey;
+    $('sttStatus').className = S.sttOk ? '' : 'bad';
+  }
+  if (S.stage) renderStage(S.stage);
+  renderPrompts(S.prompts);
+  renderLiveQuestions();
+  renderConversations();
+  if (!$('lines').querySelector('.line')) emptyTranscript();
+}
+
+// ---------- markdown ----------
 function inline(s) {
-  return esc(s)
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
+  return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
 }
 function md(src) {
-  const lines = String(src || '').split('\n');
-  const out = [];
-  const block = /^(```|#{1,4} |\s*[-*] |\s*\d+[.)] |\|)/;
+  const lines = String(src || '').split('\n'), out = [], block = /^(```|#{1,4} |\s*[-*] |\s*\d+[.)] |\|)/;
   let i = 0;
   while (i < lines.length) {
     const l = lines[i];
     if (l.startsWith('```')) {
-      const buf = [];
-      i += 1;
-      while (i < lines.length && !lines[i].startsWith('```')) buf.push(lines[i++]);
-      i += 1;
+      const buf = []; i += 1; while (i < lines.length && !lines[i].startsWith('```')) buf.push(lines[i++]); i += 1;
       out.push(`<pre>${esc(buf.join('\n'))}</pre>`);
     } else if (/^\s*[-*] /.test(l)) {
-      const items = [];
-      while (i < lines.length && /^\s*[-*] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*[-*] /, ''))}</li>`);
+      const items = []; while (i < lines.length && /^\s*[-*] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*[-*] /, ''))}</li>`);
       out.push(`<ul>${items.join('')}</ul>`);
     } else if (/^\s*\d+[.)] /.test(l)) {
-      const items = [];
-      while (i < lines.length && /^\s*\d+[.)] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*\d+[.)] /, ''))}</li>`);
+      const items = []; while (i < lines.length && /^\s*\d+[.)] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*\d+[.)] /, ''))}</li>`);
       out.push(`<ol>${items.join('')}</ol>`);
-    } else if (/^#{1,4} /.test(l)) {
-      out.push(`<h4>${inline(l.replace(/^#+ /, ''))}</h4>`);
-      i += 1;
+    } else if (/^#{1,4} /.test(l)) { out.push(`<h4>${inline(l.replace(/^#+ /, ''))}</h4>`); i += 1;
     } else if (l.startsWith('|')) {
-      const rows = [];
-      while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
+      const rows = []; while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
       const cells = rows.filter((r) => !/^\|[\s:|-]+\|?$/.test(r)).map((r) => r.replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim())));
       out.push(`<pre>${cells.map((c) => c.join('  ·  ')).join('\n').replace(/<\/?(strong|em|code)>/g, '')}</pre>`);
-    } else if (!l.trim()) {
-      i += 1;
-    } else {
-      const para = [];
-      while (i < lines.length && lines[i].trim() && !block.test(lines[i])) para.push(inline(lines[i++]));
+    } else if (!l.trim()) { i += 1; } else {
+      const para = []; while (i < lines.length && lines[i].trim() && !block.test(lines[i])) para.push(inline(lines[i++]));
       out.push(`<p>${para.join('<br>')}</p>`);
     }
   }
   return out.join('');
 }
-// while streaming: a finished fde-question block reads as its question, an open one is hidden; cards replace them at the end
 const visibleText = (t) => String(t || '').replace(/```fde-question\s*\n([\s\S]*?)```/g, (block, json) => {
   try { return [].concat(JSON.parse(json)).map((q) => `\n\n**„${q.text}”**\n\n`).join(''); } catch { return block; }
-}).replace(/```fde-question(?![\s\S]*```)[\s\S]*$/, '').trim();
+}).replace(/```fde-answered\s*\n([\s\S]*?)```/g, '').replace(/```fde-(?:question|answered)(?![\s\S]*```)[\s\S]*$/, '').trim();
 
-// ---------- state ----------
-const S = {
-  stage: null, cards: new Map(), tabs: [], recording: null, transcriptStamp: null,
-  busy: false, seenTabs: new Set(), conversations: [], conv: store.get('fde-active-conv', 'main'),
-  agentBackend: 'claude', agentBackends: [],
-};
-let pending = null; // agent message being streamed: { el, text, trace }
-const isChatScope = (sc) => sc === 'main' || String(sc || '').startsWith('conv-');
-
-// ---------- tabs ----------
+// ---------- sidebar view navigation ----------
 function show(p) {
-  document.querySelectorAll('.tab[data-p]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.p === p)));
+  document.body.classList.remove('mobile-trans');
+  document.querySelectorAll('.ttab[data-p]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.p === p)));
   document.querySelectorAll('.pane[data-pane]').forEach((x) => { x.hidden = x.dataset.pane !== p; });
-  $('form').hidden = !(p === 'chat' || p === 'new');
-  const navBtn = document.querySelector(`.tab[data-p="${CSS.escape(p)}"]`);
-  navBtn?.classList.remove('fresh');
-  navBtn?.scrollIntoView({ block: 'nearest' });
+  $('form').hidden = p !== 'chat';
+  document.querySelector(`.ttab[data-p="${CSS.escape(p)}"]`)?.classList.remove('fresh');
   document.body.classList.remove('nav-open');
-  $('navBurger')?.setAttribute('aria-expanded', 'false'); // tabs have their own agent; the transcript gets the whole height
+  $('navBurger')?.setAttribute('aria-expanded', 'false');
   if (p === 'map' && $('mapFrame').src === 'about:blank') reloadMap();
   syncLive();
   if (p === 'chat') scrollChat();
 }
 $('tabs').addEventListener('click', (e) => {
-  const x = e.target.closest('.x');
-  const t = e.target.closest('.tab[data-p]');
-  if (x && t) {
-    e.stopPropagation();
-    closeTab(t.dataset.p.slice(2));
-    return;
-  }
+  const x = e.target.closest('.x'), t = e.target.closest('.ttab[data-p]');
+  if (x && t) { e.stopPropagation(); closeTab(t.dataset.p.slice(2)); return; }
   if (t) show(t.dataset.p);
 });
-function current() {
-  const t = document.querySelector('.tab[aria-selected="true"]');
-  return t ? t.dataset.p : 'chat';
-}
+$('mobileTransBtn')?.addEventListener('click', () => {
+  document.body.classList.toggle('mobile-trans');
+  document.body.classList.remove('nav-open');
+});
+function current() { return document.querySelector('.ttab[aria-selected="true"]')?.dataset.p || 'chat'; }
 
 function hiddenTabs() { return store.get('fde-hidden-tabs', {}); }
 function closeTab(name) {
-  const tab = S.tabs.find((t) => t.name === name);
-  const h = hiddenTabs();
-  h[name] = tab ? tab.mtime : 0;
-  store.set('fde-hidden-tabs', h);
+  const tab = S.tabs.find((t) => t.name === name), h = hiddenTabs();
+  h[name] = tab ? tab.mtime : 0; store.set('fde-hidden-tabs', h);
   if (current() === `t:${name}`) show('chat');
   renderTabs(S.tabs, false);
 }
 async function deleteTab(name) {
-  if (!confirm(`Usunąć plik view/tabs/${name}? Zakładka zniknie też z repozytorium klienta po commicie.`)) return;
-  try {
-    await api(`/api/tabs/${encodeURIComponent(name)}`, undefined, 'DELETE');
-    if (current() === `t:${name}`) show('chat');
-  } catch (e) { toast(`Nie udało się usunąć: ${e.message}`); }
+  if (!confirm(`Delete view/tabs/${name}?`)) return;
+  try { await api(`/api/tabs/${encodeURIComponent(name)}`, undefined, 'DELETE'); if (current() === `t:${name}`) show('chat'); }
+  catch (e) { toast(e.message); }
 }
-
-const initials = (t) => (String(t || '?').match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 function reopenTab(name) {
   const h = hiddenTabs();
   if (name in h) { delete h[name]; store.set('fde-hidden-tabs', h); renderTabs(S.tabs, false); }
   show(`t:${name}`);
 }
 
-// ---------- side bar: collapse, phone menu, quick search (⌘K) ----------
+// ---------- sidebar collapse, mobile menu, ⌘K palette ----------
 if (store.get('fde-nav-collapsed', false)) document.body.classList.add('nav-collapsed');
 $('navCollapse').addEventListener('click', () => {
   const on = !document.body.classList.contains('nav-collapsed');
-  document.body.classList.toggle('nav-collapsed', on);
-  store.set('fde-nav-collapsed', on);
+  document.body.classList.toggle('nav-collapsed', on); store.set('fde-nav-collapsed', on);
   $('navCollapse').textContent = on ? '»' : '«';
 });
 $('navCollapse').textContent = document.body.classList.contains('nav-collapsed') ? '»' : '«';
 $('navBurger').addEventListener('click', () => {
   const on = !document.body.classList.contains('nav-open');
-  document.body.classList.toggle('nav-open', on);
-  $('navBurger').setAttribute('aria-expanded', String(on));
+  document.body.classList.toggle('nav-open', on); $('navBurger').setAttribute('aria-expanded', String(on));
 });
 document.addEventListener('click', (e) => {
-  if (document.body.classList.contains('nav-open') && !e.target.closest('#tabs, #navBurger')) {
-    document.body.classList.remove('nav-open');
-    $('navBurger').setAttribute('aria-expanded', 'false');
+  if (document.body.classList.contains('nav-open') && !e.target.closest('#sidebar, #navBurger')) {
+    document.body.classList.remove('nav-open'); $('navBurger').setAttribute('aria-expanded', 'false');
   }
 });
-const FIXED = [['chat', 'Agent', 'praca'], ['map', 'Mapa firmy', 'praca'], ['trans', 'Transkrypcja', 'praca'], ['new', 'Nowy widok', 'widoki']];
-let palItems = [];
-let palSel = 0;
+
+let palItems = [], palSel = 0;
 const fold = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
 function palRender() {
-  const q = fold($('palInput').value.trim());
-  const all = [...FIXED.filter(([p]) => p !== 'trans' || window.matchMedia('(max-width: 820px)').matches).map(([p, t, k]) => ({ p, t, k })),
-    ...S.tabs.map((t) => ({ p: `t:${t.name}`, t: t.title, k: 'widok' }))];
+  const L = T(), q = fold($('palInput').value.trim());
+  const all = [
+    ...S.conversations.map((c) => ({ p: `c:${c.id}`, t: c.id === 'main' && c.title === 'Rozmowa główna' ? L.mainConv : c.title, k: L.palKinds.conv })),
+    { p: 'map', t: L.tab_map, k: L.palKinds.work },
+    ...S.tabs.map((t) => ({ p: `t:${t.name}`, t: t.title, k: L.palKinds.view })),
+  ];
   palItems = q ? all.filter((x) => q.split(/\s+/).every((w) => fold(x.t).includes(w))) : all;
   palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
   $('palList').innerHTML = palItems.length
     ? palItems.map((x, i) => `<li role="option" data-i="${i}" aria-selected="${i === palSel}"><span>${esc(x.t)}</span><small>${esc(x.k)}</small></li>`).join('')
-    : '<li class="none">Nic nie pasuje</li>';
+    : `<li class="none">${esc(L.palNone)}</li>`;
   $('palList').querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
 }
 function palOpen() { $('palette').hidden = false; $('palInput').value = ''; palSel = 0; palRender(); $('palInput').focus(); }
 function palClose() { $('palette').hidden = true; }
 function palGo(i) {
-  const x = palItems[i];
-  if (!x) return;
-  palClose();
-  if (x.p.startsWith('t:')) reopenTab(x.p.slice(2)); else show(x.p);
+  const x = palItems[i]; if (!x) return; palClose();
+  if (x.p.startsWith('c:')) { show('chat'); switchConversation(x.p.slice(2)); }
+  else if (x.p.startsWith('t:')) reopenTab(x.p.slice(2));
+  else show(x.p);
 }
 $('openPalette').addEventListener('click', palOpen);
 $('palInput').addEventListener('input', () => { palSel = 0; palRender(); });
@@ -203,29 +391,28 @@ $('palList').addEventListener('click', (e) => { const li = e.target.closest('[da
 $('palette').addEventListener('click', (e) => { if (e.target === $('palette')) palClose(); });
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('palette').hidden) palOpen(); else palClose(); }
+  if (e.key === 'Escape' && !$('answerModal').hidden) closeAnswerModal();
+  if (e.key === 'Escape' && !$('settingsModal').hidden) closeSettings();
 });
 
+// ---------- custom agent tabs ----------
+const side = new Map();
+const scopeOf = (pane) => (pane === 'map' ? 'map' : pane.startsWith('t:') ? `tab-${pane.slice(2).replace(/\.html$/, '')}` : 'main');
 function renderTabs(tabs, announce) {
-  const fresh = tabs.filter((t) => !S.seenTabs.has(`${t.name}:${t.mtime}`));
+  const L = T(), fresh = tabs.filter((t) => !S.seenTabs.has(`${t.name}:${t.mtime}`));
   S.tabs = tabs;
-  const h = hiddenTabs();
-  const shown = tabs.filter((t) => !(t.name in h) || t.mtime > h[t.name]);
-  const bar = $('agentTabs');
-  const panes = $('agentPanes');
-  const sel = current();
+  const h = hiddenTabs(), shown = tabs.filter((t) => !(t.name in h) || t.mtime > h[t.name]);
+  const bar = $('agentTabs'), panes = $('agentPanes'), sel = current();
   const freshNames = new Set(fresh.map((t) => t.name));
-  const wasFresh = new Set([...bar.querySelectorAll('.tab.fresh')].map((b) => b.dataset.p.slice(2)));
-  bar.innerHTML = shown.map((t) => `<button class="tab${(announce && freshNames.has(t.name)) || wasFresh.has(t.name) ? ' fresh' : ''}" role="tab" data-p="t:${esc(t.name)}" aria-selected="false" title="${esc(t.title)}"><span class="ic letter">${esc(initials(t.title))}</span><span class="lbl">${esc(t.title)}</span><span class="dot" aria-hidden="true"></span><span class="x" role="button" aria-label="Zamknij zakładkę" title="Zamknij (plik zostaje)">×</span></button>`).join('');
+  const wasFresh = new Set([...bar.querySelectorAll('.ttab.fresh')].map((b) => b.dataset.p.slice(2)));
+  bar.innerHTML = shown.map((t) => `<button class="nav-item ttab${(announce && freshNames.has(t.name)) || wasFresh.has(t.name) ? ' fresh' : ''}" role="tab" data-p="t:${esc(t.name)}" aria-selected="false" title="${esc(t.title)}"><span class="ni" aria-hidden="true">▦</span><span class="lbl">${esc(t.title)}</span><span class="dot"></span><span class="x" role="button" aria-label="Close">×</span></button>`).join('');
   const keep = new Set(shown.map((t) => `t:${t.name}`));
   panes.querySelectorAll('.pane').forEach((p) => { if (!keep.has(p.dataset.pane)) { side.delete(scopeOf(p.dataset.pane)); p.remove(); } });
   for (const t of shown) {
     let pane = panes.querySelector(`.pane[data-pane="t:${CSS.escape(t.name)}"]`);
     if (!pane) {
-      pane = document.createElement('div');
-      pane.className = 'pane pane-frame';
-      pane.dataset.pane = `t:${t.name}`;
-      pane.hidden = true;
-      pane.innerHTML = `<div class="framehead"><h3></h3><span class="meta"></span><span class="acts"><button class="btn small" data-act="reload" type="button">Odśwież</button><button class="btn small" data-act="delete" type="button">Usuń plik</button></span></div><div class="frame-wrap"><iframe sandbox="allow-scripts" title=""></iframe></div>`;
+      pane = document.createElement('div'); pane.className = 'pane pane-frame'; pane.dataset.pane = `t:${t.name}`; pane.hidden = true;
+      pane.innerHTML = `<div class="framehead"><h3></h3><span class="meta"></span><span class="acts"><button class="btn small" data-act="reload" type="button">${esc(L.reload)}</button><button class="btn small" data-act="delete" type="button">${esc(L.deleteFile)}</button></span></div><div class="frame-wrap"><iframe sandbox="allow-scripts" title=""></iframe></div>`;
       pane.querySelector('[data-act="reload"]').addEventListener('click', () => { pane.querySelector('iframe').src = `/view/tabs/${encodeURIComponent(t.name)}?v=${Date.now()}`; });
       pane.querySelector('[data-act="delete"]').addEventListener('click', () => deleteTab(t.name));
       panes.appendChild(pane);
@@ -233,199 +420,117 @@ function renderTabs(tabs, announce) {
       if (!side.has(sc)) side.set(sc, new SideChat(sc, pane, t.title));
     }
     pane.querySelector('h3').textContent = t.title;
-    pane.querySelector('.meta').textContent = `view/tabs/${t.name} · ${new Date(t.mtime * 1000).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
-    const frame = pane.querySelector('iframe');
-    frame.title = t.title;
-    if (frame.dataset.v !== String(t.mtime)) {
-      frame.dataset.v = String(t.mtime);
-      frame.src = `/view/tabs/${encodeURIComponent(t.name)}?v=${t.mtime}`;
-    }
+    pane.querySelector('.meta').textContent = `view/tabs/${t.name}`;
+    const frame = pane.querySelector('iframe'); frame.title = t.title;
+    if (frame.dataset.v !== String(t.mtime)) { frame.dataset.v = String(t.mtime); frame.src = `/view/tabs/${encodeURIComponent(t.name)}?v=${t.mtime}`; }
   }
   tabs.forEach((t) => S.seenTabs.add(`${t.name}:${t.mtime}`));
-  if (announce && fresh.length) {
-    const t = fresh[fresh.length - 1];
-    show(`t:${t.name}`);
-    toast(`Nowa zakładka od agenta: ${t.title}`);
-  } else {
-    show(document.querySelector(`.tab[data-p="${CSS.escape(sel)}"]`) ? sel : 'chat');
-  }
+  if (announce && fresh.length) { const t = fresh[fresh.length - 1]; show(`t:${t.name}`); toast(`${t.title}`); }
+  else show(document.querySelector(`.ttab[data-p="${CSS.escape(sel)}"]`) ? sel : 'chat');
 }
 
-// ---------- tab agents: one chat per tab, working only on that tab ----------
-const side = new Map(); // scope -> SideChat
-const scopeOf = (pane) => (pane === 'map' ? 'map' : pane.startsWith('t:') ? `tab-${pane.slice(2).replace(/\.html$/, '')}` : 'main');
 class SideChat {
-  constructor(scope, pane, label, hint, openByDefault = true) {
-    this.scope = scope;
-    this.pending = null;
-    this.loaded = false;
-    this.busy = false;
+  constructor(scope, pane, label) {
+    const L = T();
+    this.scope = scope; this.pending = null; this.loaded = false; this.busy = false;
     pane.classList.add('has-side');
-    const open = store.get(`fde-side-${scope}`, openByDefault);
+    const open = store.get(`fde-side-${scope}`, false);
     pane.classList.toggle('side-open', open);
-    const box = document.createElement('aside');
-    box.className = 'side';
-    box.innerHTML = `<header class="side-head"><span class="dot"></span><div class="who"><strong>Zmień widok</strong><small></small></div><button class="btn ghost small" data-act="hide" type="button" title="Schowaj panel" aria-label="Schowaj panel">⟩</button></header>
-      <div class="side-log"><p class="side-empty"></p></div>
-      <form class="side-form"><textarea rows="2" placeholder="Co zmienić w tym widoku?" aria-label="Co zmienić w tym widoku"></textarea><div class="side-row"><span class="hint">Enter wysyła</span><button class="btn small" data-act="stop" type="button" hidden>Zatrzymaj</button><button class="btn primary small" type="submit">Wyślij</button></div></form>`;
+    const box = document.createElement('aside'); box.className = 'side';
+    box.innerHTML = `<header class="side-head"><span class="dot"></span><div class="who"><strong>${esc(L.editView)}</strong><small></small></div><button class="btn ghost small" data-act="hide" type="button">⟩</button></header>
+      <div class="side-log"><p class="side-empty">${esc(L.sideEmpty)}</p></div>
+      <form class="side-form"><textarea rows="2" placeholder="${esc(L.sidePh)}"></textarea><div class="side-row"><span class="hint">${esc(L.sideHint)}</span><button class="btn small" data-act="stop" type="button" hidden>${esc(L.stop)}</button><button class="btn primary small" type="submit">${esc(L.send)}</button></div></form>`;
     box.querySelector('small').textContent = label;
-    box.querySelector('.side-empty').textContent = hint || 'Napisz, co zmienić w tym widoku, np. „dodaj kolumnę ze źródłem” albo „pokaż tylko problemy z wyceną”.';
     pane.appendChild(box);
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'btn small agent-toggle';
-    toggle.innerHTML = '<span class="dot"></span>Zmień widok';
-    const head = pane.querySelector('.framehead');
-    let acts = head.querySelector('.acts');
-    if (!acts) { acts = document.createElement('span'); acts.className = 'acts'; head.appendChild(acts); }
-    acts.prepend(toggle);
-    this.pane = pane; this.box = box; this.log = box.querySelector('.side-log');
-    this.ta = box.querySelector('textarea'); this.toggleBtn = toggle;
+    const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'btn small agent-toggle';
+    toggle.innerHTML = `<span class="dot"></span>${esc(L.editView)}`;
+    pane.querySelector('.framehead .acts').prepend(toggle);
+    this.pane = pane; this.box = box; this.log = box.querySelector('.side-log'); this.ta = box.querySelector('textarea'); this.toggleBtn = toggle;
     const setOpen = (v) => { pane.classList.toggle('side-open', v); store.set(`fde-side-${scope}`, v); if (v) { this.load(); this.ta.focus(); } };
     toggle.addEventListener('click', () => setOpen(!pane.classList.contains('side-open')));
     box.querySelector('[data-act="hide"]').addEventListener('click', () => setOpen(false));
     box.querySelector('[data-act="stop"]').addEventListener('click', () => api('/api/chat/stop', { scope }).catch((e) => toast(e.message)));
     box.querySelector('form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const v = this.ta.value.trim();
-      if (!v || this.busy) return;
-      this.ta.value = '';
+      e.preventDefault(); const v = this.ta.value.trim(); if (!v || this.busy) return; this.ta.value = '';
       this.load().then(() => api('/api/chat', { text: v, scope })).catch((err) => toast(err.message));
     });
     this.ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); box.querySelector('form').requestSubmit(); } });
     if (open) this.load();
   }
   async load() {
-    if (this.loaded) return;
-    this.loaded = true;
-    try {
-      const d = await fetch(`/api/chat?scope=${encodeURIComponent(this.scope)}`).then((r) => r.json());
-      (d.chat || []).forEach((m) => (m.role === 'user' ? this.user(m) : this.agent(m)));
-      if (d.busy) this.start();
-    } catch (e) { this.loaded = false; toast(`Czat zakładki: ${e.message}`); }
+    if (this.loaded) return; this.loaded = true;
+    try { const d = await fetch(`/api/chat?scope=${encodeURIComponent(this.scope)}`).then((r) => r.json()); (d.chat || []).forEach((m) => (m.role === 'user' ? this.user(m) : this.agent(m))); if (d.busy) this.start(); }
+    catch (e) { this.loaded = false; toast(e.message); }
   }
   add(node) { this.log.querySelector('.side-empty')?.remove(); this.log.appendChild(node); this.log.scrollTop = this.log.scrollHeight; return node; }
   user(m) { const d = el('msg me', '<div class="bubble"></div>'); d.querySelector('.bubble').textContent = m.text; return this.add(d); }
-  agent(m) {
-    const d = el('msg agent', '<div class="text"></div>');
-    d.querySelector('.text').innerHTML = md(m.text);
-    if (m.error) d.appendChild(el('err', esc(`Błąd: ${m.error}`)));
-    if (m.cost != null) d.appendChild(el('foot', esc(`${hhmm(m.at)} · ok. $${Number(m.cost).toFixed(3)}`)));
-    return this.add(d);
-  }
-  start() {
-    if (!this.pending) this.pending = { el: this.add(el('msg agent', '<div class="text"></div><div class="trace"><span class="run">Myślę…</span></div>')), text: '' };
-    this.setBusy(true);
-  }
-  setBusy(b) {
-    this.busy = b;
-    this.box.querySelector('[data-act="stop"]').hidden = !b;
-    this.box.querySelector('[type="submit"]').disabled = b;
-    this.toggleBtn.classList.toggle('working', b);
-    document.querySelector(`.tab[data-p="${CSS.escape(this.pane.dataset.pane)}"]`)?.classList.toggle('working', b);
-    this.box.classList.toggle('working', b);
-  }
+  agent(m) { const d = el('msg agent', '<div class="text"></div>'); d.querySelector('.text').innerHTML = md(m.text); if (m.error) d.appendChild(el('err', esc(m.error))); if (m.cost != null) d.appendChild(el('foot', esc(`${hhmm(m.at)} · ${T().costLabel(m.cost)}`))); return this.add(d); }
+  start() { if (!this.pending) this.pending = { el: this.add(el('msg agent', '<div class="text"></div><div class="trace"><span class="run">…</span></div>')), text: '' }; this.setBusy(true); }
+  setBusy(b) { this.busy = b; this.box.querySelector('[data-act="stop"]').hidden = !b; this.box.querySelector('[type="submit"]').disabled = b; this.toggleBtn.classList.toggle('working', b); this.box.classList.toggle('working', b); }
   onUser(m) { if (!this.loaded) { this.setBusy(true); return; } this.user(m); this.start(); }
-  onDelta(d) {
-    if (!this.loaded) return;
-    this.start();
-    this.pending.text += d.text;
-    this.pending.el.querySelector('.text').innerHTML = md(visibleText(this.pending.text));
-    this.log.scrollTop = this.log.scrollHeight;
-  }
-  onTool(t) {
-    if (!this.loaded) return;
-    this.start();
-    const tr = this.pending.el.querySelector('.trace');
-    tr.querySelector('.run')?.classList.remove('run');
-    const line = document.createElement('span');
-    line.className = 'run';
-    line.textContent = `${t.name}${t.detail ? ` · ${t.detail}` : ''}`;
-    tr.appendChild(line);
-    while (tr.children.length > 3) tr.firstChild.remove();
-  }
-  onDone(m) {
-    if (this.pending) this.pending.el.remove();
-    this.pending = null;
-    if (this.loaded) this.agent(m);
-    this.setBusy(false);
-  }
+  onDelta(d) { if (!this.loaded) return; this.start(); this.pending.text += d.text; this.pending.el.querySelector('.text').innerHTML = md(visibleText(this.pending.text)); this.log.scrollTop = this.log.scrollHeight; }
+  onTool(t) { if (!this.loaded) return; this.start(); const tr = this.pending.el.querySelector('.trace'); tr.querySelector('.run')?.classList.remove('run'); const ln = document.createElement('span'); ln.className = 'run'; ln.textContent = `${t.name}${t.detail ? ` · ${t.detail}` : ''}`; tr.appendChild(ln); while (tr.children.length > 3) tr.firstChild.remove(); }
+  onDone(m) { if (this.pending) this.pending.el.remove(); this.pending = null; if (this.loaded) this.agent(m); this.setBusy(false); }
 }
 function sideFor(scope) { return side.get(scope); }
 
-// The map runs in a sandboxed frame without the API token: it asks here, we write through the API.
-let mapEdit = false;
+// ---------- map iframe messages (including Ask agent from Gaps tab!) ----------
 window.addEventListener('message', async (ev) => {
   const d = ev.data;
   if (ev.source !== $('mapFrame').contentWindow || !d || typeof d !== 'object') return;
-  if (d.fde === 'edit') { mapEdit = !!d.on; return; }
-  if (d.fde !== 'link') return;
-  const reply = (r) => { try { ev.source.postMessage({ fde: 'link-result', id: d.id, ...r }, '*'); } catch { /* frame reloaded */ } };
-  try {
-    await api('/api/links', { op: d.op, from: d.from, rel: d.rel, to: d.to });
-    reply({ ok: true });
-    toast(d.op === 'add' ? 'Połączenie dodane do modelu.' : 'Połączenie usunięte z modelu.');
-  } catch (e) { reply({ ok: false, error: e.message }); toast(`Połączenie: ${e.message}`); }
+  if (d.fde === 'ask' && d.text) {
+    show('chat');
+    $('msg').value = String(d.text);
+    $('msg').focus();
+    return;
+  }
+  if (d.fde === 'link') {
+    const reply = (r) => { try { ev.source.postMessage({ fde: 'link-result', id: d.id, ...r }, '*'); } catch {} };
+    try { await api('/api/links', { op: d.op, from: d.from, rel: d.rel, to: d.to }); reply({ ok: true }); }
+    catch (e) { reply({ ok: false, error: e.message }); toast(e.message); }
+  }
 });
+function reloadMap() { $('mapFrame').src = `/view/index.html?v=${Date.now()}`; }
 
-function reloadMap() {
-  $('mapFrame').src = `/view/index.html?v=${Date.now()}${mapEdit ? '#edit' : ''}`;
-}
-
-// ---------- stage ----------
-const STAGE_LABEL = { start: () => 'start', 'before-visit': (s) => `przed wizytą ${s.visit}`, 'after-visit': (s) => `po wizycie ${s.visit}`, poc: () => 'POC', questions: () => 'między wizytami' };
-function renderStage(st) {
-  S.stage = st;
-  const label = (STAGE_LABEL[st.stage] || (() => st.stage))(st);
-  $('stage').textContent = S.recording ? `wizyta ${st.stage === 'after-visit' ? st.visit : (st.visit || 1)} · nagrywanie` : label;
-  $('stage').title = st.sentence || '';
-  $('welcomeStage').textContent = st.sentence || '';
-  const sugg = {
-    start: ['zaczynamy'],
-    'before-visit': ['zaczynamy', 'Przypomnij trzy najważniejsze pytania na tę wizytę', 'Pokaż ścieżkę zamówienia'],
-    'after-visit': ['zaczynamy', 'Zróbmy after-visit z ostatniego nagrania'],
-    poc: ['zaczynamy', 'Który problem nadaje się na POC i czego jeszcze brakuje?'],
-    questions: ['zaczynamy', 'Przygotuj pytania na następną wizytę'],
-  }[st.stage] || ['zaczynamy'];
-  $('welcomeSugg').innerHTML = sugg.map((s, i) => `<button type="button" class="${i === 0 ? 'primary' : ''}">${esc(s)}</button>`).join('');
-}
-$('welcomeSugg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) sendChat(b.textContent); });
-$('newSugg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { $('msg').value = b.textContent; $('msg').focus(); } });
-
-// ---------- conversations ----------
+// ---------- conversations sidebar ----------
 function activeConvObj() {
-  return S.conversations.find((c) => c.id === S.conv) || S.conversations[0] || { id: 'main', title: 'Rozmowa główna', description: '' };
+  return S.conversations.find((c) => c.id === S.conv) || S.conversations[0] || { id: 'main', title: T().mainConv, description: '' };
 }
 function renderConversations() {
-  const list = S.conversations.length ? S.conversations : [{ id: 'main', title: 'Rozmowa główna', description: '' }];
+  const L = T();
+  const list = S.conversations.length ? S.conversations : [{ id: 'main', title: L.mainConv, description: '' }];
   if (!list.some((c) => c.id === S.conv)) S.conv = 'main';
-  const sel = $('convSelect');
-  sel.innerHTML = list.map((c) => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join('');
-  sel.value = S.conv;
-  const cur = activeConvObj();
-  $('convDesc').textContent = cur.description || '';
-  $('convDesc').title = cur.description || '';
+  // Show newest first after main, or chronological reversed so newest is near top
+  const ordered = [list[0], ...list.slice(1).reverse()];
+  $('convList').innerHTML = ordered.map((c) => {
+    const title = (c.id === 'main' && c.title === 'Rozmowa główna') ? L.mainConv : (c.auto_title ? L.newConv : c.title);
+    return `<div class="conv-item" role="option" data-cid="${esc(c.id)}" aria-selected="${c.id === S.conv}" title="${esc(title)}${c.description ? ` — ${esc(c.description)}` : ''}">
+      <span class="c-txt"><span class="c-title">${esc(title)}</span>${c.description ? `<span class="c-sub">${esc(c.description)}</span>` : ''}</span>
+      <button type="button" class="c-edit" data-edit="${esc(c.id)}" title="${esc(L.topic)}">✎</button>
+    </div>`;
+  }).join('');
 }
+$('convList').addEventListener('click', async (e) => {
+  const edit = e.target.closest('[data-edit]');
+  if (edit) { e.stopPropagation(); await switchConversation(edit.dataset.edit); show('chat'); openConvEditor(); return; }
+  const item = e.target.closest('[data-cid]');
+  if (item) { show('chat'); await switchConversation(item.dataset.cid); }
+});
 async function switchConversation(id) {
   if (!id) return;
-  S.conv = id;
-  store.set('fde-active-conv', id);
+  S.conv = id; store.set('fde-active-conv', id);
   renderConversations();
-  try {
-    const d = await fetch(`/api/chat?scope=${encodeURIComponent(id)}`).then((r) => r.json());
-    renderMainChat(d.chat || [], d.busy);
-  } catch (e) { toast(`Rozmowa: ${e.message}`); }
+  try { const d = await fetch(`/api/chat?scope=${encodeURIComponent(id)}`).then((r) => r.json()); renderMainChat(d.chat || [], d.busy); }
+  catch (e) { toast(e.message); }
 }
 function openConvEditor() {
   const cur = activeConvObj();
-  $('convTitleInput').value = cur.auto_title ? '' : cur.title;
+  $('convTitleInput').value = cur.auto_title ? '' : (cur.id === 'main' && cur.title === 'Rozmowa główna' ? '' : cur.title);
   $('convDescInput').value = cur.description || '';
-  $('convForm').hidden = false;
-  $('convTitleInput').focus();
+  $('convForm').hidden = false; $('convTitleInput').focus();
 }
-$('convSelect').addEventListener('change', () => switchConversation($('convSelect').value));
 $('newConvBtn').addEventListener('click', async () => {
-  $('convForm').hidden = true;
+  $('convForm').hidden = true; show('chat');
   try {
     const created = await api('/api/conversations', {});
     if (!S.conversations.some((c) => c.id === created.id)) S.conversations.push(created);
@@ -437,229 +542,472 @@ $('editConvBtn').addEventListener('click', openConvEditor);
 $('convCancelBtn').addEventListener('click', () => { $('convForm').hidden = true; });
 $('convForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const title = $('convTitleInput').value.trim();
-  const description = $('convDescInput').value.trim();
   try {
-    const updated = await api(`/api/conversations/${encodeURIComponent(S.conv)}`, { title, description });
+    const updated = await api(`/api/conversations/${encodeURIComponent(S.conv)}`, {
+      title: $('convTitleInput').value.trim(), description: $('convDescInput').value.trim(),
+    });
     $('convForm').hidden = true;
     S.conversations = S.conversations.map((c) => (c.id === updated.id ? updated : c));
     renderConversations();
-    toast('Zapisano opis rozmowy.');
   } catch (err) { toast(err.message); }
 });
 
-// ---------- agent backend selector ----------
-function renderAgentBackends(active, available) {
-  S.agentBackend = active || S.agentBackend;
-  if (Array.isArray(available)) S.agentBackends = available;
-  const box = $('agentPick'), sel = $('agentBackend');
-  const list = S.agentBackends;
-  box.hidden = list.length < 2;
-  if (list.length >= 2) {
-    sel.innerHTML = list.map((b) => `<option value="${esc(b)}">${b === 'agy' ? 'agy -p' : 'claude -p'}</option>`).join('');
-    sel.value = S.agentBackend;
-  }
+// ---------- Settings modal ----------
+let modalLang = 'en';
+function syncSettingsUi(st) {
+  if (!st) return;
+  S.settings = st;
+  S.lang = st.language === 'pl' ? 'pl' : 'en';
+  S.agentBackend = st.agent_backend || 'claude';
+  S.agentBackends = st.agent_backends || [];
+  S.sttOk = !!st.has_elevenlabs_key;
+  $('auto').checked = !!st.analysis_auto;
+  $('interval').value = String(st.analysis_interval || 3);
+  const badge = $('agentBadge');
+  badge.hidden = !S.agentBackends.length;
+  badge.textContent = `${S.agentBackend} -p`;
+  if (!S.sttOk) { $('sttStatus').textContent = T().sttNoKey; $('sttStatus').className = 'bad'; }
+  else if ($('sttStatus').className === 'bad') { $('sttStatus').textContent = T().sttReady; $('sttStatus').className = ''; }
+  applyLang();
 }
-$('agentBackend').addEventListener('change', async () => {
+function openSettings() {
+  const st = S.settings || { language: S.lang, analysis_auto: true, analysis_interval: 3, agent_backend: S.agentBackend, agent_backends: S.agentBackends, model: '', has_elevenlabs_key: S.sttOk, client_folder: '' };
+  modalLang = st.language || S.lang;
+  $('setLangSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === modalLang)));
+  const backends = st.agent_backends?.length ? st.agent_backends : ['claude'];
+  $('setAgent').innerHTML = backends.map((b) => `<option value="${esc(b)}">${b === 'agy' ? 'agy -p (Antigravity)' : 'claude -p (Claude Code)'}</option>`).join('');
+  $('setAgent').value = st.agent_backend || backends[0];
+  $('setModel').value = st.model || '';
+  $('auto').checked = !!st.analysis_auto;
+  $('interval').value = String(st.analysis_interval || 3);
+  $('setElevenKey').value = '';
+  const ks = $('keyStatus');
+  ks.textContent = st.has_elevenlabs_key ? T().setKeyOk : T().setKeyMissing;
+  ks.className = `key-pill${st.has_elevenlabs_key ? ' ok' : ''}`;
+  $('setFolder').textContent = st.client_folder || st.client_rel || '';
+  $('settingsModal').hidden = false;
+}
+function closeSettings() { $('settingsModal').hidden = true; }
+$('openSettings').addEventListener('click', openSettings);
+$('agentBadge').addEventListener('click', openSettings);
+$('closeSettings').addEventListener('click', closeSettings);
+$('cancelSettings').addEventListener('click', closeSettings);
+$('settingsModal').addEventListener('click', (e) => { if (e.target === $('settingsModal')) closeSettings(); });
+$('setLangSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-lang]'); if (!b) return;
+  modalLang = b.dataset.lang;
+  $('setLangSeg').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.lang === modalLang)));
+});
+$('quickLang').addEventListener('click', async () => {
+  const next = S.lang === 'en' ? 'pl' : 'en';
+  try { const updated = await api('/api/settings', { language: next }); syncSettingsUi(updated); }
+  catch (e) { toast(e.message); }
+});
+$('settingsForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const payload = {
+    language: modalLang,
+    agent_backend: $('setAgent').value,
+    model: $('setModel').value.trim(),
+    analysis_auto: $('auto').checked,
+    analysis_interval: Number($('interval').value),
+  };
+  const key = $('setElevenKey').value.trim();
+  if (key) payload.elevenlabs_key = key;
   try {
-    const r = await api('/api/agent', { backend: $('agentBackend').value });
-    renderAgentBackends(r.backend, r.available);
-    toast(`Backend agenta: ${r.backend}`);
-  } catch (e) { toast(e.message); $('agentBackend').value = S.agentBackend; }
+    const updated = await api('/api/settings', payload);
+    syncSettingsUi(updated);
+    closeSettings();
+    toast(T().settingsSaved);
+  } catch (err) { toast(err.message); }
 });
 
-// ---------- chat ----------
+// ---------- stage & chat ----------
+function renderStage(st) {
+  S.stage = st;
+  renderPrompts(S.prompts);
+}
+
+// ---------- AI starter prompts (empty chat) & live client questions (right transcript panel) ----------
+function hasChatItems() {
+  return !!chat.querySelector('.msg, .card, .sys');
+}
+function syncWelcome() {
+  $('welcome').hidden = hasChatItems();
+}
+function renderPrompts(list) {
+  S.prompts = Array.isArray(list) ? list.slice(0, 3) : [];
+  $('welcomePrompts').innerHTML = S.prompts.map((p, i) => `
+    <button type="button" class="prompt-card" data-pi="${i}" title="${esc(p.prompt)}">
+      <span class="pc-top"><span class="pc-title">${esc(p.title)}</span><span class="pc-arr" aria-hidden="true">↗</span></span>
+      ${p.desc ? `<span class="pc-desc">${esc(p.desc)}</span>` : ''}
+    </button>`).join('');
+  syncWelcome();
+}
+$('welcomePrompts').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pi]'); if (!b) return;
+  const item = S.prompts[Number(b.dataset.pi)]; if (!item) return;
+  sendChat(item.prompt);
+});
+
+// ---------- permanent 3-card question carousel at top of chat + answer popup with live mic dictation ----------
+let qQueue = [];
+let qVisible = [];
+let activeAnswerQ = null;
+let ansDict = null;
+
+function setQBarCollapsed(v) {
+  $('qBar').classList.toggle('collapsed', v);
+  $('qToggle').setAttribute('aria-expanded', String(!v));
+  store.set('fde-qbar-collapsed', v);
+}
+setQBarCollapsed(store.get('fde-qbar-collapsed', false));
+$('qToggle').addEventListener('click', () => setQBarCollapsed(!$('qBar').classList.contains('collapsed')));
+
+function renderLiveQuestions(list) {
+  if (Array.isArray(list)) S.suggestions = list;
+  const L = T();
+  const openLive = [...S.cards.values()]
+    .filter((c) => c.kind === 'question' && c.state === 'open')
+    .sort((a, b) => (b.at || '').localeCompare(a.at || ''))
+    .map((c) => ({ text: c.text, why: c.why || '', source: 'live', tag: L.liveBadge, cardId: c.id }));
+  const merged = [...openLive];
+  for (const q of S.suggestions) {
+    if (!merged.some((m) => m.text === q.text)) merged.push(q);
+  }
+  qQueue = merged;
+  const bar = $('qBar');
+  if (!qQueue.length) { bar.hidden = true; return; }
+  bar.hidden = false;
+
+  $('qBarCnt').textContent = String(qQueue.length);
+
+  const pageSize = 3;
+  const maxStart = Math.max(0, qQueue.length - 1);
+  if (S.qIdx > maxStart) S.qIdx = 0;
+  if (S.qIdx < 0) S.qIdx = Math.floor(maxStart / pageSize) * pageSize;
+  const page = qQueue.slice(S.qIdx, S.qIdx + pageSize);
+  qVisible = page;
+
+  $('qPrev').disabled = qQueue.length <= pageSize;
+  $('qNext').disabled = qQueue.length <= pageSize;
+
+  $('qGrid').innerHTML = page.map((q, i) => `
+    <div class="q-card" data-qi="${i}" title="${esc(q.text)}${q.why ? `\n— ${q.why}` : ''}">
+      <div class="q-card-text">${esc(q.text)}</div>
+      ${q.why ? `<div class="q-card-why">${esc(q.why)}</div>` : ''}
+      <div class="q-card-foot">
+        ${q.source === 'live' ? `<span class="q-live-dot" title="${esc(L.liveBadge)}"></span>` : ''}
+        <span class="q-card-acts">
+          <button type="button" class="q-ans-btn" data-qa="${i}">${esc(L.qAnswer)}</button>
+          <button type="button" class="q-done-btn" data-qd="${i}" title="${esc(L.qMarkDone)}">✓</button>
+        </span>
+      </div>
+    </div>`).join('');
+}
+$('qPrev').addEventListener('click', () => {
+  if (qQueue.length <= 3) return;
+  S.qIdx = S.qIdx - 3 < 0 ? Math.floor((qQueue.length - 1) / 3) * 3 : S.qIdx - 3;
+  renderLiveQuestions();
+});
+$('qNext').addEventListener('click', () => {
+  if (qQueue.length <= 3) return;
+  S.qIdx = S.qIdx + 3 >= qQueue.length ? 0 : S.qIdx + 3;
+  renderLiveQuestions();
+});
+
+function openAnswerModal(item) {
+  const cur = item || qVisible[0];
+  if (!cur) return;
+  activeAnswerQ = cur;
+  $('ansQuestion').textContent = cur.text;
+  $('ansWhy').textContent = cur.why || '';
+  $('ansWhy').hidden = !cur.why;
+  $('ansText').value = '';
+  $('ansMicStatus').textContent = '';
+  $('ansMicLbl').textContent = T().ansMicStart;
+  $('ansMic').classList.remove('on');
+  $('answerModal').hidden = false;
+  $('ansText').focus();
+}
+async function stopAnsDictation() {
+  if (!ansDict) return;
+  const d = ansDict; ansDict = null;
+  $('ansMic').classList.remove('on');
+  $('ansMicLbl').textContent = T().ansMicStart;
+  $('ansMicStatus').textContent = '';
+  if (d.kind === 'eleven') {
+    try { await d.stt.stop(); } catch {}
+    d.tracks.forEach((t) => t.stop());
+  } else if (d.kind === 'web') {
+    try { d.rec.stop(); } catch {}
+  }
+}
+async function startAnsDictation() {
+  if (ansDict) { await stopAnsDictation(); return; }
+  const L = T();
+  let baseText = $('ansText').value.trim();
+  const commit = (chunk) => {
+    chunk = String(chunk || '').trim();
+    if (!chunk) return;
+    baseText = baseText ? `${baseText} ${chunk}` : chunk;
+    $('ansText').value = baseText;
+  };
+  const showInterim = (part) => {
+    const p = String(part || '').trim();
+    $('ansText').value = p ? (baseText ? `${baseText} ${p}` : p) : baseText;
+  };
+  if (S.sttOk && navigator.mediaDevices?.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+      const t0 = performance.now();
+      $('ansMic').classList.add('on');
+      $('ansMicLbl').textContent = L.ansMicStop;
+      $('ansMicStatus').textContent = L.ansMicListening;
+      const stt = startStt({
+        stream, clock: () => performance.now() - t0, language: S.lang,
+        token: () => api('/api/stt-token', {}).then((d) => d.token),
+        onSpan: (s) => commit(s.text),
+        onPartial: showInterim,
+        onState: (st) => {
+          $('ansMicStatus').textContent = L.sttMap[st.status] || st.status;
+          if (st.status === 'failed') { toast(st.error || L.ansMicNone); stopAnsDictation(); }
+        },
+      });
+      ansDict = { kind: 'eleven', stt, tracks: stream.getTracks() };
+      return;
+    } catch (e) { toast(e.message); return; }
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast(L.ansMicNone); return; }
+  const rec = new SR();
+  rec.lang = S.lang === 'pl' ? 'pl-PL' : 'en-US';
+  rec.continuous = true; rec.interimResults = true;
+  rec.onresult = (ev) => {
+    let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+      const t = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) commit(t); else interim += t;
+    }
+    showInterim(interim);
+  };
+  rec.onerror = (ev) => { toast(ev.error || L.ansMicNone); stopAnsDictation(); };
+  rec.onend = () => { if (ansDict?.rec === rec) stopAnsDictation(); };
+  rec.start();
+  $('ansMic').classList.add('on');
+  $('ansMicLbl').textContent = L.ansMicStop;
+  $('ansMicStatus').textContent = L.ansMicListening;
+  ansDict = { kind: 'web', rec };
+}
+function closeAnswerModal() {
+  stopAnsDictation();
+  $('answerModal').hidden = true;
+  activeAnswerQ = null;
+}
+$('qGrid').addEventListener('click', async (e) => {
+  const done = e.target.closest('[data-qd]');
+  if (done) {
+    e.stopPropagation();
+    const cur = qVisible[Number(done.dataset.qd)]; if (!cur) return;
+    try { await api('/api/questions/answer', { question: cur.text, answer: '', card_id: cur.cardId || null, send_to_chat: false }); }
+    catch (err) { toast(err.message); }
+    return;
+  }
+  const ans = e.target.closest('[data-qa]');
+  if (ans) { e.stopPropagation(); openAnswerModal(qVisible[Number(ans.dataset.qa)]); return; }
+  const card = e.target.closest('[data-qi]');
+  if (card) openAnswerModal(qVisible[Number(card.dataset.qi)]);
+});
+$('ansMic').addEventListener('click', startAnsDictation);
+$('closeAnswer').addEventListener('click', closeAnswerModal);
+$('cancelAnswer').addEventListener('click', closeAnswerModal);
+$('answerModal').addEventListener('click', (e) => { if (e.target === $('answerModal')) closeAnswerModal(); });
+$('ansJustClose').addEventListener('click', async () => {
+  const cur = activeAnswerQ; if (!cur) return;
+  await stopAnsDictation();
+  closeAnswerModal();
+  try { await api('/api/questions/answer', { question: cur.text, answer: '', card_id: cur.cardId || null, send_to_chat: false }); }
+  catch (e) { toast(e.message); }
+});
+$('answerForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const cur = activeAnswerQ; if (!cur) return;
+  await stopAnsDictation();
+  const answer = $('ansText').value.trim();
+  closeAnswerModal();
+  try {
+    await api('/api/questions/answer', { question: cur.text, answer, card_id: cur.cardId || null, scope: S.conv, send_to_chat: !!answer });
+  } catch (err) { toast(err.message); }
+});
+
 const chat = $('chat');
 function scrollChat() { const p = $('chatScroll') || chat.parentElement; p.scrollTop = p.scrollHeight; }
-function add(el) { chat.appendChild(el); $('welcome').hidden = true; scrollChat(); return el; }
+function add(node) { chat.appendChild(node); syncWelcome(); scrollChat(); return node; }
 function el(cls, html) { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; }
+
+function prettyToolName(name) {
+  const s = String(name || '');
+  if (s.startsWith('mcp__fde__')) return `Relate · ${s.slice(10)}`;
+  return s;
+}
+function buildThinkEl({ live = false, steps = [], thinking = '', seconds = null, open = false } = {}) {
+  const L = T();
+  const det = document.createElement('details');
+  det.className = `think${live ? ' live' : ''}`;
+  if (open) det.open = true;
+  const summaryLabel = live
+    ? (steps.length ? L.thinkWorkingStep(prettyToolName(steps[steps.length - 1].name), steps.length) : L.thinkWorking)
+    : L.thinkDone(steps.length, seconds);
+  det.innerHTML = `<summary>${live ? '<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : '<span class="think-done-ic" aria-hidden="true">✦</span>'}<span class="think-lbl">${esc(summaryLabel)}</span><span class="think-chev" aria-hidden="true">▸</span></summary><div class="think-body"><div class="think-text"></div><div class="think-steps"></div></div>`;
+  const txt = det.querySelector('.think-text');
+  txt.textContent = thinking || '';
+  txt.hidden = !thinking;
+  const stBox = det.querySelector('.think-steps');
+  stBox.innerHTML = steps.map((s, idx) => `<div class="think-step${live && idx === steps.length - 1 ? ' active' : ''}"><span class="st-dot"></span><span class="st-name">${esc(prettyToolName(s.name))}</span>${s.detail ? `<span class="st-det">${esc(s.detail)}</span>` : ''}</div>`).join('');
+  stBox.hidden = !steps.length;
+  return det;
+}
 
 function renderMainChat(messages, busy) {
   chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove());
-  $('welcome').hidden = false;
   const items = [...messages.map((m) => ({ at: m.at, m }))];
-  if (S.conv === 'main') {
-    for (const c of S.cards.values()) if (c.source !== 'chat') items.push({ at: c.at, c });
-  }
+  if (S.conv === 'main') for (const c of S.cards.values()) if (c.source !== 'chat') items.push({ at: c.at, c });
   items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  for (const it of items) {
-    if (it.c) add(cardEl(it.c));
-    else if (it.m.role === 'user') userMsg(it.m);
-    else agentMsg(it.m);
-  }
-  pending = null;
-  setBusy(false);
-  if (busy) startPending();
+  for (const it of items) { if (it.c) add(cardEl(it.c)); else if (it.m.role === 'user') userMsg(it.m); else agentMsg(it.m); }
+  pending = null; setBusy(false); if (busy) startPending();
+  syncWelcome();
   requestAnimationFrame(scrollChat);
 }
-
-function userMsg(entry) {
-  const d = el('msg me', '<div class="bubble"></div>');
-  d.querySelector('.bubble').textContent = entry.text;
-  return add(d);
-}
-function agentMsg(entry) {
-  // parts keep the order the agent wrote; entries saved before parts existed list their cards after the text
+function userMsg(entry) { const d = el('msg me', '<div class="bubble"></div>'); d.querySelector('.bubble').textContent = entry.text; return add(d); }
+function agentMsg(entry, keepOpen = false) {
   const parts = entry.parts || [{ text: entry.text }, ...(entry.cards || []).map((card) => ({ card }))];
-  let last = null;
+  const hasTrace = (entry.steps && entry.steps.length) || entry.thinking;
+  let last = null, tracePlaced = false;
   for (const p of parts) {
-    if (p.card) {
-      if (S.cards.has(p.card)) { add(cardEl(S.cards.get(p.card))); last = null; }
-    } else {
+    if (p.card) { if (S.cards.has(p.card)) { add(cardEl(S.cards.get(p.card))); last = null; } }
+    else {
       last = add(el('msg agent', '<div class="text"></div>'));
+      if (hasTrace && !tracePlaced) {
+        last.prepend(buildThinkEl({ live: false, steps: entry.steps || [], thinking: entry.thinking || '', seconds: entry.seconds, open: keepOpen }));
+        tracePlaced = true;
+      }
       last.querySelector('.text').innerHTML = md(p.text);
     }
   }
-  if (!entry.error && entry.cost == null && !entry.backend) return;
-  last = last || add(el('msg', ''));
-  if (entry.error) last.appendChild(el('err', esc(`Błąd: ${entry.error}`)));
-  const bits = [hhmm(entry.at), entry.backend ? entry.backend : '', entry.cost != null ? `koszt ok. $${Number(entry.cost).toFixed(3)}` : ''].filter(Boolean);
+  if (!entry.error && entry.cost == null && !entry.backend && !(hasTrace && !tracePlaced)) return;
+  last = last || add(el('msg agent', ''));
+  if (hasTrace && !tracePlaced) last.prepend(buildThinkEl({ live: false, steps: entry.steps || [], thinking: entry.thinking || '', seconds: entry.seconds, open: keepOpen }));
+  if (entry.error) last.appendChild(el('err', esc(entry.error)));
+  const bits = [hhmm(entry.at), entry.backend || '', entry.cost != null ? T().costLabel(entry.cost) : ''].filter(Boolean);
   if (bits.length && (entry.cost != null || entry.backend === 'agy')) last.appendChild(el('foot', esc(bits.join(' · '))));
   scrollChat();
 }
-const RULE_KIND = { question: 'pytanie', note: 'uwaga' };
-function cardEl(c) {
-  const d = el(`card ${c.kind}`, '');
-  d.dataset.id = c.id;
-  fillCard(d, c);
-  return d;
-}
+function cardEl(c) { const d = el(`card ${c.kind}`, ''); d.dataset.id = c.id; fillCard(d, c); return d; }
 function fillCard(d, c) {
-  const head = [RULE_KIND[c.kind] || c.kind, c.rule, c.t].filter(Boolean).join(' · ');
+  const L = T(), meta = [c.rule, c.t].filter(Boolean).join(' · ') || (L.cardKind[c.kind] || c.kind);
   const done = c.state === 'asked' || c.state === 'skipped';
   d.classList.toggle('done', done);
-  const label = { asked: 'zadane', skipped: c.kind === 'note' ? 'ukryte' : 'pominięte', later: 'na później' }[c.state];
-  const acts = c.kind === 'note'
-    ? '<button class="btn small" data-s="skipped" type="button">Ukryj</button>'
-    : '<button class="btn small" data-s="asked" type="button">Zadane</button><button class="btn small" data-s="later" type="button">Później</button><button class="btn small" data-s="skipped" type="button">Pomiń</button>';
-  d.innerHTML = `<span class="kind">${esc(head)}</span><div class="q">${c.kind === 'question' ? `„${esc(c.text)}”` : esc(c.text)}</div>${c.why ? `<div class="why">${esc(c.why)}</div>` : ''}${
-    done ? `<span class="state">${esc(label)}<button class="btn small" data-s="open" type="button">cofnij</button></span>`
-      : `${c.state === 'later' ? `<span class="state">${esc(label)}</span>` : ''}<div class="acts">${acts}</div>`}`;
+  const label = c.state === 'skipped' ? (c.kind === 'note' ? L.cardState.skippedNote : L.cardState.skipped) : L.cardState[c.state];
+  const acts = done
+    ? `<span class="state">${esc(label)} <button class="card-act" data-s="open" type="button">${esc(L.btnUndo)}</button></span>`
+    : (c.kind === 'note'
+      ? `<span class="acts"><button class="card-act" data-s="skipped" type="button">${esc(L.btnHide)}</button></span>`
+      : `<span class="acts">${c.state === 'later' ? `<span class="state">${esc(label)}</span>` : ''}<button class="card-act ok" data-s="asked" type="button">✓ ${esc(L.btnAsked)}</button><button class="card-act" data-s="later" type="button">${esc(L.btnLater)}</button><button class="card-act dim" data-s="skipped" type="button" title="${esc(L.btnSkip)}">×</button></span>`);
+  d.innerHTML = `<div class="card-top"><span class="kind"><i class="kdot"></i>${esc(meta)}</span>${acts}</div><div class="q">${c.kind === 'question' ? `„${esc(c.text)}”` : esc(c.text)}</div>${c.why ? `<div class="why">${esc(c.why)}</div>` : ''}`;
 }
 chat.addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-s]');
-  if (!b) return;
-  const card = b.closest('.card');
-  try { await api(`/api/cards/${card.dataset.id}`, { state: b.dataset.s }); } catch (err) { toast(err.message); }
+  const b = e.target.closest('[data-s]'); if (!b) return;
+  try { await api(`/api/cards/${b.closest('.card').dataset.id}`, { state: b.dataset.s }); } catch (err) { toast(err.message); }
 });
 function upsertCard(c) {
   S.cards.set(c.id, c);
-  const existing = chat.querySelectorAll(`.card[data-id="${CSS.escape(c.id)}"]`); // a repeated question is shown twice
+  const existing = chat.querySelectorAll(`.card[data-id="${CSS.escape(c.id)}"]`);
   existing.forEach((d) => fillCard(d, c));
-  if (!existing.length && c.source !== 'chat') add(cardEl(c)); // chat cards are placed by their message
+  if (!existing.length && c.source !== 'chat' && S.conv === 'main') add(cardEl(c));
+  renderLiveQuestions();
 }
-
 function startPending() {
-  const d = add(el('msg agent', '<div class="text"></div><div class="trace"><span class="run">Myślę…</span></div>'));
-  pending = { el: d, text: '' };
+  const d = add(el('msg agent', '<div class="text"></div>'));
+  const thinkEl = buildThinkEl({ live: true, steps: [], thinking: '', open: false });
+  d.prepend(thinkEl);
+  pending = { el: d, thinkEl, text: '', thinking: '', steps: [] };
   setBusy(true);
 }
-function setBusy(b) {
-  S.busy = b;
-  $('send').disabled = b;
-  $('stop').hidden = !b;
-  $('hint').textContent = b ? 'Agent odpowiada…' : 'Enter wysyła, Shift+Enter nowa linia';
+function updatePendingThink() {
+  if (!pending) return;
+  const L = T(), det = pending.thinkEl;
+  const lbl = det.querySelector('.think-lbl');
+  if (lbl) lbl.textContent = pending.steps.length
+    ? L.thinkWorkingStep(prettyToolName(pending.steps[pending.steps.length - 1].name), pending.steps.length)
+    : L.thinkWorking;
+  const txt = det.querySelector('.think-text');
+  if (txt) { txt.textContent = pending.thinking || ''; txt.hidden = !pending.thinking; }
+  const stBox = det.querySelector('.think-steps');
+  if (stBox) {
+    stBox.innerHTML = pending.steps.map((s, idx) => `<div class="think-step${idx === pending.steps.length - 1 ? ' active' : ''}"><span class="st-dot"></span><span class="st-name">${esc(prettyToolName(s.name))}</span>${s.detail ? `<span class="st-det">${esc(s.detail)}</span>` : ''}</div>`).join('');
+    stBox.hidden = !pending.steps.length;
+  }
 }
-
+function setBusy(b) { S.busy = b; $('send').disabled = b; $('stop').hidden = !b; $('hint').textContent = b ? T().hintBusy : T().hintIdle; }
 async function sendChat(text, auto = false) {
-  text = String(text || '').trim();
-  if (!text || S.busy) return;
+  text = String(text || '').trim(); if (!text || S.busy) return;
   show('chat');
-  try {
-    await api('/api/chat', { text, auto, scope: S.conv });
-  } catch (e) { toast(e.message); }
+  try { await api('/api/chat', { text, auto, scope: S.conv }); } catch (e) { toast(e.message); }
 }
-$('form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const v = $('msg').value;
-  if (!v.trim() || S.busy) return;
-  $('msg').value = '';
-  sendChat(v);
-});
-$('msg').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); }
-});
+$('form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('msg').value; if (!v.trim() || S.busy) return; $('msg').value = ''; sendChat(v); });
+$('msg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } });
 $('stop').addEventListener('click', () => api('/api/chat/stop', { scope: S.conv }).catch((e) => toast(e.message)));
 
-// ---------- transcript ----------
-function lineEl(t, text, partial) {
-  const d = document.createElement('div');
-  d.className = `line${partial ? ' partial' : ''}`;
-  d.innerHTML = `<time>${esc(t)}</time><span>${esc(text)}</span>`;
-  return d;
-}
+// ---------- transcript & recording ----------
+function lineEl(t, text, partial) { const d = document.createElement('div'); d.className = `line${partial ? ' partial' : ''}`; d.innerHTML = `<time>${esc(t)}</time><span>${esc(text)}</span>`; return d; }
 function addSpans(spans) {
-  for (const box of [$('lines'), $('linesPhone')]) {
-    box.querySelector('.empty')?.remove();
-    const partial = box.querySelector('.line.partial');
-    for (const s of spans) box.insertBefore(lineEl(mmss(s.t0), s.text, false), partial);
-    box.scrollTop = box.scrollHeight;
-  }
+  const box = $('lines');
+  box.querySelector('.empty')?.remove();
+  const partial = box.querySelector('.line.partial');
+  for (const s of spans) box.insertBefore(lineEl(mmss(s.t0), s.text, false), partial);
+  box.scrollTop = box.scrollHeight;
 }
 function showPartial(text) {
-  for (const box of [$('lines'), $('linesPhone')]) {
-    let p = box.querySelector('.line.partial');
-    if (!text) { p?.remove(); continue; }
-    if (!p) { p = lineEl('…', '', true); box.appendChild(p); }
-    p.querySelector('span').textContent = text;
-    box.scrollTop = box.scrollHeight;
-  }
+  const box = $('lines');
+  let p = box.querySelector('.line.partial');
+  if (!text) { p?.remove(); return; }
+  if (!p) { p = lineEl('…', '', true); box.appendChild(p); }
+  p.querySelector('span').textContent = text; box.scrollTop = box.scrollHeight;
 }
-function emptyTranscript() {
-  for (const box of [$('lines'), $('linesPhone')]) box.innerHTML = '<p class="empty">Zaznacz zgodę rozmówców i kliknij „nagrywaj”. Tekst pojawi się tutaj na bieżąco.</p>';
-}
-const STT_LABEL = { connecting: 'łączę…', reconnecting: 'łączę ponownie…', live: 'na żywo', failed: 'transkrypcja niedostępna', stopped: 'zatrzymana' };
+function emptyTranscript() { $('lines').innerHTML = `<p class="empty">${esc(T().liveEmpty)}</p>`; }
 function sttState(s) {
-  const el2 = $('sttStatus');
-  el2.textContent = STT_LABEL[s.status] || s.status;
+  const el2 = $('sttStatus'); el2.textContent = T().sttMap[s.status] || s.status;
   el2.className = s.status === 'live' ? 'live-on' : s.status === 'failed' ? 'bad' : '';
-  el2.title = s.error || '';
-  if (s.status === 'failed' && s.error) toast(`Transkrypcja: ${s.error}`, 8000);
+  el2.title = s.error || ''; if (s.status === 'failed' && s.error) toast(s.error, 8000);
 }
 
-// ---------- recording ----------
-let local = null; // { stamp, stream, mr, stt, t0, chain, clock }
-function setLive(hidden) {
-  document.body.classList.toggle('live-hidden', hidden);
-  store.set('fde-live-hidden', hidden);
-}
-// The map takes the transcript's place while nothing is being recorded.
-function syncLive() {
-  document.body.classList.toggle('live-hidden', store.get('fde-live-hidden', false) || (current() === 'map' && !local && !S.recording));
-}
+let local = null;
+function setLive(hidden) { document.body.classList.toggle('live-hidden', hidden); store.set('fde-live-hidden', hidden); }
+function syncLive() { document.body.classList.toggle('live-hidden', store.get('fde-live-hidden', false) || (current() === 'map' && !local && !S.recording)); }
 syncLive();
 $('liveHide').addEventListener('click', () => setLive(true));
 $('liveShow').addEventListener('click', () => setLive(false));
 $('audioMode').value = store.get('fde-audio-mode', 'mic');
 $('audioMode').addEventListener('change', () => store.set('fde-audio-mode', $('audioMode').value));
+
 function setRecUi() {
-  const on = !!local;
+  const L = T(), on = !!local, elsewhere = !local && !!S.recording;
   if (on) syncLive();
   $('liveShow').classList.toggle('rec', !!local || !!S.recording);
-  const elsewhere = !local && !!S.recording;
-  $('rec').classList.toggle('off', !on);
-  $('rec').setAttribute('aria-pressed', String(on));
-  $('recLabel').textContent = on ? 'stop' : elsewhere ? 'nagrywa inne okno' : 'nagrywaj';
-  $('rec').disabled = !on && !elsewhere && !$('consent').checked;
-  $('consent').disabled = on;
+  $('rec').classList.toggle('off', !on); $('rec').setAttribute('aria-pressed', String(on));
+  $('recLabel').textContent = on ? L.recStop : elsewhere ? L.recOther : L.recStart;
+  $('rec').disabled = false;
   $('audioMode').disabled = on;
-  $('consentBox').classList.toggle('locked', on);
   if (S.stage) renderStage(S.stage);
 }
-$('consent').addEventListener('change', setRecUi);
 $('rec').addEventListener('click', () => {
   if (local) return stopRec();
-  if (S.recording) {
-    if (confirm('Nagrywanie trwa w innym oknie albo zostało przerwane. Zakończyć je?')) api('/api/recording/stop', { stamp: S.recording.stamp }).catch((e) => toast(e.message));
-    return;
-  }
+  if (S.recording) { if (confirm(T().confirmStopRec)) api('/api/recording/stop', { stamp: S.recording.stamp }).catch((e) => toast(e.message)); return; }
   startRec();
 });
 
 async function captureAudioStream(mode) {
-  const rawTracks = [];
-  let mixCtx = null;
-  // Disable browser AEC in call/mic-raw modes so macOS/Chrome does not duck the microphone or switch Bluetooth to HFP.
+  const rawTracks = []; let mixCtx = null;
   const micConstraints = mode === 'mic'
     ? { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
     : { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
@@ -667,65 +1015,35 @@ async function captureAudioStream(mode) {
   rawTracks.push(...micStream.getTracks());
   if (mode !== 'call') return { stream: micStream, rawTracks, mixCtx };
   let sysStream = null;
-  try {
-    sysStream = await navigator.mediaDevices.getDisplayMedia({
-      video: { width: 1, height: 1, frameRate: 1 },
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
-  } catch (e) {
-    toast('Nie udostępniono dźwięku z komputera — nagrywam sam mikrofon.', 5000);
-    return { stream: micStream, rawTracks, mixCtx };
-  }
-  // Video track is only needed so Chrome offers audio sharing; stop it immediately.
+  try { sysStream = await navigator.mediaDevices.getDisplayMedia({ video: { width: 1, height: 1, frameRate: 1 }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+  catch { toast(T().noSysAudio, 5000); return { stream: micStream, rawTracks, mixCtx }; }
   sysStream.getVideoTracks().forEach((t) => t.stop());
   const sysAudio = sysStream.getAudioTracks();
-  if (!sysAudio.length) {
-    toast('Brak ścieżki audio z karty/ekranu (zaznacz „Udostępnij dźwięk”) — nagrywam sam mikrofon.', 6000);
-    return { stream: micStream, rawTracks, mixCtx };
-  }
+  if (!sysAudio.length) { toast(T().noSysAudio, 5000); return { stream: micStream, rawTracks, mixCtx }; }
   rawTracks.push(...sysAudio);
   mixCtx = new AudioContext();
   if (mixCtx.state === 'suspended') await mixCtx.resume().catch(() => {});
   const dest = mixCtx.createMediaStreamDestination();
-  const micSrc = mixCtx.createMediaStreamSource(micStream);
-  const sysSrc = mixCtx.createMediaStreamSource(new MediaStream(sysAudio));
-  const micGain = mixCtx.createGain(); micGain.gain.value = 1.0;
-  const sysGain = mixCtx.createGain(); sysGain.gain.value = 1.0;
-  micSrc.connect(micGain).connect(dest);
-  sysSrc.connect(sysGain).connect(dest);
+  mixCtx.createMediaStreamSource(micStream).connect(dest);
+  mixCtx.createMediaStreamSource(new MediaStream(sysAudio)).connect(dest);
   return { stream: dest.stream, rawTracks, mixCtx };
 }
 
 async function startRec() {
-  if (!$('consent').checked) { toast('Najpierw zaznacz zgodę rozmówców na nagranie.'); return; }
   $('rec').disabled = true;
-  const mode = $('audioMode').value || 'mic';
   let captured;
-  try {
-    captured = await captureAudioStream(mode);
-  } catch (e) {
-    toast(`Brak dostępu do mikrofonu: ${e.message}`);
-    setRecUi();
-    return;
-  }
+  try { captured = await captureAudioStream($('audioMode').value || 'mic'); }
+  catch (e) { toast(e.message); setRecUi(); return; }
   const { stream, rawTracks, mixCtx } = captured;
   const curConv = activeConvObj();
   const who = S.conv !== 'main' ? curConv.title : (curConv.description || '');
   let rec;
-  try {
-    rec = await api('/api/recording/start', { consent: true, who });
-  } catch (e) {
-    rawTracks.forEach((t) => t.stop());
-    if (mixCtx) mixCtx.close().catch(() => {});
-    toast(e.message);
-    setRecUi();
-    return;
-  }
+  try { rec = await api('/api/recording/start', { consent: true, who }); }
+  catch (e) { rawTracks.forEach((t) => t.stop()); if (mixCtx) mixCtx.close().catch(() => {}); toast(e.message); setRecUi(); return; }
   const t0 = performance.now();
   const L = { stamp: rec.stamp, stream, rawTracks, mixCtx, t0, chain: Promise.resolve(), spanChain: Promise.resolve(), lastAnalysis: Date.now() };
-  local = L;
-  S.recording = rec;
-  if (S.transcriptStamp !== rec.stamp) { S.transcriptStamp = rec.stamp; for (const box of [$('lines'), $('linesPhone')]) box.innerHTML = ''; }
+  local = L; S.recording = rec;
+  if (S.transcriptStamp !== rec.stamp) { S.transcriptStamp = rec.stamp; $('lines').innerHTML = ''; }
   const mime = ['audio/webm;codecs=opus', 'audio/webm'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
   if (mime) {
     L.mr = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 64000 });
@@ -733,65 +1051,44 @@ async function startRec() {
       if (!e.data.size) return;
       L.chain = L.chain.then(() => fetch(`/api/recording/audio?stamp=${encodeURIComponent(L.stamp)}`, {
         method: 'POST', headers: { 'X-FDE-Token': TOKEN, 'Content-Type': 'application/octet-stream' }, body: e.data,
-      })).catch((err) => toast(`Zapis audio: ${err.message}`));
+      })).catch((err) => toast(err.message));
     };
     L.mr.start(5000);
-  } else {
-    toast('Ta przeglądarka nie zapisze pliku audio (brak audio/webm). Transkrypcja działa dalej.');
   }
   L.stt = startStt({
-    stream, clock: () => performance.now() - t0,
+    stream, clock: () => performance.now() - t0, language: S.lang,
     token: () => api('/api/stt-token', {}).then((d) => d.token),
-    onSpan: (s) => { L.spanChain = L.spanChain.then(() => api('/api/recording/transcript', { stamp: L.stamp, spans: [s] })).catch((e) => toast(`Zapis transkryptu: ${e.message}`)); },
-    onPartial: showPartial,
-    onState: sttState,
+    onSpan: (s) => { L.spanChain = L.spanChain.then(() => api('/api/recording/transcript', { stamp: L.stamp, spans: [s] })).catch((e) => toast(e.message)); },
+    onPartial: showPartial, onState: sttState,
   });
   L.clock = setInterval(() => { $('clock').textContent = mmss(performance.now() - t0).padStart(8, '00:'); }, 500);
   setRecUi();
 }
 
 async function stopRec() {
-  const L = local;
-  if (!L) return;
-  $('rec').disabled = true;
-  $('recLabel').textContent = 'kończę…';
-  try { await L.stt.stop(); } catch { /* closed */ }
-  if (L.mr && L.mr.state !== 'inactive') {
-    await new Promise((resolve) => { L.mr.addEventListener('stop', resolve, { once: true }); L.mr.stop(); });
-  }
-  await L.chain;
-  await L.spanChain;
+  const L = local; if (!L) return;
+  $('rec').disabled = true; $('recLabel').textContent = T().recStopping;
+  try { await L.stt.stop(); } catch {}
+  if (L.mr && L.mr.state !== 'inactive') await new Promise((resolve) => { L.mr.addEventListener('stop', resolve, { once: true }); L.mr.stop(); });
+  await L.chain; await L.spanChain;
   (L.rawTracks || L.stream.getTracks()).forEach((t) => t.stop());
   if (L.mixCtx) await L.mixCtx.close().catch(() => {});
-  clearInterval(L.clock);
-  local = null;
+  clearInterval(L.clock); local = null;
   try { await api('/api/recording/stop', { stamp: L.stamp }); } catch (e) { toast(e.message); }
-  showPartial('');
-  toast(`Nagranie zapisane: raw/${L.stamp}.webm, transkrypt raw/live/${L.stamp}.md`, 6000);
-  setRecUi();
+  showPartial(''); toast(T().recSaved(L.stamp), 6000); setRecUi();
 }
 window.addEventListener('beforeunload', (e) => { if (local) { e.preventDefault(); e.returnValue = ''; } });
 
-// ---------- analysis ----------
-$('auto').checked = store.get('fde-auto', true);
-$('interval').value = String(store.get('fde-interval', 3));
-$('auto').addEventListener('change', () => {
-  store.set('fde-auto', $('auto').checked);
-  add(el('sys', $('auto').checked ? 'analiza na żywo włączona' : 'analiza na żywo wyłączona · transkrypcja leci dalej'));
-});
-$('interval').addEventListener('change', () => store.set('fde-interval', Number($('interval').value)));
 async function analyse(auto) {
   if ($('analyze').disabled) return;
-  $('analyze').disabled = true;
-  $('analyze').textContent = 'Analizuję…';
+  $('analyze').disabled = true; $('analyzeLbl').textContent = T().analyzing;
   if (local) local.lastAnalysis = Date.now();
   try {
     const r = await api('/api/analyze', { auto });
-    if (!auto || (r.cards && r.cards.length)) toast(r.message || 'Analiza gotowa.');
+    if (!auto || (r.cards && r.cards.length)) toast(r.message || 'Done.');
     if (!auto && r.cards && r.cards.length) show('chat');
-  } catch (e) { toast(`Analiza: ${e.message}`); }
-  $('analyze').disabled = false;
-  $('analyze').textContent = 'Analizuj teraz';
+  } catch (e) { toast(e.message); }
+  $('analyze').disabled = false; $('analyzeLbl').textContent = T().analyze;
 }
 $('analyze').addEventListener('click', () => analyse(false));
 setInterval(() => {
@@ -799,48 +1096,44 @@ setInterval(() => {
   if (Date.now() - local.lastAnalysis >= Number($('interval').value) * 60000) analyse(true);
 }, 10000);
 
-// ---------- setup check (tools/doctor.py) ----------
 function renderSetup(all) {
-  const list = all.filter((r) => r.level === 'error'); // minor notes stay in the terminal (tools/doctor.py)
-  const box = $('setup');
-  box.replaceChildren();
-  box.hidden = !list.length;
+  const list = all.filter((r) => r.level === 'error'), box = $('setup');
+  box.replaceChildren(); box.hidden = !list.length;
   if (!list.length) return;
-  const h = document.createElement('strong');
-  h.textContent = 'Zanim zaczniesz, popraw instalację:';
-  box.appendChild(h);
+  const h = document.createElement('strong'); h.textContent = T().setupHeader; box.appendChild(h);
   const ul = document.createElement('ul');
   for (const r of list) {
-    const li = document.createElement('li');
-    li.className = r.level;
+    const li = document.createElement('li'); li.className = r.level;
     const b = document.createElement('b'); b.textContent = r.label;
-    li.append(b, document.createTextNode(` — ${r.fix}`));
-    ul.appendChild(li);
+    li.append(b, document.createTextNode(` — ${r.fix}`)); ul.appendChild(li);
   }
   box.appendChild(ul);
 }
 
-// ---------- load + events ----------
+// ---------- bootstrap & SSE ----------
 async function load() {
   const st = await fetch('/api/state').then((r) => r.json());
   $('client').textContent = st.client;
-  document.title = `FDE na żywo · ${st.client}`;
+  if ($('clientMobile')) $('clientMobile').textContent = st.client;
   S.recording = st.recording;
-  renderStage(st.stage);
-  renderSetup(st.setup || []);
   S.conversations = st.conversations || [{ id: 'main', title: 'Rozmowa główna', description: '' }];
-  renderConversations();
-  renderAgentBackends(st.agent_backend, st.agent_backends || []);
+  S.suggestions = st.suggested_questions || [];
+  S.prompts = st.suggested_prompts || [];
   S.cards = new Map(st.cards.map((c) => [c.id, c]));
-  if (S.conv !== 'main') {
-    await switchConversation(S.conv);
-  } else {
-    renderMainChat(st.chat || [], st.busy);
-  }
+  syncSettingsUi(st.settings || {
+    language: st.language || 'en', analysis_auto: true, analysis_interval: 3,
+    agent_backend: st.agent_backend, agent_backends: st.agent_backends || [],
+    model: '', has_elevenlabs_key: st.stt, client_folder: st.folder,
+  });
+  renderStage(st.stage);
+  renderPrompts(S.prompts);
+  renderLiveQuestions(S.suggestions);
+  renderSetup(st.setup || []);
+  if (S.conv !== 'main') await switchConversation(S.conv); else renderMainChat(st.chat || [], st.busy);
   S.transcriptStamp = st.transcript.stamp;
-  if (st.transcript.spans.length) { for (const box of [$('lines'), $('linesPhone')]) box.innerHTML = ''; addSpans(st.transcript.spans); } else emptyTranscript();
-  if (!st.stt) { $('sttStatus').textContent = 'brak klucza ElevenLabs'; $('sttStatus').className = 'bad'; }
-  if (!st.claude && !st.agy) toast('Nie znaleziono polecenia claude ani agy: czat i analiza nie zadziałają.', 8000);
+  if (st.transcript.spans.length) { $('lines').innerHTML = ''; addSpans(st.transcript.spans); }
+  else emptyTranscript();
+  if (!st.claude && !st.agy) toast(T().noAgentToast, 8000);
   st.tabs.forEach((t) => S.seenTabs.add(`${t.name}:${t.mtime}`));
   renderTabs(st.tabs, false);
   if ($('mapFrame').src !== 'about:blank' || st.map) reloadMap();
@@ -853,16 +1146,16 @@ async function load() {
 
 function connect() {
   const es = new EventSource('/api/events');
-  let broken = false;
-  let first = true;
+  let broken = false, first = true;
   es.addEventListener('open', () => {
     if (first) {
       first = false;
       load().then((st) => {
-        // stage start: the chat opens with the interview from guidelines/start.md (once a day)
-        if (st.stage.stage === 'start' && S.conv === 'main' && !st.chat.length && !st.busy && (st.claude || st.agy)) sendChat('zaczynamy', true);
-      }).catch((e) => toast(`Nie udało się wczytać stanu: ${e.message}`, 10000));
-    } else if (broken) { broken = false; load().catch(() => {}); }
+        if (st.stage.stage === 'start' && S.conv === 'main' && !st.chat.length && !st.busy && (st.claude || st.agy)) {
+          sendChat(S.lang === 'en' ? 'start' : 'zaczynamy', true);
+        }
+      }).catch((e) => toast(e.message, 10000));
+    } else if (broken) { broken = false; refreshToken().catch(() => {}).finally(() => load().catch(() => {})); }
   });
   es.addEventListener('error', () => { broken = true; });
   const on = (name, fn) => es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
@@ -873,44 +1166,40 @@ function connect() {
     fn.main(d);
   };
   on('chat_user', routed({ side: (c, m) => c.onUser(m), main: (m) => { userMsg(m); startPending(); } }));
-  on('chat_delta', routed({ side: (c, d) => c.onDelta(d), main: (d) => {
+  on('chat_delta', routed({ side: (c, d) => c.onDelta(d), main: (d) => { if (!pending) startPending(); pending.text += d.text; pending.el.querySelector('.text').innerHTML = md(visibleText(pending.text)); scrollChat(); } }));
+  on('chat_thinking', routed({ side: () => {}, main: (d) => {
     if (!pending) startPending();
-    pending.text += d.text;
-    pending.el.querySelector('.text').innerHTML = md(visibleText(pending.text));
-    scrollChat();
+    pending.thinking += d.text || '';
+    updatePendingThink();
+    if (pending.thinkEl.open) scrollChat();
   } }));
   on('chat_tool', routed({ side: (c, t) => c.onTool(t), main: (t) => {
     if (!pending) startPending();
-    const tr = pending.el.querySelector('.trace');
-    tr.querySelector('.run')?.classList.remove('run');
-    const line = document.createElement('span');
-    line.className = 'run';
-    line.textContent = `${t.name}${t.detail ? ` · ${t.detail}` : ''}`;
-    tr.appendChild(line);
-    while (tr.children.length > 4) tr.firstChild.remove();
+    pending.steps.push({ name: t.name, detail: t.detail || '' });
+    updatePendingThink();
     scrollChat();
   } }));
   on('chat_done', routed({ side: (c, m) => c.onDone(m), main: (m) => {
-    if (pending) {
-      pending.el.remove();
-      pending = null;
-    }
-    agentMsg(m);
-    setBusy(false);
+    const keepOpen = !!pending?.thinkEl?.open;
+    if (pending) { pending.el.remove(); pending = null; }
+    agentMsg(m, keepOpen); setBusy(false);
   } }));
   on('card', upsertCard);
   on('conversations', (list) => { S.conversations = list || []; renderConversations(); });
-  on('agent', (a) => renderAgentBackends(a.backend, a.available));
+  on('settings', syncSettingsUi);
+  on('agent', (a) => { if (S.settings) syncSettingsUi({ ...S.settings, agent_backend: a.backend, agent_backends: a.available }); });
   on('tabs', (tabs) => renderTabs(tabs, true));
   on('map', () => reloadMap());
   on('stage', renderStage);
-  on('setup', renderSetup);
-  on('transcript', (d) => {
-    if (d.stamp !== S.transcriptStamp) { S.transcriptStamp = d.stamp; for (const box of [$('lines'), $('linesPhone')]) box.innerHTML = ''; }
-    addSpans(d.spans);
+  on('suggestions', renderLiveQuestions);
+  on('question_answered', (item) => {
+    renderLiveQuestions();
+    if (item && item.source !== 'manual' && item.question) toast(T().ansAutoToast(item.question.slice(0, 72)), 5000);
   });
+  on('prompts', renderPrompts);
+  on('setup', renderSetup);
+  on('transcript', (d) => { if (d.stamp !== S.transcriptStamp) { S.transcriptStamp = d.stamp; $('lines').innerHTML = ''; } addSpans(d.spans); });
   on('recording', (r) => { S.recording = r; setRecUi(); });
-  on('analysis', (a) => { if (!a.running) { $('analyze').disabled = false; $('analyze').textContent = 'Analizuj teraz'; } });
+  on('analysis', (a) => { if (!a.running) { $('analyze').disabled = false; $('analyzeLbl').textContent = T().analyze; } });
 }
-
 connect();

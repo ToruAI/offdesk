@@ -26,6 +26,13 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
 
 The graph is authoritative: sources hold full sanitized `body`, `kind`, ISO `date`, `provenance`, and interview `consent`. Create value components with `Graph.add_value`, not nested value blocks. Use UUIDs for citations and uppercase relations with source/quote evidence. People appear by first name and role only. All nodes start proposed; FDE approval is not verification. Read with short-lived read-only connections and parameterized `Graph.query`; there is no `--json` export or Markdown model loader.
 
+## Auto-closing open questions
+
+Whenever new information arrives — from a live transcript, a dictated/typed answer from the question carousel, or a regular chat message from the FDE — check whether it answers any open question in `<client>/questions/*.md` or closes a Relate graph gap:
+1. Record the new fact as a graph-native `source` (`review: proposed`) and propose the matching node/value/link update via `Graph` / MCP.
+2. Mark the matching question in `<client>/questions/*.md` with `- status: answered — <short summary>` so it drops off the open queue.
+3. On the live screen, also emit a `fde-answered` fenced JSON block (`[{"question": "...", "evidence": "..."}]`) so the live question carousel checks it off automatically and advances to the next open question.
+
 Always end a session with: close the writer, render, write the `log.md` entry, commit the whole durable `graph/` directory including metadata but excluding transient leases (and push if the client folder has a remote), and three sentences to the FDE: what changed, what the map shows now, what to ask next.
 
 ## Keep it light

@@ -1,0 +1,243 @@
+# Unified Ontology Graph Spec document for every client graph (Steering Center core + FDE discovery).
+# Graph writers store it in <client>/graph/ with db.ontology.set; read it with Graph.ontology().
+# tests.test_graph checks it against enums.py, relations.py and the node rules.
+schema: https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json
+id: fde-company-graph
+version: "2"
+description: >-
+  Unified client company graph shared by Steering Center and FDE: business concepts
+  (Entity) grounded in data or documents (DataSource), plus FDE discovery overlay
+  (problems, separate value components, solutions, trials, and evidence sources).
+  Every node carries the shared FdeNode label and exactly one type label.
+  Write through the Graph authoring API or tools.sc_sync; raw Cypher bypasses validation.
+  Elements marked extensions.custom.fde_only=true belong to the FDE discovery overlay
+  and MUST be ignored by Steering Center when reading a unified client graph.
+extensions:
+  custom:
+    sc_ignore_flag: fde_only
+    sc_core_nodes: [Entity, DataSource]
+    sc_core_relationships: [STEMS_FROM, JOINS, PART_OF, FROM, TO]
+nodes:
+  FdeNode:
+    label: FdeNode
+    description: Shared label of every node. Relationships that allow several types name this node; their allowed types are in extensions.custom.
+    extensions: {custom: {fde_only: false, fde_only_properties: [review, aliases]}}
+    properties:
+      id: {type: STRING, key: true, description: Immutable UUID identity.}
+      name: {type: STRING, must_exist: true, description: "Display text; unique only on DataSource. Entity names may repeat."}
+      review: {type: STRING, must_exist: true, one_of: [proposed, approved, rejected], description: FDE acceptance into the model; does not confirm a number., extensions: {custom: {fde_only: true}}}
+      aliases: {type: LIST<STRING>, description: Alternative names., extensions: {custom: {fde_only: true}}}
+  Entity:
+    labels: {identifier: Entity, implied: [FdeNode]}
+    description: >-
+      Business concept shared with Steering Center (thing or relationship). Optional FDE category
+      marks operational roles (company, department, person, process, system, service, metric, money_flow, object).
+    extensions: {custom: {fde_only: false, fde_only_properties: [category, summary, role, influence, journey_step, access, definition]}}
+    properties:
+      kind: {type: STRING, must_exist: true, one_of: [thing, relationship]}
+      description: {type: STRING, description: What the concept means and how to read its data.}
+      category: {type: STRING, one_of: [company, department, person, process, system, service, metric, money_flow, object], extensions: {custom: {fde_only: true}}}
+      summary: {type: STRING, extensions: {custom: {fde_only: true}}}
+      role: {type: STRING, extensions: {custom: {fde_only: true}}}
+      influence: {type: STRING, description: decider / user / blocker / informant, extensions: {custom: {fde_only: true}}}
+      journey_step: {type: STRING, extensions: {custom: {fde_only: true}}}
+      access: {type: STRING, description: How a system is reached; never credentials., extensions: {custom: {fde_only: true}}}
+      definition: {type: STRING, description: "Metric numerator, denominator, and period.", extensions: {custom: {fde_only: true}}}
+  DataSource:
+    labels: {identifier: DataSource, implied: [FdeNode]}
+    description: >-
+      Factual basis in client data or documents shared with Steering Center
+      (table, column, document, or join). Columns of a table are read from the database, not stored here.
+    extensions: {custom: {fde_only: false}}
+    properties:
+      kind: {type: STRING, must_exist: true, one_of: [table, column, document, join]}
+      description: {type: STRING}
+      location: {type: STRING, description: "document only: where it is kept."}
+      "on": {type: STRING, description: "join only, required: the exact SQL join condition."}
+  problem:
+    labels: {identifier: problem, implied: [FdeNode]}
+    description: Cost or lost revenue. Numeric components are separate value nodes.
+    extensions: {custom: {fde_only: true}}
+    properties:
+      stage: {type: STRING}
+      kind: {type: STRING}
+      symptom: {type: STRING}
+      baseline: {type: STRING}
+      unit_of_occurrence: {type: STRING}
+  solution:
+    labels: {identifier: solution, implied: [FdeNode]}
+    description: Proposed change.
+    extensions: {custom: {fde_only: true}}
+    properties:
+      summary: {type: STRING}
+  trial:
+    labels: {identifier: trial, implied: [FdeNode]}
+    description: Test of a solution.
+    extensions: {custom: {fde_only: true}}
+    properties:
+      metric: {type: STRING, description: Metric UUID.}
+      baseline_value: {type: ANY}
+      threshold: {type: ANY}
+      deadline: {type: STRING}
+      accepted_by: {type: STRING, description: Person UUID.}
+      status: {type: STRING}
+  source:
+    labels: {identifier: source, implied: [FdeNode]}
+    description: Evidence body. Content is immutable once cited; sources cite nothing.
+    extensions: {custom: {fde_only: true}}
+    properties:
+      kind: {type: STRING, must_exist: true, one_of: [data, document, fde_note, interview]}
+      body: {type: STRING, must_exist: true, description: Sanitized original text; quotes must occur in it.}
+      provenance: {type: STRING, must_exist: true}
+      date: {type: STRING, must_exist: true, pattern: '^\d{4}-\d{2}-\d{2}$'}
+      consent: {type: BOOLEAN, description: Must be true for interviews.}
+  value:
+    labels: {identifier: value, implied: [FdeNode]}
+    description: One numeric component of one problem; name equals kind.
+    extensions: {custom: {fde_only: true}}
+    properties:
+      kind: {type: STRING, must_exist: true, one_of: [annual_gain, annual_loss, cost_per_occurrence, frequency]}
+      low: {type: FLOAT, must_exist: true, description: Finite number; low <= high.}
+      high: {type: FLOAT, must_exist: true}
+      unit: {type: STRING, must_exist: true}
+      author: {type: STRING, must_exist: true, description: Immutable.}
+      basis: {type: STRING, must_exist: true, one_of: [data, document, estimate, stated]}
+      verdict: {type: STRING, must_exist: true, one_of: [artifact, confirmed, unverified]}
+      verified_by: {type: STRING, description: Required when confirmed; distinct from author.}
+      verification_source: {type: STRING, description: Source UUID; required when confirmed.}
+      verification_quote: {type: STRING, description: Required when confirmed.}
+relationships:
+  STEMS_FROM:
+    type: STEMS_FROM
+    description: DataSource grounding an Entity (one or more allowed in the unified graph).
+    from: {node: Entity}
+    to: {node: DataSource}
+    extensions: {custom: {from: [Entity], to: [DataSource], fde_only: false}}
+  JOINS:
+    type: JOINS
+    description: A join DataSource connects two or more table DataSources.
+    from: {node: DataSource}
+    to: {node: DataSource}
+    extensions: {custom: {from: [DataSource], to: [DataSource], fde_only: false}}
+  PART_OF:
+    type: PART_OF
+    description: Column belongs to table (DataSource -> DataSource) or organisational membership (Entity -> Entity).
+    from: {node: FdeNode}
+    to: {node: FdeNode}
+    properties:
+      source_id: {type: STRING, description: UUID of the evidence source (FDE links)., extensions: {custom: {fde_only: true}}}
+      quote: {type: STRING, description: Text found in that source's body (FDE links)., extensions: {custom: {fde_only: true}}}
+      first_hand: {type: BOOLEAN, description: True only for direct testimony., extensions: {custom: {fde_only: true}}}
+    extensions:
+      custom:
+        from: [DataSource, Entity]
+        to: [DataSource, Entity]
+        fde_only: false
+        fde_only_properties: [source_id, quote, first_hand]
+  FROM:
+    type: FROM
+    description: Start Entity of a relationship Entity or money flow.
+    from: {node: Entity}
+    to: {node: Entity}
+    extensions: {custom: {from: [Entity], to: [Entity], fde_only: false}}
+  TO:
+    type: TO
+    description: End Entity of a relationship Entity or money flow.
+    from: {node: Entity}
+    to: {node: Entity}
+    extensions: {custom: {from: [Entity], to: [Entity], fde_only: false}}
+  WORKS_IN:
+    type: WORKS_IN
+    description: Workplace (person -> department or company).
+    from: {node: Entity}
+    to: {node: Entity}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [Entity], to: [Entity], fde_only: true}}
+  OWNS:
+    type: OWNS
+    description: Responsibility.
+    from: {node: Entity}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [Entity], to: [Entity, problem, trial], fde_only: true}}
+  DECIDES_ON:
+    type: DECIDES_ON
+    description: Decision authority.
+    from: {node: Entity}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [Entity], to: [Entity, problem, solution, trial], fde_only: true}}
+  USES:
+    type: USES
+    description: Tool use.
+    from: {node: Entity}
+    to: {node: Entity}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [Entity], to: [Entity], fde_only: true}}
+  FEEDS:
+    type: FEEDS
+    description: Data or work flow.
+    from: {node: Entity}
+    to: {node: Entity}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [Entity], to: [Entity], fde_only: true}}
+  DELIVERS:
+    type: DELIVERS
+    description: Service delivery.
+    from: {node: Entity}
+    to: {node: Entity}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [Entity], to: [Entity], fde_only: true}}
+  MEASURES:
+    type: MEASURES
+    description: Measurement target.
+    from: {node: Entity}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [Entity], to: [Entity, problem, trial], fde_only: true}}
+  AFFECTS:
+    type: AFFECTS
+    description: Impact of a problem on an Entity or DataSource.
+    from: {node: problem}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [problem], to: [DataSource, Entity], fde_only: true}}
+  CAUSED_BY:
+    type: CAUSED_BY
+    description: Cited causal claim, not proof.
+    from: {node: problem}
+    to: {node: FdeNode}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [problem], to: [DataSource, Entity, problem], fde_only: true}}
+  ADDRESSES:
+    type: ADDRESSES
+    description: Proposed remedy.
+    from: {node: solution}
+    to: {node: problem}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [solution], to: [problem], fde_only: true}}
+  TESTS:
+    type: TESTS
+    description: Trial target.
+    from: {node: trial}
+    to: {node: solution}
+    properties: {source_id: {type: STRING, must_exist: true}, quote: {type: STRING, must_exist: true}, first_hand: {type: BOOLEAN, must_exist: true}}
+    extensions: {custom: {from: [trial], to: [solution], fde_only: true}}
+  SOURCED_FROM:
+    type: SOURCED_FROM
+    description: Citation; the target source is the evidence.
+    from: {node: FdeNode}
+    to: {node: source}
+    properties:
+      quote: {type: STRING, must_exist: true, description: Text found in the source body.}
+    extensions:
+      custom:
+        from: [DataSource, Entity, problem, solution, trial, value]
+        to: [source]
+        fde_only: true
+  HAS_VALUE:
+    type: HAS_VALUE
+    description: Structural ownership; carries no evidence. The value cites its own source.
+    from: {node: problem}
+    to: {node: value}
+    extensions: {custom: {from: [problem], to: [value], fde_only: true}}

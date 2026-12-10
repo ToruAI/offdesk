@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- English demo client `examples/demo-en/` ("Northstar Fabrication Inc.") with a 6-step `FEEDS`-connected process path, 4 grounded problems (including 1 confirmed POC-ready problem valued at `$43,200–$76,800/yr`), prepared visit questions, 20 discovery gaps, durable Relate store, `graph.yaml`, and rendered EN views.
+- Live screen Settings modal (`GET/POST /api/settings`, persisted in `raw/live/settings.json`): EN/PL UI language toggle with live map re-render, agent CLI backend (`claude`/`agy`), model override, live analysis interval, and local ElevenLabs API key storage (`~/.claude/.env`, `0600`).
+- Permanent 3-card Open Questions carousel pinned at the top of chat with side-arrow pagination, typed or microphone-dictated Answer popup (`POST /api/questions/answer`), and automatic closing of open questions from live transcript analysis or chat (`fde-answered` blocks, documented in `skills/fde/SKILL.md`).
+- Collapsible animated thinking/working trace (`<details class="think">`) streaming agent reasoning and MCP tool steps in real time and collapsing cleanly after reply completion.
+- Relate by Neo4j Hackathon 2026 English `README.md` with zero-server quickstart, MCP/skill setup, CLI vs. Live UI workflow guide, architecture overview, and tech stack disclosure.
+
+### Changed
+
+- Live screen layout: removed desktop top bar, "+ New view" tab, stage badge, "ETAP PRACY" welcome widget, consent checkbox, and two-letter conversation initials; moved Agent/Company map navigation and large gear icon Settings into the left sidebar, recording controls with mic icon into the right transcript panel, and 3 Relate-grounded AI starter prompts onto the empty chat canvas.
+- Company map & Process map (`tools/render.py`, `tools/map/`): added `--lang pl|en` override, zoom controls (`−`, `⌖`, `+`), redesigned Problems and categorized To Ask cards with `Ask in chat →` bridge; removed graph filter dropdown, Columns/Org structure toggles, and click-wires in Process Map for a cleaner default canvas.
+- `tools/doctor.py`: localized EN/PL diagnostics, accepts either `claude` or `agy`, treats ElevenLabs as a non-blocking warning, and removed Polish-only KRS requirement.
+
+### Fixed
+
+- Relate MCP `find_nodes` and `get_context` (`tools/ontology/context.py`): handled nodes whose `aliases` property is stored as a plain `STRING` alongside `LIST<STRING>` via Cypher type check, preventing `type error: quantifier needs a list`.
+- Live screen CSRF token rotation (`app.js`): automatically refreshes `X-FDE-Token` on `403` and SSE reconnect so open browser tabs survive server restarts without `forbidden` errors.
+- Live screen EN/PL consistency (`tools/live/server.py`, `app.js`): localized `kind`/`basis` in gap questions, `sttStatus`, model placeholder, confirmation prompts, and `LIVE_PROMPT`/`SCOPE_PROMPT`/`ANALYSIS_PROMPT`.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

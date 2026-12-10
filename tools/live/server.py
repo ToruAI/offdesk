@@ -74,10 +74,10 @@ LIVE_PROMPT = """You are the FDE's agent behind the local live screen (tools/liv
 Client folder: {client} (relative to the working directory). Follow AGENTS.md and the fde skill.
 
 - Each message starts with a line [ekran: ...] with the current stage (render.py --stage), whether recording is on, and the live transcript file. Use the stage: start -> the interview from guidelines/start.md, one short question per message; before-visit or a visit in progress -> questions per guidelines/first-visit.md (visit 1: walk one order from inquiry to payment) or guidelines/questions.md (later visits: missing numbers, documents, widen); after-visit -> guidelines/after-visit.md.
-- Answer in the client's language (Polish), short: the FDE may be in the middle of a conversation.
+- Answer in {language}, short: the FDE may be in the middle of a conversation.
 - A question the FDE should ask the client now goes in its own fenced block, one per question:
 ```fde-question
-{{"text": "the question in Polish", "why": "one sentence: which gap it closes", "rule": "liczba bez źródła | zbyty temat | brakujący krok ścieżki | poszerzenie | dokument"}}
+{{"text": "the question in {language}", "why": "one sentence in {language}: which gap it closes", "rule": "{rule_examples}"}}
 ```
   The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
   The card appears exactly where you put the block. Asked for questions, give them first, in order of importance, then at most two short sentences: no list of remarks. Each sentence must make sense to someone who has not opened any file. If you reword a prepared question, say so plainly, with the old wording and the reason, e.g. "W pytaniu 1 usunąłem »co piąte zlecenie«: tę liczbę podał Marek, a właściciel ma podać własną."
@@ -85,27 +85,40 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 - Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc, stage or losses. Annual loss comes only from inspect losses: never multiply frequency by cost yourself and never store the product. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
 - MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `uv run --project {framework} python {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
+- Whenever the FDE shares new information in chat (or submits an answer to an open question) that answers any open question in `{client}/questions/*.md` or closes a Relate graph gap:
+  1. Immediately record the answer as a graph-native `source` (`kind: "note"` or `"interview"`, `review: "proposed"`) and propose the matching node/value/link update via the fde MCP tools, and update `- status: answered` in `{client}/questions/*.md` if present.
+  2. Emit a fenced block at the end of your reply so the live screen automatically checks the question off the carousel:
+```fde-answered
+[{{"question": "exact open question text", "evidence": "short summary of the answer"}}]
+```
 - Keep it light: no long analyses here; heavy work goes to requests/.
 """
 
 SCOPE_PROMPT = {
-    'map': """You are the agent of the MAP tab on the FDE live screen. You work only on the company map: linking existing nodes in the client Relate graph via the fde MCP tools (get_schema, find_nodes, get_context, get_sources, inspect, link_node). Every link you add requires an existing source UUID and exact quote from that source; new nodes or numbers are not yours to add here (send the FDE to the main chat). The screen refreshes the map after your answer. Answer in Polish, short.""",
-    'tab': """You are the agent of ONE tab on the FDE live screen: {client}/view/tabs/{tab}. You change only that file (layout, wording, what it shows). Read the client graph freely via the fde MCP tools (get_context, find_nodes, get_sources, inspect), but you cannot edit anything else: the main chat does that. Same rules as every tab: numbers only from the client graph/, each with quote, source and basis (powiedziane / dokument / dane / szacunek agenta); unknown shown as "nie wiemy". Keep the file self-contained (inline CSS/JS, no external requests, <title> = tab name, CSS `color-scheme: light dark`). Use the screen palette (ToruAI): violet #4a3fab, light violet #8d6af8, text #191919, background #f7f7fb, fonts Inter/Poppins with system fallbacks. After editing say in one sentence what changed. Answer in Polish, short.""",
+    'map': """You are the agent of the MAP tab on the FDE live screen. You work only on the company map: linking existing nodes in the client Relate graph via the fde MCP tools (get_schema, find_nodes, get_context, get_sources, inspect, link_node). Every link you add requires an existing source UUID and exact quote from that source; new nodes or numbers are not yours to add here (send the FDE to the main chat). The screen refreshes the map after your answer. Answer in {language}, short.""",
+    'tab': """You are the agent of ONE tab on the FDE live screen: {client}/view/tabs/{tab}. You change only that file (layout, wording, what it shows). Read the client graph freely via the fde MCP tools (get_context, find_nodes, get_sources, inspect), but you cannot edit anything else: the main chat does that. Same rules as every tab: numbers only from the client graph/, each with quote, source and basis; unknown shown clearly as unknown. Keep the file self-contained (inline CSS/JS, no external requests, <title> = tab name, CSS `color-scheme: light dark`). Use the screen palette (ToruAI): violet #4a3fab, light violet #8d6af8, text #191919, background #f7f7fb, fonts Inter/Poppins with system fallbacks. After editing say in one sentence what changed. Answer in {language}, short.""",
 }
 
 ANALYSIS_PROMPT = """You assist a forward deployed engineer (FDE) during a live conversation at a client company. You get the stage of the work, open questions, gaps of the company model, the rules for asking, and the NEW part of the live transcript since the last analysis (no speaker labels; the FDE asks, the client answers).
 
-Return at most {max_cards} short cards, in Polish:
-- kind "question": a question the FDE can ask right now. One question, one thing. Never suggest the answer ("czy to około 20%?" is forbidden; "jaki to odsetek?" is fine). No pitching of solutions.
+Return at most {max_cards} short cards, in {language}:
+- kind "question": a question the FDE can ask right now. One question, one thing. Never suggest the answer (no leading questions). No pitching of solutions.
 - kind "note": a short remark for the FDE (e.g. a number was said without a source; a topic was brushed aside; a step of the order path is missing).
-Each card: "why" = one sentence pointing to the transcript moment; "rule" = which framework rule it comes from: "liczba bez źródła", "zbyty temat", "brakujący krok ścieżki", "poszerzenie", "dokument", "przypadek zamiast opinii". Skip what is already among the open questions. If nothing in the new fragment deserves a card, return an empty list."""
+Each card: "why" = one sentence in {language} pointing to the transcript moment; "rule" = which framework rule it comes from ({rule_examples}). Skip what is already among the open questions. If nothing in the new fragment deserves a card, return an empty list.
+
+Also check OPEN QUESTIONS against the NEW TRANSCRIPT: if the new transcript already answers any open question, include it in `answered_questions` with the exact open question text and a brief quote/summary in `evidence`."""
 
 CARD_SCHEMA = {
     'type': 'object', 'required': ['cards'],
-    'properties': {'cards': {'type': 'array', 'items': {
-        'type': 'object', 'required': ['kind', 'text', 'why', 'rule'],
-        'properties': {'kind': {'type': 'string', 'enum': ['question', 'note']}, 'text': {'type': 'string'},
-                       'why': {'type': 'string'}, 'rule': {'type': 'string'}}}}},
+    'properties': {
+        'cards': {'type': 'array', 'items': {
+            'type': 'object', 'required': ['kind', 'text', 'why', 'rule'],
+            'properties': {'kind': {'type': 'string', 'enum': ['question', 'note']}, 'text': {'type': 'string'},
+                           'why': {'type': 'string'}, 'rule': {'type': 'string'}}}},
+        'answered_questions': {'type': 'array', 'items': {
+            'type': 'object', 'required': ['question', 'evidence'],
+            'properties': {'question': {'type': 'string'}, 'evidence': {'type': 'string'}}}},
+    },
 }
 
 
@@ -150,6 +163,28 @@ def load_key():
     except OSError:
         pass
     return None
+
+
+def save_elevenlabs_key(key):
+    """Persist ELEVENLABS_API_KEY in ~/.claude/.env (mode 0600) and current process env. Never logs the key."""
+    key = str(key or '').strip()
+    if any(ch in key for ch in ('\n', '\r', '"', "'")):
+        raise ValueError('Invalid API key format.')
+    env_path = Path.home() / '.claude' / '.env'
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    lines = env_path.read_text(encoding='utf-8').splitlines() if env_path.exists() else []
+    kept = [ln for ln in lines if not re.match(r'\s*(?:export\s+)?ELEVENLABS_API_KEY\s*=', ln)]
+    if key:
+        kept.append(f'ELEVENLABS_API_KEY={key}')
+        os.environ['ELEVENLABS_API_KEY'] = key
+    else:
+        os.environ.pop('ELEVENLABS_API_KEY', None)
+    env_path.write_text(('\n'.join(kept) + '\n') if kept else '', encoding='utf-8')
+    try:
+        os.chmod(env_path, 0o600)
+    except OSError:
+        pass
+    return bool(key)
 
 
 def child_env():
@@ -209,9 +244,106 @@ class Live:
                 pass
         pref = (agent if agent != 'auto' else '') or os.environ.get('FDE_LIVE_AGENT', '').strip().lower() or 'auto'
         self.agent_backend = self._resolve_backend(pref)
+        self.model_override = ''
+        self.analysis_auto = True
+        self.analysis_interval = 3
         self.analysis_model = os.environ.get('FDE_LIVE_ANALYSIS_MODEL', 'sonnet')
+        self._load_persisted_settings(explicit_agent=agent != 'auto')
         self.setup = []  # failed setup checks (tools/doctor.py), shown as a banner on the page
         threading.Thread(target=self.check_setup, daemon=True).start()
+
+    def settings_path(self):
+        return self.live / 'settings.json'
+
+    def _load_persisted_settings(self, *, explicit_agent=False):
+        p = self.settings_path()
+        if not p.exists():
+            return
+        try:
+            d = json.loads(p.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(d, dict):
+            return
+        if d.get('language') in ('pl', 'en'):
+            self.lang = d['language']
+        if isinstance(d.get('analysis_auto'), bool):
+            self.analysis_auto = d['analysis_auto']
+        if d.get('analysis_interval') in (2, 3, 5, 10):
+            self.analysis_interval = int(d['analysis_interval'])
+        if isinstance(d.get('model'), str):
+            self.model_override = d['model'].strip()[:80]
+        if not explicit_agent and d.get('agent_backend') in ('claude', 'agy') and getattr(self, d['agent_backend'], None):
+            self.agent_backend = d['agent_backend']
+
+    def get_settings(self):
+        return {
+            'language': self.lang if getattr(self, 'lang', None) in ('pl', 'en') else 'pl',
+            'analysis_auto': bool(getattr(self, 'analysis_auto', True)),
+            'analysis_interval': int(getattr(self, 'analysis_interval', 3)),
+            'agent_backend': self.active_backend(),
+            'agent_backends': self.available_backends(),
+            'model': getattr(self, 'model_override', ''),
+            'has_elevenlabs_key': bool(load_key()),
+            'client_folder': str(self.client),
+            'client_rel': self.client_rel(),
+            'client_name': getattr(self, 'cfg', {}).get('name') or self.client.name,
+        }
+
+    def update_settings(self, patch):
+        if not isinstance(patch, dict):
+            raise ValueError('Invalid settings payload.')
+        lang_changed = False
+        key_changed = False
+        with self.lock:
+            if 'language' in patch:
+                lang = str(patch['language'] or '').strip().lower()
+                if lang not in ('pl', 'en'):
+                    raise ValueError('Language must be "pl" or "en".')
+                if lang != self.lang:
+                    self.lang = lang
+                    lang_changed = True
+            if 'analysis_auto' in patch:
+                self.analysis_auto = bool(patch['analysis_auto'])
+            if 'analysis_interval' in patch:
+                iv = int(patch['analysis_interval'])
+                if iv not in (2, 3, 5, 10):
+                    raise ValueError('Analysis interval must be 2, 3, 5, or 10.')
+                self.analysis_interval = iv
+            if 'model' in patch:
+                self.model_override = str(patch['model'] or '').strip()[:80]
+            if 'agent_backend' in patch and patch['agent_backend']:
+                b = str(patch['agent_backend']).strip().lower()
+                if b not in ('claude', 'agy'):
+                    raise ValueError('Unknown agent backend.')
+                if not getattr(self, b, None):
+                    raise RuntimeError(f'Command {b} not found in PATH.')
+                self.agent_backend = b
+            if 'elevenlabs_key' in patch and patch['elevenlabs_key'] is not None:
+                save_elevenlabs_key(patch['elevenlabs_key'])
+                key_changed = True
+            saved = {
+                'language': self.lang,
+                'analysis_auto': self.analysis_auto,
+                'analysis_interval': self.analysis_interval,
+                'agent_backend': self.active_backend(),
+                'model': self.model_override,
+            }
+            if hasattr(self, 'live'):
+                self.settings_path().write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding='utf-8')
+        data = self.get_settings()
+        self.hub.send('settings', data)
+        self.hub.send('agent', {'backend': data['agent_backend'], 'available': data['agent_backends']})
+        if lang_changed:
+            st = self.stage()
+            self.hub.send('stage', st)
+            self.hub.send('suggestions', self.suggested_questions(st))
+            self.hub.send('prompts', self.suggested_prompts(st))
+            if self.render_map():
+                self.hub.send('map', {'at': now_iso()})
+        if lang_changed or key_changed:
+            threading.Thread(target=self.check_setup, daemon=True).start()
+        return data
 
     def _resolve_backend(self, pref):
         if pref == 'agy' and getattr(self, 'agy', None):
@@ -338,9 +470,228 @@ class Live:
         except Exception as exc:  # a broken graph must not stop the screen
             return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None, 'error': str(exc)}
 
+    def answered_questions_path(self):
+        return self.live / 'answered_questions.json'
+
+    def answered_questions(self):
+        if not hasattr(self, 'live'):
+            return []
+        p = self.answered_questions_path()
+        try:
+            data = json.loads(p.read_text(encoding='utf-8')) if p.exists() else []
+            return data if isinstance(data, list) else []
+        except json.JSONDecodeError:
+            return []
+
+    @staticmethod
+    def _norm_q(text):
+        return re.sub(r'\s+', ' ', str(text or '').strip().lower()).strip('„”"\'?.! ')
+
+    def mark_question_answered(self, question, answer='', source='manual', card_id=None):
+        q = str(question or '').strip()
+        if not q and not card_id:
+            return None
+        norm = self._norm_q(q)
+        item = {'question': q, 'norm': norm, 'answer': str(answer or '').strip()[:2000],
+                'source': source, 'at': now_iso()}
+        changed = False
+        if hasattr(self, 'live'):
+            with self.lock:
+                items = self.answered_questions()
+                if norm and not any(x.get('norm') == norm for x in items):
+                    items.append(item)
+                    self.answered_questions_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding='utf-8')
+                    changed = True
+            # Also close any matching open live question card
+            for c in self.cards():
+                if c.get('state') != 'open':
+                    continue
+                if (card_id and c.get('id') == card_id) or (norm and (self._norm_q(c.get('text')) == norm or norm in self._norm_q(c.get('text')) or self._norm_q(c.get('text')) in norm)):
+                    self.set_card(c['id'], 'asked')
+                    changed = True
+        if changed:
+            self.hub.send('suggestions', self.suggested_questions())
+            self.hub.send('question_answered', item)
+        return item
+
+    def suggested_questions(self, st=None):
+        """Return open prepared visit questions (from questions/*.md) + top localized Relate discovery gaps."""
+        st = st or self.stage()
+        out = []
+        seen = set()
+        answered = {x.get('norm') for x in self.answered_questions() if x.get('norm')}
+        lang = self.lang if self.lang in ('pl', 'en') else 'en'
+        q_file = None
+        pending = st.get('pending_questions')
+        if pending and (self.client / pending).is_file():
+            q_file = self.client / pending
+        else:
+            qdir = self.client / 'questions'
+            if qdir.is_dir():
+                cands = sorted(p for p in qdir.glob('*.md') if p.name.lower() != 'readme.md')
+                if cands:
+                    q_file = cands[-1]
+        if q_file is not None:
+            lines = q_file.read_text(encoding='utf-8').splitlines()
+            i = 0
+            while i < len(lines):
+                line = lines[i]
+                if line.startswith('### '):
+                    q = re.sub(r'^###\s*\d*\.?\s*', '', line).strip()
+                    why = ''
+                    closed = False
+                    j = i + 1
+                    while j < len(lines) and not lines[j].startswith('#'):
+                        sl = lines[j].strip()
+                        ms = re.match(r'^-\s*(?:\*\*)?status:?(?:\*\*)?:?\s*(.+)', sl, re.I)
+                        if ms and re.match(r'^(answered|done|asked|odpowiedz|zadane|zamkn)', ms.group(1).strip(), re.I):
+                            closed = True
+                        m = re.match(r'^-\s*(?:\*\*)?(?:dlaczego|why|closes gap|zamyka|jeśli ogólnie):?(?:\*\*)?:?\s*(.+)', sl, re.I)
+                        if m and not why:
+                            why = m.group(1).strip().lstrip('*: ').strip()
+                        j += 1
+                    nq = self._norm_q(q)
+                    if q and not closed and nq not in answered and q not in seen:
+                        seen.add(q)
+                        out.append({
+                            'text': q,
+                            'why': why[:180],
+                            'source': 'prepared',
+                            'tag': 'Visit plan' if lang == 'en' else 'Plan wizyty',
+                        })
+                    i = j
+                    continue
+                i += 1
+        try:
+            from tools.workflow import GAP_TEXT, EngagementWorkflow
+            from tools.render import LABELS
+            texts = GAP_TEXT[lang]
+            lbl = LABELS.get(lang, LABELS['en'])
+            with workspace.open_graph(self.client) as graph:
+                for gap in EngagementWorkflow(graph).gap_items():
+                    raw = texts.get(gap['code'], '')
+                    if not raw:
+                        continue
+                    words = {
+                        **gap,
+                        'kind': lbl.get(gap.get('kind'), gap.get('kind') or ''),
+                        'basis': lbl.get('only', lbl['basis']).get(gap.get('basis'), gap.get('basis') or ''),
+                    }
+                    try:
+                        msg = raw.format(**words)
+                    except KeyError:
+                        continue
+                    label = f'{gap["name"]}: {msg}' if gap.get('name') else msg
+                    if label not in seen and self._norm_q(label) not in answered:
+                        seen.add(label)
+                        out.append({
+                            'text': label,
+                            'why': '',
+                            'source': 'gap',
+                            'tag': 'Graph gap' if lang == 'en' else 'Luka w grafie',
+                        })
+        except Exception:
+            pass
+        return out
+
+    def suggested_prompts(self, st=None):
+        """Return 3 grounded starter prompts addressed TO the AI agent (for the empty chat canvas)."""
+        st = st or self.stage()
+        lang = self.lang if self.lang in ('pl', 'en') else 'en'
+        top_prob = None
+        try:
+            with workspace.open_graph(self.client) as graph:
+                rows = graph.query(
+                    'MATCH (p:problem) WHERE coalesce(p.review, "") <> "rejected" '
+                    'OPTIONAL MATCH (p)-[r]-() '
+                    'RETURN p.name AS name, count(r) AS deg '
+                    'ORDER BY deg DESC, toLower(p.name) LIMIT 1'
+                )
+                if rows and rows[0].get('name'):
+                    top_prob = str(rows[0]['name']).strip()
+        except Exception:
+            pass
+        stage_id = st.get('stage')
+        if lang == 'pl':
+            items = []
+            if top_prob:
+                items.append({
+                    'title': 'Omów główny problem',
+                    'desc': top_prob,
+                    'prompt': f'Omów problem „{top_prob}” na podstawie grafu Relate: co już wiemy, jakich liczb brakuje i jaki POC ma tu sens?',
+                })
+            items.append({
+                'title': 'Najważniejsze sprawy do omówienia',
+                'desc': 'Priorytety na następną rozmowę i kogo o nie zapytać',
+                'prompt': 'Podaj 3 najważniejsze sprawy do omówienia na następnej rozmowie z klientem, dlaczego są kluczowe i kogo o nie zapytać.',
+            })
+            if stage_id == 'after-visit':
+                items.append({
+                    'title': 'Przerób ostatnie nagranie',
+                    'desc': 'Wyciągnij propozycje aktualizacji grafu Relate',
+                    'prompt': 'Przejrzyj ostatnie nagranie (after-visit) i zaproponuj aktualizacje do grafu Relate.',
+                })
+            elif stage_id == 'poc':
+                items.append({
+                    'title': 'Gotowość do POC',
+                    'desc': 'Który problem ma potwierdzoną wartość i dostęp do danych',
+                    'prompt': 'Który problem jest najbardziej gotowy na POC i jakich dowodów jeszcze brakuje?',
+                })
+            else:
+                items.append({
+                    'title': 'Białe plamy w modelu firmy',
+                    'desc': 'Gdzie brakuje wycen, właścicieli lub działów',
+                    'prompt': 'Gdzie mamy największe białe plamy na mapie firmy i które luki w grafie najbardziej blokują wycenę?',
+                })
+            if len(items) < 3:
+                items.append({
+                    'title': 'Zacznijmy od początku',
+                    'desc': 'Sprawdź, co mamy w folderze klienta i od czego zacząć',
+                    'prompt': 'Sprawdź, co mamy teraz w folderze klienta i zaproponuj pierwszy krok.',
+                })
+            return items[:3]
+        items = []
+        if top_prob:
+            items.append({
+                'title': 'Break down top problem',
+                'desc': top_prob,
+                'prompt': f'Break down "{top_prob}" from the Relate graph: what do we know, what numbers are missing, and what POC makes sense?',
+            })
+        items.append({
+            'title': 'Top priorities to discuss',
+            'desc': 'Key topics for the next visit and who to ask',
+            'prompt': 'Summarize the 3 most important things to clarify on the next client visit, why they matter, and who to ask.',
+        })
+        if stage_id == 'after-visit':
+            items.append({
+                'title': 'Process latest recording',
+                'desc': 'Extract grounded updates for the Relate graph',
+                'prompt': 'Process the latest recording (after-visit) and propose grounded updates to the Relate graph.',
+            })
+        elif stage_id == 'poc':
+            items.append({
+                'title': 'POC readiness check',
+                'desc': 'Which problem has confirmed value & data access',
+                'prompt': 'Which problem is ready for a POC right now and what evidence or approvals are still missing?',
+            })
+        else:
+            items.append({
+                'title': 'Biggest blind spots',
+                'desc': 'Missing valuations, owners, or uncovered teams',
+                'prompt': 'Where are the biggest blind spots in the company map and which Relate graph gaps block valuation most?',
+            })
+        if len(items) < 3:
+            items.append({
+                'title': 'Inspect client workspace',
+                'desc': 'Review what we know so far and pick the next step',
+                'prompt': 'Inspect what we know so far in this client workspace and suggest the next step.',
+            })
+        return items[:3]
+
     def render_map(self):
         try:
-            out = subprocess.run([sys.executable, str(FRAMEWORK / 'tools' / 'render.py'), str(self.client)],
+            lang = self.lang if getattr(self, 'lang', None) in ('pl', 'en') else 'pl'
+            out = subprocess.run([sys.executable, str(FRAMEWORK / 'tools' / 'render.py'), str(self.client), '--lang', lang],
                                  capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.SubprocessError) as exc:
             print('render:', exc, file=sys.stderr)
@@ -558,11 +909,15 @@ class Live:
         return ALLOWED_TOOLS, 'acceptEdits', []
 
     def scope_prompt(self, scope='main'):
+        is_en = getattr(self, 'lang', 'pl') == 'en'
+        language = 'English' if is_en else 'Polish'
+        rule_examples = ('number without source | brushed-off topic | missing order step | widen scope | document'
+                         if is_en else 'liczba bez źródła | zbyty temat | brakujący krok ścieżki | poszerzenie | dokument')
         if scope == 'map':
-            return SCOPE_PROMPT['map'].format(client=self.client_rel())
+            return SCOPE_PROMPT['map'].format(client=self.client_rel(), language=language)
         if scope.startswith('tab-'):
-            return SCOPE_PROMPT['tab'].format(client=self.client_rel(), tab=f'{scope[4:]}.html')
-        return LIVE_PROMPT.format(client=self.client_rel(), framework=FRAMEWORK)
+            return SCOPE_PROMPT['tab'].format(client=self.client_rel(), tab=f'{scope[4:]}.html', language=language)
+        return LIVE_PROMPT.format(client=self.client_rel(), framework=FRAMEWORK, language=language, rule_examples=rule_examples)
 
     def chat_cmd(self, sess, scope='main'):
         tools, mode, deny = self.scope_tools(scope)
@@ -578,8 +933,9 @@ class Live:
                '--permission-mode', mode, '--allowedTools', *tools, '--disallowedTools', *DENIED_TOOLS, *deny,
                '--mcp-config', json.dumps(mcp_config),
                '--append-system-prompt', prompt]
-        if os.environ.get('FDE_LIVE_MODEL'):
-            cmd += ['--model', os.environ['FDE_LIVE_MODEL']]
+        model = getattr(self, 'model_override', '') or os.environ.get('FDE_LIVE_MODEL', '')
+        if model:
+            cmd += ['--model', model]
         if self.supports('--include-partial-messages'):
             cmd.append('--include-partial-messages')
         if self.supports('--permission-prompts'):
@@ -590,8 +946,9 @@ class Live:
     def agy_chat_cmd(self, sess, prompt_text, scope='main'):
         """Build an Antigravity CLI (`agy -p`) command for live chat."""
         cmd = [self.agy, '--output-format', 'stream-json', '--mode', 'accept-edits']
-        if os.environ.get('FDE_LIVE_AGY_MODEL'):
-            cmd += ['--model', os.environ['FDE_LIVE_AGY_MODEL']]
+        model = getattr(self, 'model_override', '') or os.environ.get('FDE_LIVE_AGY_MODEL', '')
+        if model:
+            cmd += ['--model', model]
         conv_id = sess.get('agy_conversation_id')
         if conv_id:
             cmd += ['--resume', conv_id]
@@ -645,6 +1002,8 @@ class Live:
     def _run_chat(self, text, scope='main'):
         prompt = self.context_line(scope) + '\n\n' + text
         reply, cost, error = '', None, None
+        steps, thinking_buf = [], []
+        t0 = time.time()
         backend = self.active_backend()
 
         def send(ev, d):
@@ -663,7 +1022,8 @@ class Live:
                     proc.stdin.close()
                 with self.lock:
                     self.chat_procs[scope] = proc
-                reply, cost, error, got_text = '', None, None, False
+                reply, cost, error, got_text, got_thinking = '', None, None, False, False
+                steps, thinking_buf = [], []
                 for line in proc.stdout:
                     try:
                         m = json.loads(line)
@@ -683,8 +1043,16 @@ class Live:
                                     reply += d
                                     got_text = True
                                     send('chat_delta', {'text': d})
+                            elif st_type in ('thinking', 'thought', 'reasoning'):
+                                d = su.get('text_delta') or su.get('text') or ''
+                                if d:
+                                    got_thinking = True
+                                    thinking_buf.append(d)
+                                    send('chat_thinking', {'text': d})
                             elif st_type not in ('', 'user_input') and su.get('state') == 'ACTIVE':
-                                send('chat_tool', {'name': su.get('tool_name') or st_type, 'detail': ''})
+                                tname = su.get('tool_name') or st_type
+                                steps.append({'name': tname, 'detail': ''})
+                                send('chat_tool', {'name': tname, 'detail': ''})
                         elif ev == 'result':
                             res = m.get('result') or {}
                             if res.get('conversation_id') and not sess.get('agy_conversation_id'):
@@ -701,18 +1069,32 @@ class Live:
                         self.save_session(sess, scope)
                     elif t == 'stream_event':
                         ev = m.get('event') or {}
+                        delta = ev.get('delta') or {}
                         if ev.get('type') == 'content_block_start' and (ev.get('content_block') or {}).get('type') == 'text' and reply:
                             reply += '\n\n'
                             send('chat_delta', {'text': '\n\n'})
-                        elif ev.get('type') == 'content_block_delta' and (ev.get('delta') or {}).get('type') == 'text_delta':
-                            d = ev['delta'].get('text', '')
+                        elif ev.get('type') == 'content_block_delta' and delta.get('type') == 'text_delta':
+                            d = delta.get('text', '')
                             reply += d
                             got_text = True
                             send('chat_delta', {'text': d})
+                        elif ev.get('type') == 'content_block_delta' and delta.get('type') == 'thinking_delta':
+                            d = delta.get('thinking', '')
+                            if d:
+                                got_thinking = True
+                                thinking_buf.append(d)
+                                send('chat_thinking', {'text': d})
                     elif t == 'assistant':
                         for block in (m.get('message') or {}).get('content') or []:
                             if block.get('type') == 'tool_use':
-                                send('chat_tool', {'name': block.get('name'), 'detail': tool_detail(block)})
+                                detail = tool_detail(block)
+                                steps.append({'name': block.get('name'), 'detail': detail})
+                                send('chat_tool', {'name': block.get('name'), 'detail': detail})
+                            elif block.get('type') == 'thinking' and not got_thinking:
+                                d = block.get('thinking') or ''
+                                if d:
+                                    thinking_buf.append(d)
+                                    send('chat_thinking', {'text': d})
                             elif block.get('type') == 'text' and not got_text:  # no partial messages support
                                 reply += ('\n\n' if reply else '') + block.get('text', '')
                                 send('chat_delta', {'text': block.get('text', '')})
@@ -748,9 +1130,18 @@ class Live:
             with self.lock:
                 stopped = self.chat_procs.get(scope) == 'stopped'
                 self.chat_procs.pop(scope, None)
-        text_out, parts = self.place_questions(split_questions(reply), scope)
+        reply_clean, answered_items = extract_answered(reply)
+        for ans in answered_items:
+            self.mark_question_answered(ans.get('question'), ans.get('evidence', ''), source='chat')
+        text_out, parts = self.place_questions(split_questions(reply_clean), scope)
         entry = {'role': 'assistant', 'text': text_out, 'at': now_iso(), 'cost': cost, 'scope': scope,
-                 'backend': backend, 'error': 'zatrzymane' if stopped else error, 'parts': parts}
+                 'backend': backend, 'error': 'zatrzymane' if stopped else error, 'parts': parts,
+                 'seconds': round(time.time() - t0, 1)}
+        if steps:
+            entry['steps'] = steps[:24]
+        thinking_txt = ''.join(thinking_buf).strip()
+        if thinking_txt:
+            entry['thinking'] = thinking_txt[:2500]
         self.append_jsonl(self.scope_file(scope, 'chat'), entry)
         self.hub.send('chat_done', entry)
         if scope == 'map' and not error:
@@ -808,8 +1199,15 @@ class Live:
                   '\n\nGAPS OF THE MODEL:\n' + ('\n'.join(f'- {g}' for g in gap_list) or '- none') +
                   f'\n\nRULES FOR ASKING (framework):\n{rules}\n\nCONTEXT (already analysed):\n{before or "-"}\n\nNEW TRANSCRIPT:\n{text}\n')
         t0 = time.time()
+        is_en = getattr(self, 'lang', 'pl') == 'en'
+        analysis_sys = ANALYSIS_PROMPT.format(
+            max_cards=3,
+            language='English' if is_en else 'Polish',
+            rule_examples=('"number without source", "brushed-off topic", "missing order step", "widen scope", "document", "concrete case over opinion"'
+                           if is_en else '"liczba bez źródła", "zbyty temat", "brakujący krok ścieżki", "poszerzenie", "dokument", "przypadek zamiast opinii"'),
+        )
         if backend == 'agy':
-            full_prompt = f'{ANALYSIS_PROMPT.format(max_cards=3)}\n\nReturn JSON matching the schema.\n\n{prompt}'
+            full_prompt = f'{analysis_sys}\n\nReturn JSON matching the schema.\n\n{prompt}'
             cmd = [self.agy, '--output-format', 'json', '--disable-slash-commands', '--effort', 'low',
                    '--json-schema', json.dumps(CARD_SCHEMA), '-p', full_prompt]
             if os.environ.get('FDE_LIVE_AGY_MODEL'):
@@ -832,7 +1230,7 @@ class Live:
             usage = inner.get('usage') or {}
         else:
             cmd = [self.claude, '-p', '--output-format', 'json', '--tools', '', '--no-session-persistence',
-                   '--model', self.analysis_model, '--system-prompt', ANALYSIS_PROMPT.format(max_cards=3)]
+                   '--model', self.analysis_model, '--system-prompt', analysis_sys]
             for flag, extra in (('--json-schema', [json.dumps(CARD_SCHEMA)]), ('--strict-mcp-config', []),
                                 ('--disable-slash-commands', []), ('--safe-mode', []), ('--effort', ['low'])):
                 if self.supports(flag):
@@ -855,12 +1253,18 @@ class Live:
             usage = {k: (res.get('usage') or {}).get(k) for k in
                      ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')}
         cards = self.add_cards((data.get('cards') or [])[:3], 'analysis', mmss(new[-1]['t1'] or new[-1]['t0']))
+        answered_now = []
+        for ans in (data.get('answered_questions') or [])[:5]:
+            if isinstance(ans, dict) and str(ans.get('question', '')).strip():
+                res_a = self.mark_question_answered(ans['question'], ans.get('evidence', ''), source='transcript')
+                if res_a:
+                    answered_now.append(res_a)
         mark_path.write_text(json.dumps({'spans': len(spans), 'at': now_iso(), 'cost_usd': cost_usd,
                                          'backend': backend, 'seconds': round(time.time() - t0, 1)}), encoding='utf-8')
         log = {'at': now_iso(), 'transcript': tf.name, 'new_spans': len(new), 'chars': len(text), 'cards': len(cards),
-               'backend': backend, 'cost_usd': cost_usd, 'usage': usage}
+               'answered': len(answered_now), 'backend': backend, 'cost_usd': cost_usd, 'usage': usage}
         self.append_jsonl(self.live / f'{self.day()}-analysis.jsonl', log)
-        return {'ok': True, 'cards': cards, 'cost_usd': cost_usd,
+        return {'ok': True, 'cards': cards, 'answered': answered_now, 'cost_usd': cost_usd,
                 'message': f'Analiza: {len(cards)} kart z {len(new)} nowych wypowiedzi.'}
 
     # ---------- watcher ----------
@@ -881,7 +1285,10 @@ class Live:
                    'other': self.signature([self.client / 'questions'], '*.md'),
                    'view': self.signature([self.client / 'view'], 'index.html')}
         if current['model'] != last['model']:
-            self.hub.send('stage', self.stage())
+            st = self.stage()
+            self.hub.send('stage', st)
+            self.hub.send('suggestions', self.suggested_questions(st))
+            self.hub.send('prompts', self.suggested_prompts(st))
             if self.render_map():
                 last['model'] = current['model']
                 current['view'] = self.signature([self.client / 'view'], 'index.html')
@@ -895,7 +1302,10 @@ class Live:
             self.hub.send('tabs', self.tabs())
         if current['other'] != last['other']:
             last['other'] = current['other']
-            self.hub.send('stage', self.stage())
+            st = self.stage()
+            self.hub.send('stage', st)
+            self.hub.send('suggestions', self.suggested_questions(st))
+            self.hub.send('prompts', self.suggested_prompts(st))
 
     def watch(self):
         last = {'model': None, 'tabs': None, 'other': None, 'view': None}
@@ -908,15 +1318,19 @@ class Live:
 
     def check_setup(self):
         try:
-            self.setup = [r for r in doctor.run_checks(self.repo) if not r['ok']]
+            self.setup = [r for r in doctor.run_checks(self.repo, lang=self.lang) if not r['ok']]
         except Exception as exc:  # never block the screen on the check itself
-            self.setup = [{'id': 'doctor', 'ok': False, 'level': 'warn', 'label': 'Sprawdzenie instalacji', 'fix': str(exc)[:200]}]
+            self.setup = [{'id': 'doctor', 'ok': False, 'level': 'warn', 'label': 'Setup check', 'fix': str(exc)[:200]}]
         self.hub.send('setup', self.setup)
 
     def state(self):
         tf = self.transcript_file()
+        st = self.stage()
         return {'client': self.cfg.get('name') or self.client.name, 'slug': self.client.name, 'folder': self.client_rel(),
-                'stage': self.stage(), 'tabs': self.tabs(), 'conversations': self.conversations(),
+                'language': self.lang, 'settings': self.get_settings(),
+                'stage': st, 'suggested_questions': self.suggested_questions(st),
+                'suggested_prompts': self.suggested_prompts(st),
+                'tabs': self.tabs(), 'conversations': self.conversations(),
                 'chat': self.chat_log(), 'cards': self.cards(),
                 'recording': self.recording, 'transcript': {'stamp': tf.stem if tf else None, 'spans': self.spans(tf)},
                 'busy': 'main' in self.busy_scopes(), 'busy_scopes': self.busy_scopes(), 'analysing': self.analysing,
@@ -927,10 +1341,30 @@ class Live:
 
 def tool_detail(block):
     i = block.get('input') or {}
-    for k in ('file_path', 'path', 'pattern', 'url', 'command'):
+    for k in ('query', 'name', 'section', 'node_id', 'file_path', 'path', 'pattern', 'url', 'command'):
         if i.get(k):
             return str(i[k])[:120]
+    if i.get('ids'):
+        return ', '.join(str(x) for x in i['ids'][:3])[:120]
     return ''
+
+
+def extract_answered(text):
+    """Strip ```fde-answered JSON blocks from a reply and return (clean_text, answered_list)."""
+    found = []
+
+    def _collect(m):
+        try:
+            raw = json.loads(m.group(1))
+        except json.JSONDecodeError:
+            return m.group(0)
+        for item in (raw if isinstance(raw, list) else [raw]):
+            if isinstance(item, dict) and str(item.get('question', '')).strip():
+                found.append({'question': str(item['question']).strip(), 'evidence': str(item.get('evidence', '')).strip()})
+        return ''
+
+    cleaned = re.sub(r'```fde-answered\s*\n(.*?)\n?```', _collect, text or '', flags=re.S)
+    return re.sub(r'\n{3,}', '\n\n', cleaned).strip(), found
 
 
 def split_questions(text):
@@ -1053,6 +1487,8 @@ def make_handler(app):
                 return self.send(200, app.state())
             if path == '/api/conversations':
                 return self.send(200, {'conversations': app.conversations()})
+            if path == '/api/settings':
+                return self.send(200, app.get_settings())
             if path == '/api/chat':
                 scope = dict(p.split('=', 1) for p in urlparse(self.path).query.split('&') if '=' in p).get('scope', 'main')
                 if not SCOPE_RE.match(scope):
@@ -1122,6 +1558,27 @@ def make_handler(app):
             u = urlparse(self.path)
             path, qs = u.path, dict(p.split('=', 1) for p in u.query.split('&') if '=' in p)
             try:
+                if path == '/api/questions/answer':
+                    b = self.json_body()
+                    question = str(b.get('question', '')).strip()
+                    answer = str(b.get('answer', '')).strip()
+                    card_id = b.get('card_id') or None
+                    scope = str(b.get('scope') or 'main')
+                    res = app.mark_question_answered(question, answer, source='manual', card_id=card_id)
+                    started = False
+                    if answer and b.get('send_to_chat', True):
+                        if app.lang == 'en':
+                            msg = (f'Answer to open question "{question}":\n{answer}\n\n'
+                                   'Record this as a graph-native source (review: proposed), propose matching Relate graph updates, '
+                                   'and mark this question answered in questions/*.md if listed.')
+                        else:
+                            msg = (f'Odpowiedź na otwarte pytanie „{question}”:\n{answer}\n\n'
+                                   'Zapisz to jako źródło w grafie Relate (review: proposed), zaproponuj aktualizację powiązanych węzłów/luk '
+                                   'i oznacz to pytanie jako odpowiedziane w questions/*.md.')
+                        started = app.start_chat(msg[:20000], False, scope)
+                    return self.send(200, {'ok': True, 'answered': res, 'started': started})
+                if path == '/api/settings':
+                    return self.send(200, app.update_settings(self.json_body()))
                 if path == '/api/conversations':
                     b = self.json_body()
                     return self.send(201, app.create_conversation(b.get('title'), b.get('description', '')))

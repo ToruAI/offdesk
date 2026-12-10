@@ -283,6 +283,66 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0][0], 'agy')
         self.assertIn('--json-schema', run.call_args.args[0])
 
+    def test_settings_update_persists_and_switches_language(self):
+        self.app.live = self.client
+        self.app.repo = self.client
+        self.app.lock = threading.RLock()
+        self.app.claude = 'claude'
+        self.app.agy = 'agy'
+        self.app.agent_backend = 'claude'
+        self.app.model_override = ''
+        self.app.analysis_auto = True
+        self.app.analysis_interval = 3
+        self.app.cfg = {'name': 'Demo'}
+        with patch.object(self.app, 'render_map', return_value=True) as rmap, \
+             patch.object(self.app, 'check_setup'), \
+             patch.object(self.app, 'stage', return_value={'stage': 'start', 'sentence': 'Stage: start'}):
+            updated = self.app.update_settings({
+                'language': 'en',
+                'agent_backend': 'agy',
+                'model': 'gemini-4-neon',
+                'analysis_auto': False,
+                'analysis_interval': 5,
+            })
+        self.assertEqual(updated['language'], 'en')
+        self.assertEqual(updated['agent_backend'], 'agy')
+        self.assertEqual(updated['model'], 'gemini-4-neon')
+        self.assertFalse(updated['analysis_auto'])
+        self.assertEqual(updated['analysis_interval'], 5)
+        self.assertNotIn('elevenlabs_key', updated)
+        self.assertTrue(rmap.called)
+        persisted = json.loads((self.client / 'settings.json').read_text(encoding='utf-8'))
+        self.assertEqual(persisted['language'], 'en')
+        self.assertEqual(persisted['agent_backend'], 'agy')
+
+    def test_suggested_questions_reads_prepared_and_gaps(self):
+        qdir = self.client / 'questions'
+        qdir.mkdir(parents=True, exist_ok=True)
+        (qdir / '2026-12-12-visit.md').write_text(
+            '# Visit\n\n### 1. How many bids per month?\n- **Why:** Missing frequency.\n\n'
+            '### 2. Who approves margins?\n- **Closes gap:** Owner unknown.\n',
+            encoding='utf-8',
+        )
+        self.app.lang = 'en'
+        items = self.app.suggested_questions({'stage': 'before-visit', 'pending_questions': 'questions/2026-12-12-visit.md'})
+        self.assertGreaterEqual(len(items), 2)
+        self.assertEqual(items[0]['text'], 'How many bids per month?')
+        self.assertEqual(items[0]['why'], 'Missing frequency.')
+        self.assertEqual(items[0]['source'], 'prepared')
+        self.assertEqual(items[1]['text'], 'Who approves margins?')
+        self.assertEqual(items[1]['why'], 'Owner unknown.')
+        # Marking a question answered removes it from the open queue; fde-answered blocks parse cleanly
+        self.app.live = self.client
+        self.app.lock = threading.RLock()
+        self.app.mark_question_answered('How many bids per month?', answer='28 bids', source='manual')
+        remaining = [q['text'] for q in self.app.suggested_questions({'stage': 'before-visit', 'pending_questions': 'questions/2026-12-12-visit.md'})]
+        self.assertNotIn('How many bids per month?', remaining)
+        self.assertIn('Who approves margins?', remaining)
+        clean, found = server.extract_answered('Got it.\n\n```fde-answered\n[{"question": "Who approves margins?", "evidence": "Elena approves"}]\n```')
+        self.assertEqual(clean, 'Got it.')
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]['question'], 'Who approves margins?')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -242,13 +242,12 @@
     <div class="p-head"><div><h2>${esc(P.path_label || 'Process map')}</h2><p>${esc(P.path_sub || '')}</p></div>
     <div class="p-legend"><span><i></i>${esc(U.types.process || 'element')}</span>${WORK ? `<span><i class="prop"></i>${esc(U.proposed)}</span><span><i class="gap"></i>${esc(U.gaps_label || 'gap')}</span>` : ''}</div></div>
     ${S > 4 ? `<div class="p-nav"><button type="button" class="p-nav-btn" id="pLeft" aria-label="Przewiń w lewo">‹</button><div class="p-pills">${stepPills}</div><button type="button" class="p-nav-btn" id="pRight" aria-label="Przewiń w prawo">›</button></div>` : ''}
-    <div class="p-board-wrap" id="pWrap"><div class="p-board" id="pBoard" style="grid-template-columns:144px repeat(${COLS},${colWidth});min-width:${144 + COLS * 172}px">${parts.join('')}</div><svg class="p-wires" id="pWires" aria-hidden="true"></svg></div>
+    <div class="p-board-wrap" id="pWrap"><div class="p-board" id="pBoard" style="grid-template-columns:144px repeat(${COLS},${colWidth});min-width:${144 + COLS * 172}px">${parts.join('')}</div></div>
     ${topHtml || solHtml ? `<section class="p-brief">${topHtml}${solHtml}</section>` : ''}
   </div><aside class="p-drawer" id="pDrawer" hidden></aside>`;
 
   const wrap = document.getElementById('pWrap');
   const board = document.getElementById('pBoard');
-  const wires = document.getElementById('pWires');
   const drawer = document.getElementById('pDrawer');
 
   // Horizontal navigation buttons, quick step jump pills, and drag-to-pan on empty board space
@@ -281,37 +280,6 @@
     const out = new Set();
     for (const nb of adj.get(ref) || []) out.add(nb.id);
     return [...out].filter((x) => x !== ref);
-  }
-
-  function drawWires() {
-    wires.innerHTML = '';
-    if (!selected || !onBoard.has(selected) || host.hidden) return;
-    const hits = new Set(relatedIds(selected));
-    const box = board.getBoundingClientRect();
-    if (box.width < 10) return;
-    wires.setAttribute('width', box.width);
-    wires.setAttribute('height', box.height);
-    wires.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
-    const src = board.querySelector(`[data-ref="${CSS.escape(selected)}"]`);
-    if (!src) return;
-    const a = src.getBoundingClientRect();
-    const ax = a.left + Math.min(a.width / 2, 70) - box.left;
-    const isProb = byId.get(selected)?.type === 'problem';
-    let svg = '';
-    const seen = new Set();
-    board.querySelectorAll('[data-ref]').forEach((el) => {
-      const r = el.dataset.ref;
-      if (!hits.has(r) || el.classList.contains('cont') || seen.has(r)) return;
-      seen.add(r);
-      const b = el.getBoundingClientRect();
-      const below = b.top >= a.bottom - 2;
-      const sy = (below ? a.bottom : a.top) - box.top;
-      const by = (below ? b.top : b.bottom) - box.top;
-      const bx = b.left + Math.min(b.width / 2, 70) - box.left;
-      const mid = (sy + by) / 2;
-      svg += `<path class="${isProb ? '' : 'sel'}" d="M${ax},${sy} C${ax},${mid} ${bx},${mid} ${bx},${by}"/>`;
-    });
-    wires.innerHTML = svg;
   }
 
   const quotes = (list) => (list || []).map((s) => `<blockquote>„${esc(s.quote)}”<small>${esc(s.name)}</small></blockquote>`).join('');
@@ -357,7 +325,6 @@
     selected = null;
     board.classList.remove('focus');
     board.querySelectorAll('.self,.hit').forEach((el) => el.classList.remove('self', 'hit'));
-    wires.innerHTML = '';
     drawer.hidden = true;
     host.classList.remove('drawer-open');
   }
@@ -374,8 +341,6 @@
     openDrawer(ref);
     const el = board.querySelector(`[data-ref="${CSS.escape(ref)}"]`);
     if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    requestAnimationFrame(drawWires);
-    setTimeout(drawWires, 220);
   }
 
   host.addEventListener('click', (ev) => {
@@ -399,8 +364,5 @@
     if (selected && !ev.target.closest('#pDrawer')) clear();
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && selected && !host.hidden) clear(); });
-  window.addEventListener('resize', drawWires);
-  window.addEventListener('fde:tab', (ev) => { if (ev.detail?.name === 'process') requestAnimationFrame(drawWires); });
   window.addEventListener('fde:process-select', (ev) => { if (ev.detail?.id) select(ev.detail.id); });
-  new ResizeObserver(drawWires).observe(board);
 })();

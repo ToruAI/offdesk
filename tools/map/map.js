@@ -602,7 +602,48 @@
     paint();
   });
   $('find').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && lockedFocus) { const first = [...lockedFocus.ids][0]; if (first) select(first); } });
-  $('fit').addEventListener('click', fit);
+  const zoomBy = (factor) => {
+    const r = stage.getBoundingClientRect();
+    const mx = r.width / 2, my = r.height / 2;
+    const k = Math.min(3.5, Math.max(0.18, view.k * factor));
+    view = { k, x: mx - (mx - view.x) * (k / view.k), y: my - (my - view.y) * (k / view.k) };
+    touched = true;
+    apply();
+  };
+  $('zoomIn')?.addEventListener('click', () => zoomBy(1.28));
+  $('zoomOut')?.addEventListener('click', () => zoomBy(1 / 1.28));
+  $('fit').addEventListener('click', () => { select(null); fit(); });
+
+  // Gaps category filter + Ask in chat / copy action + direct jump to Process map from Problem cards
+  document.querySelectorAll('[data-proc-node]').forEach((b) => b.addEventListener('click', () => {
+    if (window.__FDE_VIEW__) window.__FDE_VIEW__.selectOnProcess(b.dataset.procNode);
+  }));
+  document.querySelectorAll('[data-gcat]').forEach((b) => b.addEventListener('click', () => {
+    const cat = b.dataset.gcat;
+    document.querySelectorAll('[data-gcat]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.gcat === cat)));
+    document.querySelectorAll('.gap-card').forEach((card) => {
+      let visible = 0;
+      card.querySelectorAll('.gap-row').forEach((row) => {
+        const show = cat === 'all' || row.dataset.cat === cat;
+        row.hidden = !show;
+        if (show) visible += 1;
+      });
+      card.hidden = visible === 0;
+      const cnt = card.querySelector('.gap-cnt');
+      if (cnt) cnt.textContent = String(visible);
+    });
+  }));
+  document.querySelectorAll('[data-ask]').forEach((b) => b.addEventListener('click', () => {
+    const text = b.dataset.ask || '';
+    if (window.self !== window.top) {
+      window.parent.postMessage({ fde: 'ask', text }, '*');
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => {});
+      const prev = b.textContent;
+      b.textContent = '✓';
+      setTimeout(() => { b.textContent = prev; }, 1200);
+    }
+  }));
 
   // ---------- interactive legend ----------
   function renderLegend() {
@@ -640,10 +681,7 @@
     open,
     selectOnMap(id) {
       open('map');
-      let changed = false;
-      if ($('filter').value !== 'all') { $('filter').value = 'all'; changed = true; }
-      if (hiddenGroups.size) { hiddenGroups.clear(); renderLegend(); changed = true; }
-      if (changed) draw();
+      if (hiddenGroups.size) { hiddenGroups.clear(); renderLegend(); draw(); }
       select(id);
     },
     selectOnProcess(id) { open('process'); window.dispatchEvent(new CustomEvent('fde:process-select', { detail: { id } })); },
@@ -656,35 +694,12 @@
   }
 
   function draw() {
-    const structure = $('structure').getAttribute('aria-pressed') === 'true';
-    sectioned = $('layout')?.getAttribute('aria-pressed') === 'true';
-    let baseEdges = everyEdge.filter((e) => structure || !e.weak);
+    sectioned = false;
+    let baseEdges = everyEdge.filter((e) => !e.weak);
     if (!baseEdges.length) baseEdges = everyEdge;
 
-    const f = $('filter')?.value || 'all';
     const vis = (n) => !hiddenGroups.has(sectionOf(n));
-    let keepIds;
-    if (f === 'all') {
-      keepIds = new Set(linkedNodes.filter(vis).map((n) => n.id));
-    } else {
-      let seeds = [];
-      if (f === 'top3') seeds = linkedNodes.filter((n) => n.type === 'problem').sort(problemRank).slice(0, 3);
-      else if (f === 'problem') seeds = linkedNodes.filter((n) => n.type === 'problem');
-      else if (f === 'process') seeds = linkedNodes.filter((n) => n.category === 'process');
-      else if (f === 'person') seeds = linkedNodes.filter((n) => n.category === 'person' || n.category === 'department');
-      else if (f === 'system') seeds = linkedNodes.filter((n) => n.category === 'system' || n.type === 'DataSource');
-      keepIds = new Set(seeds.map((n) => n.id));
-      baseEdges.forEach((e) => { if (keepIds.has(e.s) || keepIds.has(e.t)) { keepIds.add(e.s); keepIds.add(e.t); } });
-      if (f === 'top3') {
-        const hop1 = new Set(keepIds);
-        baseEdges.forEach((e) => {
-          if ((hop1.has(e.s) && byId.get(e.s)?.category === 'process') || (hop1.has(e.t) && byId.get(e.t)?.category === 'process')) {
-            keepIds.add(e.s); keepIds.add(e.t);
-          }
-        });
-      }
-      keepIds = new Set([...keepIds].filter((id) => vis(byId.get(id))));
-    }
+    const keepIds = new Set(linkedNodes.filter(vis).map((n) => n.id));
 
     const problemNodes = linkedNodes.filter((n) => n.type === 'problem' && keepIds.has(n.id));
     const entityNodes = linkedNodes.filter((n) => n.type !== 'problem' && keepIds.has(n.id));
@@ -693,26 +708,13 @@
 
     buildScene(entityNodes, entityEdges, problemNodes, baseEdges);
     $('nothing').hidden = items.length > 0;
-    if (items.length) {
-      if (sectioned) layoutColumns();
-      else layoutProcessBackbone();
-    }
+    if (items.length) layoutProcessBackbone();
     items.forEach(placeItem);
     drawEdges.forEach(routeEdge);
     select(null);
     fit();
   }
 
-  $('structure').hidden = !everyEdge.some((e) => e.weak);
-  $('structure').addEventListener('click', () => {
-    $('structure').setAttribute('aria-pressed', String($('structure').getAttribute('aria-pressed') !== 'true'));
-    draw();
-  });
-  $('layout')?.addEventListener('click', () => {
-    $('layout').setAttribute('aria-pressed', String($('layout').getAttribute('aria-pressed') !== 'true'));
-    draw();
-  });
-  $('filter')?.addEventListener('change', draw);
   renderLegend();
   draw();
   new ResizeObserver(() => { if (!touched) fit(); }).observe(stage);

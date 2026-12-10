@@ -1,129 +1,225 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="fde-token" content="{{TOKEN}}">
-<title>FDE na żywo</title>
+<title>FDE Live</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <div class="app">
-  <header class="top">
-    <button class="nav-burger" id="navBurger" type="button" aria-label="Pokaż listę zakładek" aria-controls="tabs" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-    <div class="brand">
-      <img class="logo-img" src="/static/logo.svg" alt="ToruAI" width="96" height="32">
-      <div class="brand-text"><span class="eyebrow">FDE · na żywo</span>
-      <h1 id="client">…</h1></div>
-    </div>
-    <span class="stage" id="stage" title="">…</span>
-    <div class="recbox">
-      <label class="consent" id="consentBox"><input type="checkbox" id="consent"> <span class="long">rozmówcy zgodzili się na nagranie</span><span class="short">zgoda na nagranie</span></label>
-      <select class="audio-mode" id="audioMode" aria-label="Źródło dźwięku" title="Źródło dźwięku do nagrania i transkrypcji">
-        <option value="mic">Mikrofon</option>
-        <option value="call">Call: mikrofon + komputer</option>
-        <option value="mic-raw">Mikrofon (bez echa)</option>
-      </select>
-      <button class="rec off" id="rec" type="button" disabled aria-pressed="false"><i></i><span id="clock">00:00:00</span><span id="recLabel">nagrywaj</span></button>
-    </div>
-    <div class="spacer"></div>
-    <div class="analysis">
-      <label class="toggle"><input type="checkbox" id="auto" checked> <span class="long">analiza na żywo co</span><span class="short">analiza co</span>
-        <select id="interval" aria-label="co ile minut"><option>2</option><option selected>3</option><option>5</option><option>10</option></select> min</label>
-      <button class="btn" id="analyze" type="button">Analizuj teraz</button>
-    </div>
+  <header class="mobile-bar">
+    <button class="nav-burger" id="navBurger" type="button" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+    <span class="mobile-client" id="clientMobile">…</span>
+    <button class="btn small" id="mobileTransBtn" type="button" data-i18n="tab_trans">Transcript</button>
   </header>
+
   <div class="setup" id="setup" role="status" hidden></div>
 
   <div class="main">
-    <nav class="side-nav" id="tabs" role="tablist" aria-label="Zakładki">
-      <div class="nav-top"><button class="nav-search" id="openPalette" type="button" title="Szukaj zakładki (⌘K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="lbl">Szukaj…</span><kbd class="lbl">⌘K</kbd></button>
-        <button class="nav-collapse" id="navCollapse" type="button" title="Zwiń pasek" aria-label="Zwiń pasek">«</button></div>
-      <p class="nav-h"><span class="lbl">Praca</span></p>
-      <button class="tab" role="tab" data-p="chat" aria-selected="true" title="Agent"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="lbl">Agent</span></button>
-      <button class="tab only-phone" role="tab" data-p="trans" aria-selected="false" title="Transkrypcja"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="lbl">Transkrypcja</span></button>
-      <button class="tab" role="tab" data-p="map" aria-selected="false" title="Mapa firmy"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="8" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 7l7.5 1M7 8l2 7.5M16.5 10l-5 6" stroke="currentColor" stroke-width="2"/></svg></span><span class="lbl">Mapa firmy</span></button>
-      <p class="nav-h"><span class="lbl">Widoki</span></p>
-      <div id="agentTabs" class="agent-tabs"></div>
-      <button class="tab add" role="tab" data-p="new" aria-selected="false" title="Nowy widok"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="lbl">Nowy widok</span></button>
-    </nav>
-    <section class="work">
-
-      <div class="pane pane-chat" data-pane="chat">
-        <div class="conv-bar" id="convBar">
-          <label class="sr-only" for="convSelect">Aktywna rozmowa</label>
-          <select id="convSelect" class="conv-select" aria-label="Aktywna rozmowa"></select>
-          <span class="conv-desc" id="convDesc"></span>
-          <button class="btn small" id="editConvBtn" type="button" title="Edytuj tytuł lub opis rozmowy">Opis</button>
-          <button class="btn small primary" id="newConvBtn" type="button">+ Nowa rozmowa</button>
+    <aside class="side-nav" id="sidebar" aria-label="Workspace navigation">
+      <div class="side-brand">
+        <div class="brand-row">
+          <img class="logo-img" src="/static/logo.svg" alt="ToruAI" width="68" height="23">
+          <button class="nav-collapse" id="navCollapse" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">«</button>
         </div>
-        <form class="conv-form" id="convForm" hidden>
-          <input id="convTitleInput" type="text" placeholder="Nazwa rozmowy (opcjonalnie — domyślnie z 1. wiadomości)" maxlength="120">
-          <input id="convDescInput" type="text" placeholder="Krótki opis / kontekst rozmowy (opcjonalnie)" maxlength="500">
-          <div class="conv-form-acts">
-            <button class="btn small primary" id="convSaveBtn" type="submit">Zapisz</button>
-            <button class="btn small" id="convCancelBtn" type="button">Anuluj</button>
-          </div>
-        </form>
-        <div class="chat-scroll" id="chatScroll">
-        <div class="chat" id="chat">
-          <div class="welcome" id="welcome">
-            <p class="eyebrow">Etap pracy</p>
-            <p id="welcomeStage" class="welcome-stage"></p>
-            <p class="muted">Agent pracuje na całym folderze klienta: modelu, pytaniach i widokach.</p>
-            <div class="sugg" id="welcomeSugg"></div>
-          </div>
-        </div>
+        <div class="brand-meta">
+          <h1 id="client">…</h1>
         </div>
       </div>
 
-      <div class="pane" data-pane="trans" hidden><div class="lines" id="linesPhone"></div></div>
+      <nav class="side-views" id="tabs" role="tablist" aria-label="Views">
+        <button class="nav-item ttab" role="tab" data-p="chat" aria-selected="true" title="Agent">
+          <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 4V6Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+          <span class="lbl" data-i18n="tab_chat">Agent</span>
+        </button>
+        <button class="nav-item ttab" role="tab" data-p="map" aria-selected="false" title="Company map">
+          <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8.4 10.8 15.6 7.2M8.4 13.2 15.6 16.8" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span class="lbl" data-i18n="tab_map">Company map</span>
+        </button>
+        <div id="agentTabs" class="side-agent-tabs"></div>
+      </nav>
+
+      <div class="side-divider"></div>
+
+      <div class="conv-tools">
+        <button class="btn primary new-conv-btn" id="newConvBtn" type="button" title="New conversation"><span class="ic">+</span><span class="lbl" id="newConvLbl">New conversation</span></button>
+        <button class="nav-search" id="openPalette" type="button" title="Quick search (⌘K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="lbl" id="searchLbl">Search…</span><kbd class="lbl">⌘K</kbd></button>
+      </div>
+
+      <p class="nav-h"><span class="lbl" id="histLbl">Conversations</span></p>
+      <div class="conv-list" id="convList" role="listbox" aria-label="Conversations"></div>
+
+      <div class="nav-foot">
+        <button class="nav-foot-icon" id="openSettings" type="button" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="lang-pill" id="quickLang" type="button" title="Switch language (EN / PL)">EN</button>
+      </div>
+    </aside>
+
+    <section class="work">
+      <div class="pane pane-chat" data-pane="chat">
+        <div class="q-bar" id="qBar" hidden>
+          <div class="q-bar-head">
+            <span class="q-bar-title"><span id="qBarTitle">Open questions</span> <span class="q-bar-cnt" id="qBarCnt">0</span></span>
+            <button type="button" class="q-arrow q-fold" id="qToggle" aria-expanded="true" title="Collapse/expand questions">▾</button>
+          </div>
+          <div class="q-carousel" id="qCarousel">
+            <button type="button" class="q-side-btn" id="qPrev" aria-label="Previous questions">‹</button>
+            <div class="q-grid" id="qGrid"></div>
+            <button type="button" class="q-side-btn" id="qNext" aria-label="Next questions">›</button>
+          </div>
+        </div>
+        <form class="conv-form" id="convForm" hidden>
+          <input id="convTitleInput" type="text" maxlength="120" placeholder="Conversation title (optional)">
+          <input id="convDescInput" type="text" maxlength="500" placeholder="Short description / context (optional)">
+          <div class="conv-form-acts">
+            <button class="btn small primary" id="convSaveBtn" type="submit">Save</button>
+            <button class="btn small" id="convCancelBtn" type="button">Cancel</button>
+          </div>
+        </form>
+        <div class="chat-scroll" id="chatScroll">
+          <div class="chat" id="chat">
+            <div class="welcome" id="welcome">
+              <div class="welcome-head">
+                <h2 class="welcome-title" id="welcomeTitle">How can I help?</h2>
+                <p class="welcome-sub" id="welcomeSub">Pick a topic from the Relate graph or ask anything below</p>
+              </div>
+              <div class="welcome-qs" id="welcomePrompts"></div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div class="pane pane-frame pane-map" data-pane="map" hidden>
-        <div class="frame-wrap"><iframe id="mapFrame" title="Mapa firmy" sandbox="allow-scripts" src="about:blank"></iframe></div>
+        <div class="frame-wrap"><iframe id="mapFrame" title="Company map" sandbox="allow-scripts" src="about:blank"></iframe></div>
       </div>
 
       <div id="agentPanes"></div>
 
-      <div class="pane" data-pane="new" hidden>
-        <div class="newtab">
-          <h3>Nowy widok</h3>
-          <p>Napisz w czacie, co chcesz zobaczyć. Agent zrobi z tego zakładkę z danych w modelu firmy i zapisze ją w folderze klienta (<code>view/tabs/</code>). Widok poprawisz potem przyciskiem „Zmień widok”. Każda liczba ma cytat i oznaczenie: powiedziane albo dokument.</p>
-          <div class="sugg" id="newSugg">
-            <button type="button">Pokaż ścieżkę zamówienia</button>
-            <button type="button">Porównaj trzy największe problemy</button>
-            <button type="button">Pokaż, kto decyduje o czym</button>
-            <button type="button">Pokaż, czego jeszcze nie wiemy</button>
-          </div>
-        </div>
-      </div>
-
       <form class="composer" id="form">
-        <label for="msg" class="sr-only">Wiadomość do agenta</label>
-        <textarea id="msg" rows="2" placeholder="Napisz do agenta, wklej notatkę albo poproś o zakładkę („pokaż …”)" autocomplete="off"></textarea>
+        <label for="msg" class="sr-only">Message to agent</label>
+        <textarea id="msg" rows="2" autocomplete="off"></textarea>
         <div class="composer-row">
-          <span class="hint" id="hint">Enter wysyła, Shift+Enter nowa linia</span>
-          <label class="agent-pick" id="agentPick" hidden>Agent:
-            <select id="agentBackend" aria-label="Backend agenta"></select>
-          </label>
-          <button class="btn" id="stop" type="button" hidden>Zatrzymaj</button>
-          <button class="btn primary" id="send" type="submit">Wyślij</button>
+          <span class="hint" id="hint"></span>
+          <button class="btn ghost small" id="editConvBtn" type="button" title="Rename or describe this conversation">✎ <span id="editConvLbl">Topic</span></button>
+          <span class="agent-badge" id="agentBadge" hidden></span>
+          <button class="btn" id="stop" type="button" hidden>Stop</button>
+          <button class="btn primary" id="send" type="submit">Send</button>
         </div>
       </form>
     </section>
 
     <aside class="live" id="live">
-      <button class="live-strip" id="liveShow" type="button" title="Pokaż transkrypcję na żywo" aria-label="Pokaż transkrypcję na żywo"><span class="dot" aria-hidden="true"></span><span class="vt">Transkrypcja</span><span aria-hidden="true">⟨</span></button>
-      <h2>Transkrypcja na żywo <small id="sttStatus">gotowa</small><button class="live-hide" id="liveHide" type="button" title="Schowaj transkrypcję" aria-label="Schowaj transkrypcję">⟩</button></h2>
+      <button class="live-strip" id="liveShow" type="button" title="Show live transcript" aria-label="Show live transcript"><span class="dot" aria-hidden="true"></span><span class="vt" id="liveStripLbl">Transcript</span><span aria-hidden="true">⟨</span></button>
+      <h2><span id="liveTitle">Live transcript</span> <small id="sttStatus">ready</small><button class="live-hide" id="liveHide" type="button" title="Hide transcript" aria-label="Hide transcript">⟩</button></h2>
+      <div class="rec-deck">
+        <div class="rec-source">
+          <svg class="src-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          <select class="audio-mode" id="audioMode" aria-label="Audio source">
+            <option value="mic">Mic</option>
+            <option value="call">Call: mic + PC</option>
+            <option value="mic-raw">Mic (no AEC)</option>
+          </select>
+        </div>
+        <div class="rec-acts">
+          <button class="rec off" id="rec" type="button" aria-pressed="false">
+            <svg class="rec-mic-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span class="rec-stop-ic" aria-hidden="true"></span>
+            <span id="recLabel">record</span>
+            <span id="clock">00:00:00</span>
+          </button>
+          <button class="btn analyze-btn" id="analyze" type="button" title="Analyze transcript now">✦ <span id="analyzeLbl">Analyze</span></button>
+        </div>
+      </div>
       <div class="lines" id="lines"></div>
-      <div class="foot" id="liveFoot">Zapis idzie do <code>raw/live/</code> w folderze klienta. Podział na osoby zrobi skill transcribe po spotkaniu z pełnego nagrania.</div>
+      <div class="foot" id="liveFoot"></div>
     </aside>
   </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <div class="palette" id="palette" hidden role="dialog" aria-modal="true" aria-label="Przejdź do zakładki">
-    <div class="pal-box"><input id="palInput" type="text" placeholder="Przejdź do… agent, mapa, widok" autocomplete="off" aria-controls="palList"><ul id="palList" role="listbox"></ul>
-    <p class="pal-foot">↑↓ wybór · Enter otwiera · Esc zamyka</p></div>
+
+  <div class="palette" id="palette" hidden role="dialog" aria-modal="true" aria-label="Quick search">
+    <div class="pal-box"><input id="palInput" type="text" autocomplete="off" aria-controls="palList"><ul id="palList" role="listbox"></ul>
+    <p class="pal-foot" id="palFoot">↑↓ navigate · Enter open · Esc close</p></div>
+  </div>
+
+  <div class="modal" id="answerModal" hidden role="dialog" aria-modal="true" aria-labelledby="ansTitle">
+    <div class="modal-box ans-box">
+      <header class="modal-head">
+        <h3 id="ansTitle">Answer question</h3>
+        <button class="btn ghost small" id="closeAnswer" type="button" aria-label="Close">×</button>
+      </header>
+      <form class="modal-body" id="answerForm">
+        <div class="ans-q-wrap">
+          <p class="ans-q" id="ansQuestion"></p>
+          <p class="ans-why" id="ansWhy" hidden></p>
+        </div>
+        <div class="ans-dictate-row">
+          <button type="button" class="btn small ans-mic" id="ansMic"><span class="mic-dot"></span><span id="ansMicLbl">Dictate with mic</span></button>
+          <span class="ans-mic-status" id="ansMicStatus"></span>
+        </div>
+        <textarea id="ansText" rows="4" placeholder="Type or dictate the answer…"></textarea>
+        <div class="modal-foot">
+          <button class="btn ghost small" id="ansJustClose" type="button">Mark answered only</button>
+          <span class="spacer-flex"></span>
+          <button class="btn" id="cancelAnswer" type="button">Cancel</button>
+          <button class="btn primary" id="submitAnswer" type="submit">Save &amp; update graph</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="settingsModal" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="modal-box">
+      <header class="modal-head">
+        <h3 id="setTitle">Settings</h3>
+        <button class="btn ghost small" id="closeSettings" type="button" aria-label="Close">×</button>
+      </header>
+      <form class="modal-body" id="settingsForm">
+        <div class="set-row">
+          <label id="setLangLbl">Interface language</label>
+          <div class="seg" id="setLangSeg">
+            <button type="button" data-lang="en">English</button>
+            <button type="button" data-lang="pl">Polski</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <label for="setAgent" id="setAgentLbl">Agent CLI backend</label>
+          <select id="setAgent"></select>
+        </div>
+        <div class="set-row">
+          <label for="setModel" id="setModelLbl">Model override (optional)</label>
+          <input id="setModel" type="text" placeholder="default">
+        </div>
+        <div class="set-row">
+          <label id="setAnalysisLbl">Live transcript analysis</label>
+          <div class="set-inline">
+            <label class="chk"><input type="checkbox" id="auto" checked> <span id="setAutoLbl">auto every</span></label>
+            <select id="interval"><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option><option value="10">10</option></select>
+            <span id="setMinLbl">min</span>
+          </div>
+        </div>
+        <div class="set-row">
+          <label for="setElevenKey" id="setKeyLbl">ElevenLabs API key <span class="key-pill" id="keyStatus"></span></label>
+          <input id="setElevenKey" type="password" autocomplete="new-password" placeholder="sk_… (leave blank to keep current)">
+          <small class="muted" id="setKeyHint">Saved locally in ~/.claude/.env (chmod 600). Never printed or sent to the browser.</small>
+        </div>
+        <div class="set-row">
+          <label id="setFolderLbl">Client workspace folder</label>
+          <code class="folder-val" id="setFolder"></code>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" id="cancelSettings" type="button">Cancel</button>
+          <button class="btn primary" id="saveSettings" type="submit">Save settings</button>
+        </div>
+      </form>
+    </div>
   </div>
 </div>
 <script type="module" src="/static/app.js"></script>

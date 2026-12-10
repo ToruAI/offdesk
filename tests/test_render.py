@@ -242,12 +242,15 @@ class GraphCLIContract(unittest.TestCase):
             nodes, _, document = self.html(mode)
             self.assertIn('data-view="process"', document)
             self.assertIn('id="process"', document)
-            self.assertIn('id="layout"', document)
-            self.assertIn('id="filter"', document)
-            self.assertIn('value="top3"', document)
+            self.assertNotIn('id="layout"', document)
+            self.assertNotIn('id="filter"', document)
+            self.assertNotIn('id="structure"', document)
+            self.assertIn('id="zoomIn"', document)
+            self.assertIn('id="zoomOut"', document)
             self.assertEqual(nodes[self.process]['journey_step'], 1)
             if mode == 'work':
                 self.assertEqual(nodes[self.problem]['loss_low'], 987654)
+                self.assertIn('data-ask=', document)
 
 
 if __name__ == '__main__':
