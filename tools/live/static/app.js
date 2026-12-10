@@ -295,7 +295,8 @@ function md(src) {
   return out.join('');
 }
 const visibleText = (t) => String(t || '').replace(/```fde-question\s*\n([\s\S]*?)```/g, (block, json) => {
-  try { return [].concat(JSON.parse(json)).map((q) => `\n\n**„${q.text}”**\n\n`).join(''); } catch { return block; }
+  const qWrap = (t) => (S.lang === 'en' ? `“${t}”` : `„${t}”`);
+  try { return [].concat(JSON.parse(json)).map((q) => `\n\n**${qWrap(q.text)}**\n\n`).join(''); } catch { return block; }
 }).replace(/```fde-answered\s*\n([\s\S]*?)```/g, '').replace(/```fde-(?:question|answered)(?![\s\S]*```)[\s\S]*$/, '').trim();
 
 // ---------- sidebar view navigation ----------
@@ -965,7 +966,8 @@ function fillCard(d, c) {
     : (c.kind === 'note'
       ? `<span class="acts"><button class="card-act" data-s="skipped" type="button">${esc(L.btnHide)}</button></span>`
       : `<span class="acts">${c.state === 'later' ? `<span class="state">${esc(label)}</span>` : ''}<button class="card-act ok" data-s="asked" type="button">✓ ${esc(L.btnAsked)}</button><button class="card-act" data-s="later" type="button">${esc(L.btnLater)}</button><button class="card-act dim" data-s="skipped" type="button" title="${esc(L.btnSkip)}">×</button></span>`);
-  d.innerHTML = `<div class="card-top"><span class="kind"><i class="kdot"></i>${esc(meta)}</span>${acts}</div><div class="q">${c.kind === 'question' ? `„${esc(c.text)}”` : esc(c.text)}</div>${c.why ? `<div class="why">${esc(c.why)}</div>` : ''}`;
+  const qTxt = c.kind === 'question' ? (S.lang === 'en' ? `“${esc(c.text)}”` : `„${esc(c.text)}”`) : esc(c.text);
+  d.innerHTML = `<div class="card-top"><span class="kind"><i class="kdot"></i>${esc(meta)}</span>${acts}</div><div class="q">${qTxt}</div>${c.why ? `<div class="why">${esc(c.why)}</div>` : ''}`;
 }
 chat.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-s]'); if (!b) return;

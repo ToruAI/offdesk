@@ -74,14 +74,15 @@ LIVE_PROMPT = """You are the FDE's agent behind the local live screen (tools/liv
 Client folder: {client} (relative to the working directory). Follow AGENTS.md and the fde skill.
 
 - Each message starts with a line [ekran: ...] with the current stage (render.py --stage), whether recording is on, and the live transcript file. Use the stage: start -> the interview from guidelines/start.md, one short question per message; before-visit or a visit in progress -> questions per guidelines/first-visit.md (visit 1: walk one order from inquiry to payment) or guidelines/questions.md (later visits: missing numbers, documents, widen); after-visit -> guidelines/after-visit.md.
-- Answer in {language}, short: the FDE may be in the middle of a conversation.
+- Answer directly and concisely in {language} — the FDE may be in the middle of a conversation.
+- NEVER narrate your internal process, tool calls, or edits in the reply (do not say "I checked the graph", "I read the question file", "I changed the wording of question 1 because...", or list what you did). The UI already exposes tool steps in a collapsible drawer; the reply itself must contain ONLY the direct answer. Only note an action briefly if the user explicitly asked you to modify data.
 - A question the FDE should ask the client now goes in its own fenced block, one per question:
 ```fde-question
-{{"text": "the question in {language}", "why": "one sentence in {language}: which gap it closes", "rule": "{rule_examples}"}}
+{{"text": "the question in {language}", "why": "one sentence in {language}: who to ask and which gap it closes", "rule": "{rule_examples}"}}
 ```
-  The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
-  The card appears exactly where you put the block. Asked for questions, give them first, in order of importance, then at most two short sentences: no list of remarks. Each sentence must make sense to someone who has not opened any file. If you reword a prepared question, say so plainly, with the old wording and the reason, e.g. "W pytaniu 1 usunąłem »co piąte zlecenie«: tę liczbę podał Marek, a właściciel ma podać własną."
-- When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client graph/, each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); unknowns are "nie wiemy", never guessed.
+  The screen renders it as an interactive card. Never suggest the answer inside a question (guidelines/questions.md).
+  The card appears exactly where you put the block. When asked for questions, output the cards directly in order of importance — no preamble ("I checked...") and no postscript explaining rewordings or edits.
+- When the FDE asks to visualize something, write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab automatically. Numbers ONLY from the client graph/, each with its quote, source and basis shown (stated / document / data / agent estimate); show unknowns clearly as unknown, never guessed.
 - Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc, stage or losses. Annual loss comes only from inspect losses: never multiply frequency by cost yourself and never store the product. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
 - MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `uv run --project {framework} python {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
@@ -432,7 +433,8 @@ class Live:
 
     def place_questions(self, parts, scope):
         """Return the reply as plain text and, for main/named chat scopes, as parts with a card where each question stood."""
-        text = '\n\n'.join(p if isinstance(p, str) else f'**„{str(p["text"]).strip()}”**' for p in parts)
+        q = (lambda s: f'**"{s}"**') if getattr(self, 'lang', 'en') == 'en' else (lambda s: f'**„{s}”**')
+        text = '\n\n'.join(p if isinstance(p, str) else q(str(p['text']).strip()) for p in parts)
         if not is_chat_scope(scope):
             return text, [{'text': text}]
         questions = [p for p in parts if isinstance(p, dict)]
