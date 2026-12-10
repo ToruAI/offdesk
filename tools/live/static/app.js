@@ -179,12 +179,14 @@ async function refreshToken() {
   return false;
 }
 
+let activeEs = null;
 async function api(path, body, method = 'POST', _retried = false) {
   const r = await fetch(path, {
     method, headers: { 'Content-Type': 'application/json', 'X-FDE-Token': TOKEN },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (r.status === 403 && !_retried && await refreshToken()) {
+    connect(true);
     return api(path, body, method, true);
   }
   const d = await r.json().catch(() => ({}));
@@ -508,7 +510,7 @@ function displayConvTitle(c) {
 function renderConversations() {
   const L = T();
   const list = S.conversations.length ? S.conversations : [{ id: 'main', title: L.mainConv, description: '' }];
-  if (!list.some((c) => c.id === S.conv)) S.conv = 'main';
+  if (!list.some((c) => c.id === S.conv)) { S.conv = 'main'; store.set('fde-active-conv', 'main'); }
   const ordered = [list[0], ...list.slice(1).reverse()];
   const trashSvg = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   $('convList').innerHTML = ordered.map((c) => {
@@ -1006,7 +1008,33 @@ function setBusy(b) { S.busy = b; $('send').disabled = b; $('stop').hidden = !b;
 async function sendChat(text, auto = false) {
   text = String(text || '').trim(); if (!text || S.busy) return;
   show('chat');
-  try { await api('/api/chat', { text, auto, scope: S.conv }); } catch (e) { toast(e.message); }
+  ensureEvents();
+  const targetScope = S.conv;
+  const optUser = userMsg({ text });
+  startPending();
+  pending.optimistic = true;
+  pending.userText = text;
+  pending.optUserEl = optUser;
+  pending.scope = targetScope;
+  try {
+    const res = await api('/api/chat', { text, auto, scope: targetScope });
+    if (res && res.started === false && pending && pending.optimistic) {
+      pending.optUserEl?.remove();
+      pending.el.remove();
+      pending = null;
+      setBusy(false);
+      syncWelcome();
+    }
+  } catch (e) {
+    if (pending && pending.optimistic) {
+      pending.optUserEl?.remove();
+      pending.el.remove();
+      pending = null;
+      setBusy(false);
+      syncWelcome();
+    }
+    toast(e.message);
+  }
 }
 $('form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('msg').value; if (!v.trim() || S.busy) return; $('msg').value = ''; sendChat(v); });
 $('msg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } });
@@ -1220,10 +1248,16 @@ async function load() {
   return st;
 }
 
-function connect() {
+function ensureEvents() {
+  if (!activeEs || activeEs.readyState === EventSource.CLOSED) connect(true);
+}
+function connect(skipInitialLoad = false) {
+  if (activeEs) { try { activeEs.close(); } catch {} }
   const es = new EventSource('/api/events');
-  let broken = false, first = true;
+  activeEs = es;
+  let broken = false, first = !skipInitialLoad;
   es.addEventListener('open', () => {
+    if (es !== activeEs) return;
     if (first) {
       first = false;
       load().then((st) => {
@@ -1233,15 +1267,31 @@ function connect() {
       }).catch((e) => toast(e.message, 10000));
     } else if (broken) { broken = false; refreshToken().catch(() => {}).finally(() => load().catch(() => {})); }
   });
-  es.addEventListener('error', () => { broken = true; });
-  const on = (name, fn) => es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
+  es.addEventListener('error', () => {
+    if (es !== activeEs) return;
+    broken = true;
+    if (es.readyState === EventSource.CLOSED) {
+      setTimeout(() => { if (activeEs === es) connect(); }, 1500);
+    }
+  });
+  const on = (name, fn) => es.addEventListener(name, (e) => { if (es === activeEs) fn(JSON.parse(e.data)); });
   const routed = (fn) => (d) => {
     const sc = d.scope || 'main';
     if (!isChatScope(sc)) { const c = sideFor(sc); if (c) fn.side(c, d); return; }
     if (sc !== S.conv) return;
     fn.main(d);
   };
-  on('chat_user', routed({ side: (c, m) => c.onUser(m), main: (m) => { userMsg(m); startPending(); } }));
+  on('chat_user', routed({
+    side: (c, m) => c.onUser(m),
+    main: (m) => {
+      if (pending && pending.optimistic && pending.userText === m.text) {
+        pending.optimistic = false;
+        return;
+      }
+      userMsg(m);
+      startPending();
+    },
+  }));
   on('chat_delta', routed({ side: (c, d) => c.onDelta(d), main: (d) => { if (!pending) startPending(); pending.text += d.text; pending.el.querySelector('.text').innerHTML = md(visibleText(pending.text)); scrollChat(); } }));
   on('chat_thinking', routed({ side: () => {}, main: (d) => {
     if (!pending) startPending();
