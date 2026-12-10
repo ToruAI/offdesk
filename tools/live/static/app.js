@@ -287,8 +287,20 @@ function md(src) {
     } else if (/^#{1,4} /.test(l)) { out.push(`<h4>${inline(l.replace(/^#+ /, ''))}</h4>`); i += 1;
     } else if (l.startsWith('|')) {
       const rows = []; while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
-      const cells = rows.filter((r) => !/^\|[\s:|-]+\|?$/.test(r)).map((r) => r.replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim())));
-      out.push(`<pre>${cells.map((c) => c.join('  ·  ')).join('\n').replace(/<\/?(strong|em|code)>/g, '')}</pre>`);
+      const parseRow = (r) => r.replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()));
+      const isSep = (r) => /^\|?[\s:|-]+\|?$/.test(r) && /-/.test(r);
+      const sepIdx = rows.findIndex(isSep);
+      if (sepIdx === 1 && rows.length >= 2) {
+        const head = parseRow(rows[0]);
+        const body = rows.slice(2).filter((r) => !isSep(r)).map(parseRow);
+        const ths = head.map((c) => `<th>${c}</th>`).join('');
+        const trs = body.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('');
+        out.push(`<div class="md-table-wrap"><table class="md-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`);
+      } else {
+        const body = rows.filter((r) => !isSep(r)).map(parseRow);
+        const trs = body.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('');
+        out.push(`<div class="md-table-wrap"><table class="md-table"><tbody>${trs}</tbody></table></div>`);
+      }
     } else if (!l.trim()) { i += 1; } else {
       const para = []; while (i < lines.length && lines[i].trim() && !block.test(lines[i])) para.push(inline(lines[i++]));
       out.push(`<p>${para.join('<br>')}</p>`);
