@@ -4,6 +4,10 @@
 
 ### Added
 
+- Steering Center ignore contract (`fde_only`): `tools/ontology/ontology.yaml` marks FDE-only node types, relationships, and properties via `extensions.custom.fde_only`; `tools/ontology/sc.py`, `tools/sc_sync.py` (`contract`, `export --json-view`, `status`), and MCP `get_sc_ontology` (`scContract`) expose the boundary so Steering Center can safely ignore FDE discovery overlays.
+- Process map view ("Mapa procesu") in `tools/render.py` and `tools/map/process.js`: linear step board derived directly from the Relate graph (`category: process`, `journey_step`, `FEEDS`) with sticky step headers, sticky lane labels, interval-packed system bars, quick step navigation, drag-to-pan, SVG connection wires, and details drawer.
+- Live screen multi-conversation support (`+ Nowa rozmowa` one-click creation, auto-title from first message, optional description/context in `raw/live/conversations.json`), call audio capture mode (system/tab audio mixed with mic and AEC off via WebAudio), and `agy -p` CLI backend support alongside `claude -p` (`--agent`, `FDE_LIVE_AGENT`, UI switcher).
+- Agent-agnostic skills `skills/fde-poc` (exploring Relate + scoping/building a company-fitted POC) and `skills/fde-eval` (evaluating a built POC against Relate evidence, KPI/DoD, and system constraints), linked in `.claude/skills/`.
 - `owner_second_hand` gap: an owner known only second-hand is named for confirmation instead of being reported as missing.
 - Steering Center sync: `uv run python -m tools.sc_sync CLIENT check|import|export|status` and MCP `get_sc_ontology`. Import keeps UUIDs, categories and FDE links. See [Steering Center](guidelines/ontology.md#steering-center).
 - `uv run python -m tools.export CLIENT` writes `<client>/graph.yaml`: all nodes, including source bodies, and all relationships of the client graph as YAML in a stable order, for reading and Git diffs. One-way; the graph remains the only store. Adds PyYAML as a direct dependency. See [YAML export](guidelines/ontology.md#yaml-export).
@@ -20,6 +24,7 @@
 
 ### Changed
 
+- Company map (`tools/map/map.js`, `map.css`): redesigned around a readable process backbone (`1..N`) with boxed nodes, people above and systems/data below, zero-gravity problem satellites duplicated locally per affected node with synchronized multi-place highlighting and sync arcs, hover-only edge labels, Top 3 / category filters, interactive color legend, and typed Columns layout toggle.
 - Map redesign (`tools/map/`): gravity layout with fewer line crossings; tabs Mapa, Problemy and Do zapytania; the wheel only zooms, dragging only pans or moves nodes. Counters, lanes, the legend, "Ścieżki zamówień" and "Ludzie × systemy" are removed. Open questions are localized and grouped by node, costliest problem first.
 - Live screen: "Agent zakładki" is now "Zmień widok"; "Wszystkie widoki" and the map agent are removed from the screen; the banner shows only blocking errors.
 - **Breaking:** one graph shared with Steering Center. `Entity` and `DataSource` replace the `company`, `department`, `person`, `process`, `system`, `service`, `metric` and `money_flow` types, which are now the optional `category` of an `Entity`. `nodes/organisation.py` and its classes are removed; use `EntityNode`. There is no converter for graphs with the old types. See [Node types](guidelines/ontology.md#node-types).

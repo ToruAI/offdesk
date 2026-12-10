@@ -16,7 +16,7 @@ from ..ontology.nodes.entity import DATA_SOURCE_KINDS, ENTITY_CATEGORIES, ENTITY
 from ..ontology.nodes.evidence import SOURCE_KINDS
 from ..ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
 from ..ontology.relations import CATEGORY_ENDPOINTS, RELATION_ENDPOINTS
-from ..ontology.sc import entity_data_sources, has_sc_ontology, read_sc_from_graph
+from ..ontology.sc import entity_data_sources, has_sc_ontology, read_sc_from_graph, sc_contract
 from ..workflow import EngagementWorkflow
 from .reads import READ_MAX_BYTES, SNAPSHOT_LIMIT, SNAPSHOT_TTL, ReadSessions
 
@@ -240,12 +240,14 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
         """Read the Steering Center ontology (Entities with STEMS_FROM and their DataSources) stored in this unified graph."""
         with graph_call() as graph:
             if not has_sc_ontology(graph):
-                return {'has_sc': False, 'dataSources': [], 'entities': [], 'entityDataSources': {}}
+                return {'has_sc': False, 'dataSources': [], 'entities': [], 'entityDataSources': {},
+                        'scContract': sc_contract()}
             ont = read_sc_from_graph(graph)
             return {
                 'has_sc': True,
                 **ont.to_document(),
                 'entityDataSources': {e.name: entity_data_sources(graph, e.name) for e in ont.entities},
+                'scContract': sc_contract(),
             }
 
     return server

@@ -23,6 +23,40 @@ SC_DATA_SOURCE_KINDS = ('table', 'column', 'document', 'join')
 SC_ENTITY_KINDS = ('thing', 'relationship')
 _DS_PRIORITY = {'table': 0, 'join': 1, 'column': 2, 'document': 3}
 
+# Declarative Steering Center <-> FDE boundary contract (mirrors ontology.yaml extensions.custom).
+# Steering Center MUST ignore nodes, relationships, and properties flagged fde_only=true when
+# reading a unified FDE Relate graph directly.
+SC_IGNORE_FLAG = 'fde_only'
+SC_CORE_NODE_TYPES = ('Entity', 'DataSource')
+FDE_ONLY_NODE_TYPES = ('problem', 'solution', 'trial', 'source', 'value')
+SC_CORE_RELATIONS = ('STEMS_FROM', 'JOINS', 'PART_OF', 'FROM', 'TO')
+FDE_ONLY_RELATIONS = (
+    'WORKS_IN', 'OWNS', 'DECIDES_ON', 'USES', 'FEEDS', 'DELIVERS', 'MEASURES',
+    'AFFECTS', 'CAUSED_BY', 'ADDRESSES', 'TESTS', 'SOURCED_FROM', 'HAS_VALUE',
+)
+FDE_ONLY_NODE_PROPERTIES: dict[str, tuple[str, ...]] = {
+    'FdeNode': ('review', 'aliases'),
+    'Entity': ('category', 'summary', 'role', 'influence', 'journey_step', 'access', 'definition', 'review', 'aliases'),
+    'DataSource': ('review', 'aliases'),
+}
+FDE_ONLY_RELATION_PROPERTIES: dict[str, tuple[str, ...]] = {
+    'PART_OF': ('source_id', 'quote', 'first_hand'),
+}
+
+
+def sc_contract() -> dict[str, Any]:
+    """Return the machine-readable contract of FDE-only elements Steering Center ignores."""
+    return {
+        'ignoreFlag': SC_IGNORE_FLAG,
+        'ontologyPath': 'extensions.custom.fde_only',
+        'coreNodes': list(SC_CORE_NODE_TYPES),
+        'coreRelationships': list(SC_CORE_RELATIONS),
+        'ignoreNodes': list(FDE_ONLY_NODE_TYPES),
+        'ignoreRelationships': list(FDE_ONLY_RELATIONS),
+        'ignoreNodeProperties': {k: list(v) for k, v in FDE_ONLY_NODE_PROPERTIES.items()},
+        'ignoreRelationshipProperties': {k: list(v) for k, v in FDE_ONLY_RELATION_PROPERTIES.items()},
+    }
+
 
 def _is_nonempty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
@@ -629,3 +663,44 @@ def read_sc_from_graph(graph) -> ScOntology:
 
     ontology = ScOntology(tuple(data_sources), tuple(entities))
     return ontology.assert_valid('stored in this graph')
+
+
+def read_sc_graph_view(graph) -> dict[str, Any]:
+    """Return the Steering Center view of a unified graph plus counts of ignored FDE-only elements.
+
+    Provides both sides of the contract: a valid SC document (when SC entities exist) and an
+    explicit breakdown of FDE-only nodes, relationships, and ungrounded FDE entities skipped so
+    Steering Center never trips on FDE discovery constraints.
+    """
+    fde_node_counts: dict[str, int] = {}
+    for label in FDE_ONLY_NODE_TYPES:
+        rows = graph.query(f'MATCH (n:{label}) RETURN count(n) AS c')
+        count = int(rows[0]['c']) if rows else 0
+        if count:
+            fde_node_counts[label] = count
+
+    fde_rel_counts: dict[str, int] = {}
+    for rel in FDE_ONLY_RELATIONS:
+        rows = graph.query(f'MATCH ()-[r:{rel}]->() RETURN count(r) AS c')
+        count = int(rows[0]['c']) if rows else 0
+        if count:
+            fde_rel_counts[rel] = count
+
+    ungrounded = graph.query(
+        'MATCH (e:Entity) WHERE NOT (e)-[:STEMS_FROM]->(:DataSource) '
+        'AND (e.review IS NULL OR e.review <> "rejected") RETURN count(e) AS c'
+    )
+    ungrounded_entities = int(ungrounded[0]['c']) if ungrounded else 0
+
+    has_sc = has_sc_ontology(graph)
+    doc = read_sc_from_graph(graph).to_document() if has_sc else {'dataSources': [], 'entities': []}
+    return {
+        'has_sc': has_sc,
+        'sc_contract': sc_contract(),
+        **doc,
+        'ignored_fde_only': {
+            'nodes': fde_node_counts,
+            'relationships': fde_rel_counts,
+            'ungrounded_entities': ungrounded_entities,
+        },
+    }

@@ -32,7 +32,12 @@ ASSETS = Path(__file__).resolve().parent / 'map'
 
 LABELS = {
     'pl': {
-        'title': 'Mapa firmy', 'map': 'Mapa', 'problems': 'Problemy', 'gaps': 'Do zapytania', 'find': 'Szukaj…', 'fit': 'Dopasuj', 'structure': 'Działy',
+        'title': 'Mapa firmy', 'map': 'Mapa', 'process': 'Mapa procesu', 'problems': 'Problemy', 'gaps': 'Do zapytania',
+        'find': 'Szukaj…', 'fit': 'Dopasuj', 'structure': 'Struktura działów', 'sections': 'Kolumny',
+        'structure_title': 'Pokaż też relacje organizacyjne (kto w jakim dziale pracuje)',
+        'sections_title': 'Przełącz układ między grafem (chmura) a kolumnami wg typu',
+        'filter_all': 'Wszystkie', 'filter_top3': 'Top 3 problemy', 'filter_problems': 'Problemy',
+        'filter_processes': 'Procesy', 'filter_people': 'Ludzie', 'filter_systems': 'Systemy i dane',
         'empty': 'Model jest pusty. Mapa pojawi się po pierwszych węzłach.', 'no_problems': 'Brak problemów.',
         'no_gaps': 'Brak luk.', 'loss_unknown': 'jeszcze nieznana', 'whole_company': 'Cała firma',
         'gaps_intro': 'Tego jeszcze nie wiemy. Agent układa z tego pytania na wizytę.',
@@ -44,7 +49,26 @@ LABELS = {
         'verdict': {'confirmed': 'potwierdzone', 'unverified': 'niepotwierdzone', 'artifact': 'błędna liczba'},
         'ui': {
             'none': 'brak wyceny', 'proposed': 'propozycja agenta', 'close': 'Zamknij', 'values': 'Liczby', 'links': 'Powiązania',
-            'data': 'Dane', 'said': 'Skąd to wiemy', 'loose': 'Bez powiązań:',
+            'data': 'Dane', 'said': 'Skąd to wiemy', 'loose': 'Bez powiązań:', 'gaps_label': 'Do zapytania',
+            'links_count': 'powiązań', 'show_on_map': 'Pokaż na grafie', 'show_on_process': 'Pokaż na mapie procesu',
+            'sections': {'problems': 'Problemy', 'processes': 'Procesy', 'people': 'Ludzie i działy',
+                         'systems': 'Systemy i dane', 'money': 'Pieniądze, miary i obiekty'},
+            'process': {
+                'empty': 'Brak kroków procesu w modelu. Dodaj procesy (category: process) z numerem kroku (journey_step), aby zobaczyć ścieżkę.',
+                'path_label': 'Ścieżka procesu', 'path_sub': 'Kolejne kroki procesu na podstawie grafu Relate. Kliknij dowolny kafelek, aby zobaczyć powiązania i cytaty.',
+                'off_title': 'Poza ścieżką', 'off_sub': 'Powiązane z całą firmą albo bez przypisanego kroku',
+                'lane_pain': 'Gdzie boli', 'lane_pain_sub': 'Problemy przypisane do kroków',
+                'lane_proc': 'Procesy', 'lane_proc_sub': 'Czynności w tym kroku',
+                'lane_people': 'Ludzie i działy', 'lane_people_sub': 'Właściciele i decydenci',
+                'lane_behind': 'W tle / cała firma',
+                'lane_sys': 'Systemy i dane', 'lane_sys_sub': 'Narzędzia i źródła danych',
+                'lane_sys_rest': 'Inne systemy i źródła',
+                'lane_money': 'Pieniądze i miary', 'lane_money_sub': 'Przepływy, usługi i wskaźniki',
+                'quotes': 'cytaty', 'idea': 'jest pomysł', 'top': 'Najważniejsze problemy',
+                'top_sub': 'Posortowane wg rocznej straty, a bez wyceny — wg liczby powiązań i cytatów.',
+                'ideas': 'Propozycje rozwiązań', 'ideas_sub': 'Rozwiązania powiązane z problemami w grafie.',
+                'step': 'Krok procesu', 'here': 'W tym kroku', 'no_value': 'brak wyceny',
+            },
             'types': {'company': 'firma', 'department': 'dział', 'person': 'osoba', 'process': 'proces', 'system': 'system',
                       'service': 'usługa', 'metric': 'wskaźnik', 'money_flow': 'przepływ pieniędzy', 'problem': 'problem',
                       'solution': 'rozwiązanie', 'trial': 'pilotaż', 'DataSource': 'źródło danych'},
@@ -56,7 +80,12 @@ LABELS = {
         },
     },
     'en': {
-        'title': 'Company map', 'map': 'Map', 'problems': 'Problems', 'gaps': 'To ask', 'find': 'Search…', 'fit': 'Fit', 'structure': 'Departments',
+        'title': 'Company map', 'map': 'Map', 'process': 'Process map', 'problems': 'Problems', 'gaps': 'To ask',
+        'find': 'Search…', 'fit': 'Fit', 'structure': 'Org structure', 'sections': 'Columns',
+        'structure_title': 'Also show organisational links (PART_OF, WORKS_IN)',
+        'sections_title': 'Toggle between Obsidian-style force graph and typed columns',
+        'filter_all': 'All', 'filter_top3': 'Top 3 problems', 'filter_problems': 'Problems',
+        'filter_processes': 'Processes', 'filter_people': 'People', 'filter_systems': 'Systems & data',
         'empty': 'The model is empty. The map appears with the first nodes.', 'no_problems': 'No problems yet.',
         'no_gaps': 'No gaps.', 'loss_unknown': 'unknown', 'whole_company': 'Whole company',
         'gaps_intro': 'What we do not know yet. The agent turns this into questions for the visit.', 'none': 'unknown', 'pending': 'being verified', 'per_year': 'per year',
@@ -67,7 +96,26 @@ LABELS = {
         'verdict': {'confirmed': 'confirmed', 'unverified': 'unverified', 'artifact': 'wrong number'},
         'ui': {
             'none': 'no value yet', 'proposed': 'agent proposal', 'close': 'Close', 'values': 'Numbers', 'links': 'Links',
-            'data': 'Data', 'said': 'How we know', 'loose': 'Not linked:',
+            'data': 'Data', 'said': 'How we know', 'loose': 'Not linked:', 'gaps_label': 'To ask',
+            'links_count': 'links', 'show_on_map': 'Show on graph', 'show_on_process': 'Show on process map',
+            'sections': {'problems': 'Problems', 'processes': 'Processes', 'people': 'People & departments',
+                         'systems': 'Systems & data', 'money': 'Money, metrics & objects'},
+            'process': {
+                'empty': 'No process steps in the model yet. Add process entities (category: process) with journey_step to see the process flow.',
+                'path_label': 'Process path', 'path_sub': 'Linear process steps derived from the Relate graph. Click any tile to inspect links and quotes.',
+                'off_title': 'Outside the path', 'off_sub': 'Company-wide or not assigned to a step',
+                'lane_pain': 'Where it hurts', 'lane_pain_sub': 'Problems linked to steps',
+                'lane_proc': 'Processes', 'lane_proc_sub': 'Activities in this step',
+                'lane_people': 'People & depts', 'lane_people_sub': 'Owners and deciders',
+                'lane_behind': 'Across the company',
+                'lane_sys': 'Systems & data', 'lane_sys_sub': 'Tools and data sources',
+                'lane_sys_rest': 'Other systems & sources',
+                'lane_money': 'Money & metrics', 'lane_money_sub': 'Flows, services and metrics',
+                'quotes': 'quotes', 'idea': 'solution idea', 'top': 'Top problems',
+                'top_sub': 'Ranked by annual loss, or by links and citations when unvalued.',
+                'ideas': 'Proposed solutions', 'ideas_sub': 'Solutions linked to problems in the graph.',
+                'step': 'Process step', 'here': 'In this step', 'no_value': 'no value yet',
+            },
             'types': {'company': 'company', 'department': 'department', 'person': 'person', 'process': 'process', 'system': 'system',
                       'service': 'service', 'metric': 'metric', 'money_flow': 'money flow', 'problem': 'problem',
                       'solution': 'solution', 'trial': 'trial', 'DataSource': 'data source'},
@@ -172,24 +220,10 @@ def render(client, graph, mode, lang):
                 f'{esc(problem["name"])}</button><span class="loss"><small>{L["annual_loss"]}</small>{amount(problem["id"])}</span></h2>{symptom}'
                 + (f'<details><summary>{L["evidence"]}</summary>{rows}</details>' if rows else '') + '</article>')
 
-    def record(i, n):
-        loss = losses.get(i)
-        return {
-            'id': i, 'name': n['name'], 'type': n['type'], 'category': n.get('category', ''), 'kind': n.get('kind', ''),
-            'review': n.get('review'), 'role': n.get('role', ''), 'summary': n.get('summary', ''),
-            'description': n.get('description', ''), 'body': n.get('body', ''), 'on': n.get('on', ''),
-            'amount': fmt(loss, mode, L) if loss else None, 'sources': citations.get(i, []),
-            **({'value': fmt(n, mode, L), 'trust': trust(n), 'basis': n.get('basis', ''), 'verdict': n.get('verdict', '')}
-               if n['type'] == 'value' else {}),
-        }
-
-    data = {'mode': mode, 'ui': {**L['ui'], 'value_kinds': {kind: L[kind] for kind in VALUE_KEYS}},
-            'nodes': [record(i, n) for i, n in displayed.items()], 'edges': links}
-    payload = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
-    asset = lambda name: (ASSETS / name).read_text(encoding='utf-8')
     tab = lambda view, label, count='': (f'<button type="button" role="tab" data-view="{view}" aria-selected="{str(view == "map").lower()}">'
                                          f'{label}{f" {count}" if count else ""}</button>')
     gap_tab = gap_view = ''
+    node_gaps = {}
     if mode == 'work':
         gaps = EngagementWorkflow(graph).gap_items()
         gap_tab = tab('gaps', L['gaps'], len(gaps))
@@ -197,6 +231,7 @@ def render(client, graph, mode, lang):
         for gap in gaps:
             words = {**gap, 'kind': L.get(gap.get('kind'), ''), 'basis': L.get('only', L['basis']).get(gap.get('basis'), '')}
             groups.setdefault(gap['id'], []).append(texts[gap['code']].format(**words))
+        node_gaps = {nid: list(items) for nid, items in groups.items() if nid is not None and items}
         groups[None] = groups.pop(None, [])  # the whole company last
         sections = ''
         for node, items in groups.items():
@@ -205,19 +240,48 @@ def render(client, graph, mode, lang):
                          f'<small>{L["ui"]["types"].get(shown[node].get("category") or shown[node]["type"], "")}</small>') if node else L['whole_company']
                 sections += f'<section class="card"><h2><span>{title}</span></h2><ul>{"".join(f"<li>{esc(item)}</li>" for item in items)}</ul></section>'
         gap_view = f'<div id="gaps" class="view" hidden><div class="page"><p class="muted">{L["gaps_intro"] if gaps else L["no_gaps"]}</p>{sections}</div></div>'
+
+    def record(i, n):
+        loss = losses.get(i)
+        return {
+            'id': i, 'name': n['name'], 'type': n['type'], 'category': n.get('category', ''), 'kind': n.get('kind', ''),
+            'review': n.get('review'), 'role': n.get('role', ''), 'summary': n.get('summary', ''),
+            'description': n.get('description', ''), 'body': n.get('body', ''), 'on': n.get('on', ''),
+            'journey_step': n.get('journey_step'), 'symptom': n.get('symptom', ''),
+            'access': n.get('access', ''), 'influence': n.get('influence', ''), 'definition': n.get('definition', ''),
+            'amount': fmt(loss, mode, L) if loss else None,
+            'loss_low': loss['low'] if loss else None,
+            'sources': citations.get(i, []),
+            'gaps': node_gaps.get(i, []),
+            **({'value': fmt(n, mode, L), 'trust': trust(n), 'basis': n.get('basis', ''), 'verdict': n.get('verdict', '')}
+               if n['type'] == 'value' else {}),
+        }
+
+    data = {'mode': mode, 'company': company, 'ui': {**L['ui'], 'value_kinds': {kind: L[kind] for kind in VALUE_KEYS}},
+            'nodes': [record(i, n) for i, n in displayed.items()], 'edges': links}
+    payload = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+    asset = lambda name: (ASSETS / name).read_text(encoding='utf-8')
     cards = ''.join(card(problem) for problem in problems) or f'<p class="muted">{L["no_problems"]}</p>'
+    filters = ''.join(
+        f'<option value="{val}">{esc(L[key])}</option>'
+        for val, key in (('all', 'filter_all'), ('top3', 'filter_top3'), ('problem', 'filter_problems'),
+                         ('process', 'filter_processes'), ('person', 'filter_people'), ('system', 'filter_systems'))
+    )
     return f"""<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(company)} — {L["title"]}</title><style>
 {asset("map.css")}</style></head><body>
-<header class="bar"><h1>{esc(company)}</h1><nav role="tablist">{tab("map", L["map"])}{tab("problems", L["problems"], len(problems))}{gap_tab}</nav>
-<div class="tools"><input id="find" type="search" placeholder="{L["find"]}" aria-label="{L["find"]}"><button type="button" id="structure" aria-pressed="false">{L["structure"]}</button><button type="button" id="fit">{L["fit"]}</button></div></header>
-<div id="map" class="view"><div id="stage"><svg id="graph"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path d="M0 1L10 5L0 9z"/></marker></defs></svg>
-<p class="empty" id="nothing" hidden>{L["empty"]}</p><aside id="info" hidden></aside></div><div id="loose" hidden></div></div>
+<header class="bar"><h1>{esc(company)}</h1><nav role="tablist">{tab("map", L["map"])}{tab("process", L["process"])}{tab("problems", L["problems"], len(problems))}{gap_tab}</nav>
+<div class="tools"><input id="find" type="search" placeholder="{L["find"]}" aria-label="{L["find"]}"><select id="filter" aria-label="{L["filter_all"]}">{filters}</select><button type="button" id="layout" aria-pressed="false" title="{esc(L["sections_title"])}">{L["sections"]}</button><button type="button" id="structure" aria-pressed="false" title="{esc(L["structure_title"])}">{L["structure"]}</button><button type="button" id="fit">{L["fit"]}</button></div></header>
+<div id="map" class="view"><div id="stage"><svg id="graph"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1.5L9 5L0 8.5z"/></marker></defs></svg>
+<div id="legend" class="g-legend" hidden></div><p class="empty" id="nothing" hidden>{L["empty"]}</p><aside id="info" hidden></aside></div><div id="loose" hidden></div></div>
+<div id="process" class="view" hidden></div>
 <div id="problems" class="view" hidden><div class="page">{cards}</div></div>
 {gap_view}
 <script id="data" type="application/json">{payload}</script>
 <script>
-{asset("map.js")}</script></body></html>"""
+{asset("map.js")}</script>
+<script>
+{asset("process.js")}</script></body></html>"""
 
 
 def main():

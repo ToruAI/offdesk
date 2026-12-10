@@ -236,6 +236,19 @@ class GraphCLIContract(unittest.TestCase):
             self.assertNotIn('Written', result.stdout)
         self.assertFalse((self.client / 'view').exists())
 
+    def test_process_map_and_graph_controls_in_rendered_html(self):
+        self.populate()
+        for mode in ('work', 'client'):
+            nodes, _, document = self.html(mode)
+            self.assertIn('data-view="process"', document)
+            self.assertIn('id="process"', document)
+            self.assertIn('id="layout"', document)
+            self.assertIn('id="filter"', document)
+            self.assertIn('value="top3"', document)
+            self.assertEqual(nodes[self.process]['journey_step'], 1)
+            if mode == 'work':
+                self.assertEqual(nodes[self.problem]['loss_low'], 987654)
+
 
 if __name__ == '__main__':
     unittest.main()

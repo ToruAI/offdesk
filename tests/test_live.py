@@ -214,6 +214,75 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.assertFalse(result['ok'])
         self.assertIn('corrupt', result['message'])
 
+    def test_named_conversations_persist_and_enter_context(self):
+        self.app.live = self.client
+        self.app.repo = self.client
+        self.app.lock = threading.RLock()
+        self.app.recording = None
+        self.app.stage = Mock(return_value={'stage': 'questions', 'sentence': 'Stage text'})
+        self.app.transcript_file = Mock(return_value=None)
+        conv = self.app.create_conversation('Jan — przetargi', 'Wycena pozycji kosztorysu')
+        self.assertTrue(conv['id'].startswith('conv-'))
+        self.assertFalse(conv['auto_title'])
+        self.assertEqual(self.app.check_scope(conv['id']), conv['id'])
+        self.assertIn('Jan — przetargi', self.app.context_line(conv['id']))
+        self.assertIn('Wycena pozycji kosztorysu', self.app.context_line(conv['id']))
+        updated = self.app.update_conversation(conv['id'], description='Nowy opis rozmowy')
+        self.assertEqual(updated['description'], 'Nowy opis rozmowy')
+        # Blank conversation starts with default title and auto-titles on first user message
+        blank = self.app.create_conversation()
+        self.assertEqual(blank['title'], 'Nowa rozmowa')
+        self.assertTrue(blank['auto_title'])
+        self.app._auto_title_conversation(blank['id'], 'Jak wygląda kosztorysowanie ofert podwykonawców w firmie i ile trwa?')
+        refreshed = self.app.conversation(blank['id'])
+        self.assertFalse(refreshed['auto_title'])
+        self.assertTrue(refreshed['title'].startswith('Jak wygląda kosztorysowanie'))
+        self.assertTrue(refreshed['title'].endswith('…'))
+        # Second message does not overwrite title
+        self.app._auto_title_conversation(blank['id'], 'Inna wiadomość')
+        self.assertEqual(self.app.conversation(blank['id'])['title'], refreshed['title'])
+        block = '```fde-question\n{"text": "Ile trwa wycena?", "why": "gap"}\n```'
+        _, parts = self.app.place_questions(server.split_questions(block), conv['id'])
+        self.assertTrue(parts and 'card' in parts[0])
+        with self.assertRaises(ValueError):
+            self.app.check_scope('conv-missing')
+
+    def test_agy_backend_chat_and_analysis_commands(self):
+        self.app.claude = None
+        self.app.agy = 'agy'
+        self.app.agent_backend = 'agy'
+        self.app.repo = self.client.parent
+        self.app.live = self.client
+        self.app.lock = threading.RLock()
+        cmd1 = self.app.agy_chat_cmd({'session_id': 's1', 'started': False}, 'Hello')
+        self.assertEqual(cmd1[0], 'agy')
+        self.assertIn('--output-format', cmd1)
+        self.assertIn('stream-json', cmd1)
+        self.assertIn('-p', cmd1)
+        self.assertIn('<system_instructions>', cmd1[-1])
+        cmd2 = self.app.agy_chat_cmd({'session_id': 's1', 'started': False, 'agy_conversation_id': 'c-123'}, 'Follow up')
+        self.assertIn('--resume', cmd2)
+        self.assertIn('c-123', cmd2)
+        self.assertEqual(cmd2[-1], 'Follow up')
+
+        self.app.transcript_file = Mock(return_value=self.client / 'transcript.jsonl')
+        self.app.spans = Mock(return_value=[{
+            't0': 0, 't1': 1000,
+            'text': 'A sufficiently long transcript fragment for agy analysis to run.',
+        }])
+        self.app.cards = Mock(return_value=[])
+        self.app.add_cards = Mock(return_value=[{'id': '1', 'text': 'Pytanie?'}])
+        agy_out = json.dumps({'event': 'result', 'result': {
+            'status': 'SUCCESS',
+            'response': json.dumps({'cards': [{'kind': 'question', 'text': 'Pytanie?', 'why': 'w', 'rule': 'poszerzenie'}]}),
+            'usage': {'input_tokens': 100, 'output_tokens': 20},
+        }})
+        with patch.object(server.subprocess, 'run', return_value=Mock(returncode=0, stdout=agy_out, stderr='')) as run:
+            res = self.app._analyse(False)
+        self.assertTrue(res['ok'], res)
+        self.assertEqual(run.call_args.args[0][0], 'agy')
+        self.assertIn('--json-schema', run.call_args.args[0])
+
 
 if __name__ == '__main__':
     unittest.main()

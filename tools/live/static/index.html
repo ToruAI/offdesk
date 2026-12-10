@@ -20,6 +20,11 @@
     <span class="stage" id="stage" title="">…</span>
     <div class="recbox">
       <label class="consent" id="consentBox"><input type="checkbox" id="consent"> <span class="long">rozmówcy zgodzili się na nagranie</span><span class="short">zgoda na nagranie</span></label>
+      <select class="audio-mode" id="audioMode" aria-label="Źródło dźwięku" title="Źródło dźwięku do nagrania i transkrypcji">
+        <option value="mic">Mikrofon</option>
+        <option value="call">Call: mikrofon + komputer</option>
+        <option value="mic-raw">Mikrofon (bez echa)</option>
+      </select>
       <button class="rec off" id="rec" type="button" disabled aria-pressed="false"><i></i><span id="clock">00:00:00</span><span id="recLabel">nagrywaj</span></button>
     </div>
     <div class="spacer"></div>
@@ -45,7 +50,23 @@
     </nav>
     <section class="work">
 
-      <div class="pane" data-pane="chat">
+      <div class="pane pane-chat" data-pane="chat">
+        <div class="conv-bar" id="convBar">
+          <label class="sr-only" for="convSelect">Aktywna rozmowa</label>
+          <select id="convSelect" class="conv-select" aria-label="Aktywna rozmowa"></select>
+          <span class="conv-desc" id="convDesc"></span>
+          <button class="btn small" id="editConvBtn" type="button" title="Edytuj tytuł lub opis rozmowy">Opis</button>
+          <button class="btn small primary" id="newConvBtn" type="button">+ Nowa rozmowa</button>
+        </div>
+        <form class="conv-form" id="convForm" hidden>
+          <input id="convTitleInput" type="text" placeholder="Nazwa rozmowy (opcjonalnie — domyślnie z 1. wiadomości)" maxlength="120">
+          <input id="convDescInput" type="text" placeholder="Krótki opis / kontekst rozmowy (opcjonalnie)" maxlength="500">
+          <div class="conv-form-acts">
+            <button class="btn small primary" id="convSaveBtn" type="submit">Zapisz</button>
+            <button class="btn small" id="convCancelBtn" type="button">Anuluj</button>
+          </div>
+        </form>
+        <div class="chat-scroll" id="chatScroll">
         <div class="chat" id="chat">
           <div class="welcome" id="welcome">
             <p class="eyebrow">Etap pracy</p>
@@ -53,6 +74,7 @@
             <p class="muted">Agent pracuje na całym folderze klienta: modelu, pytaniach i widokach.</p>
             <div class="sugg" id="welcomeSugg"></div>
           </div>
+        </div>
         </div>
       </div>
 
@@ -82,6 +104,9 @@
         <textarea id="msg" rows="2" placeholder="Napisz do agenta, wklej notatkę albo poproś o zakładkę („pokaż …”)" autocomplete="off"></textarea>
         <div class="composer-row">
           <span class="hint" id="hint">Enter wysyła, Shift+Enter nowa linia</span>
+          <label class="agent-pick" id="agentPick" hidden>Agent:
+            <select id="agentBackend" aria-label="Backend agenta"></select>
+          </label>
           <button class="btn" id="stop" type="button" hidden>Zatrzymaj</button>
           <button class="btn primary" id="send" type="submit">Wyślij</button>
         </div>

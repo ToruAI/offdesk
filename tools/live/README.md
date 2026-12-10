@@ -3,7 +3,7 @@
 One local page for a client visit. User guide: the "Live screen" section of the framework README.
 
 ```bash
-uv run python tools/live/server.py clients/<slug> [--port 8470] [--open]
+uv run python tools/live/server.py clients/<slug> [--port 8470] [--agent auto|claude|agy] [--open]
 ```
 
 Uses project dependencies, including `relate-db`, `certifi`, and the official `mcp` SDK; install them with `uv sync`. Listens on `127.0.0.1`, first free port from 8470; the url and pid go to `clients/<slug>/raw/live/server.json`.
@@ -23,7 +23,8 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 | `raw/live/<date>-<hhmm>.md` | the same, readable | no |
 | `raw/live/<date>-<hhmm>.analysis.json` | how far the transcript was analysed | no |
 | `raw/live/<date>-cards.json` | question and note cards with their state | no |
-| `raw/live/<date>-chat.jsonl`, `<date>-session.json` | chat of the day and its Claude session id | no |
+| `raw/live/conversations.json` | named conversations (`conv-*`) with title and description | no |
+| `raw/live/<date>-chat.jsonl`, `<date>-session.json` | main chat of the day and its CLI session id (`conv-*-chat.jsonl` for named conversations) | no |
 | `raw/live/<date>-analysis.jsonl` | one line per analysis: tokens and cost | no |
 | `view/index.html` | the map, re-rendered when durable `graph/` data changes | yes |
 | `view/tabs/<name>.html` | tabs written by the agent | yes |
@@ -52,10 +53,12 @@ uv run python -m unittest tests.test_live
 
 ## Endpoints
 
-`GET /api/state`, `GET /api/events` (server-sent events: chat, cards, tabs, map, stage, transcript), `POST /api/chat`, `/api/chat/stop`, `/api/analyze`, `/api/cards/<id>`, `/api/stt-token`, `/api/recording/{start,audio,transcript,stop}`, `DELETE /api/tabs/<name>`. Writes need the `X-FDE-Token` header (a random value made at start and put into the page); every request must carry `Host: localhost:<port>` or `127.0.0.1:<port>`. The map and tabs are served with `Content-Security-Policy: sandbox allow-scripts` and shown in sandboxed iframes, so a tab cannot call the API.
+`GET /api/state`, `GET /api/conversations`, `GET /api/events` (server-sent events: chat, cards, conversations, agent, tabs, map, stage, transcript), `POST /api/conversations`, `/api/conversations/<id>`, `/api/agent`, `/api/chat`, `/api/chat/stop`, `/api/analyze`, `/api/cards/<id>`, `/api/stt-token`, `/api/recording/{start,audio,transcript,stop}`, `DELETE /api/tabs/<name>`. Writes need the `X-FDE-Token` header (a random value made at start and put into the page); every request must carry `Host: localhost:<port>` or `127.0.0.1:<port>`. The map and tabs are served with `Content-Security-Policy: sandbox allow-scripts` and shown in sandboxed iframes, so a tab cannot call the API.
 
 ## Settings (environment)
 
 - `ELEVENLABS_API_KEY` — or a line `ELEVENLABS_API_KEY=...` in `~/.claude/.env`. Read by the server only; never printed, logged or sent to the page.
-- `FDE_LIVE_MODEL` — model for the chat (default: the FDE's Claude Code default).
-- `FDE_LIVE_ANALYSIS_MODEL` — model for the live analysis (default `sonnet`).
+- `FDE_LIVE_AGENT` — preferred CLI backend: `claude` or `agy` (default: `claude` if installed, else `agy`). Can also be passed via `--agent` or switched in the UI when both are installed.
+- `FDE_LIVE_MODEL` — model for `claude` chat (default: the FDE's Claude Code default).
+- `FDE_LIVE_AGY_MODEL` — model for `agy` chat/analysis (optional).
+- `FDE_LIVE_ANALYSIS_MODEL` — model for `claude` live analysis (default `sonnet`).

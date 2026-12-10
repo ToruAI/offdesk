@@ -87,8 +87,13 @@ const visibleText = (t) => String(t || '').replace(/```fde-question\s*\n([\s\S]*
 }).replace(/```fde-question(?![\s\S]*```)[\s\S]*$/, '').trim();
 
 // ---------- state ----------
-const S = { stage: null, cards: new Map(), tabs: [], recording: null, transcriptStamp: null, busy: false, seenTabs: new Set() };
+const S = {
+  stage: null, cards: new Map(), tabs: [], recording: null, transcriptStamp: null,
+  busy: false, seenTabs: new Set(), conversations: [], conv: store.get('fde-active-conv', 'main'),
+  agentBackend: 'claude', agentBackends: [],
+};
 let pending = null; // agent message being streamed: { el, text, trace }
+const isChatScope = (sc) => sc === 'main' || String(sc || '').startsWith('conv-');
 
 // ---------- tabs ----------
 function show(p) {
@@ -387,11 +392,106 @@ function renderStage(st) {
 $('welcomeSugg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) sendChat(b.textContent); });
 $('newSugg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { $('msg').value = b.textContent; $('msg').focus(); } });
 
+// ---------- conversations ----------
+function activeConvObj() {
+  return S.conversations.find((c) => c.id === S.conv) || S.conversations[0] || { id: 'main', title: 'Rozmowa główna', description: '' };
+}
+function renderConversations() {
+  const list = S.conversations.length ? S.conversations : [{ id: 'main', title: 'Rozmowa główna', description: '' }];
+  if (!list.some((c) => c.id === S.conv)) S.conv = 'main';
+  const sel = $('convSelect');
+  sel.innerHTML = list.map((c) => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join('');
+  sel.value = S.conv;
+  const cur = activeConvObj();
+  $('convDesc').textContent = cur.description || '';
+  $('convDesc').title = cur.description || '';
+}
+async function switchConversation(id) {
+  if (!id) return;
+  S.conv = id;
+  store.set('fde-active-conv', id);
+  renderConversations();
+  try {
+    const d = await fetch(`/api/chat?scope=${encodeURIComponent(id)}`).then((r) => r.json());
+    renderMainChat(d.chat || [], d.busy);
+  } catch (e) { toast(`Rozmowa: ${e.message}`); }
+}
+function openConvEditor() {
+  const cur = activeConvObj();
+  $('convTitleInput').value = cur.auto_title ? '' : cur.title;
+  $('convDescInput').value = cur.description || '';
+  $('convForm').hidden = false;
+  $('convTitleInput').focus();
+}
+$('convSelect').addEventListener('change', () => switchConversation($('convSelect').value));
+$('newConvBtn').addEventListener('click', async () => {
+  $('convForm').hidden = true;
+  try {
+    const created = await api('/api/conversations', {});
+    if (!S.conversations.some((c) => c.id === created.id)) S.conversations.push(created);
+    await switchConversation(created.id);
+    $('msg').focus();
+  } catch (err) { toast(err.message); }
+});
+$('editConvBtn').addEventListener('click', openConvEditor);
+$('convCancelBtn').addEventListener('click', () => { $('convForm').hidden = true; });
+$('convForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const title = $('convTitleInput').value.trim();
+  const description = $('convDescInput').value.trim();
+  try {
+    const updated = await api(`/api/conversations/${encodeURIComponent(S.conv)}`, { title, description });
+    $('convForm').hidden = true;
+    S.conversations = S.conversations.map((c) => (c.id === updated.id ? updated : c));
+    renderConversations();
+    toast('Zapisano opis rozmowy.');
+  } catch (err) { toast(err.message); }
+});
+
+// ---------- agent backend selector ----------
+function renderAgentBackends(active, available) {
+  S.agentBackend = active || S.agentBackend;
+  if (Array.isArray(available)) S.agentBackends = available;
+  const box = $('agentPick'), sel = $('agentBackend');
+  const list = S.agentBackends;
+  box.hidden = list.length < 2;
+  if (list.length >= 2) {
+    sel.innerHTML = list.map((b) => `<option value="${esc(b)}">${b === 'agy' ? 'agy -p' : 'claude -p'}</option>`).join('');
+    sel.value = S.agentBackend;
+  }
+}
+$('agentBackend').addEventListener('change', async () => {
+  try {
+    const r = await api('/api/agent', { backend: $('agentBackend').value });
+    renderAgentBackends(r.backend, r.available);
+    toast(`Backend agenta: ${r.backend}`);
+  } catch (e) { toast(e.message); $('agentBackend').value = S.agentBackend; }
+});
+
 // ---------- chat ----------
 const chat = $('chat');
-function scrollChat() { const p = chat.parentElement; p.scrollTop = p.scrollHeight; }
+function scrollChat() { const p = $('chatScroll') || chat.parentElement; p.scrollTop = p.scrollHeight; }
 function add(el) { chat.appendChild(el); $('welcome').hidden = true; scrollChat(); return el; }
 function el(cls, html) { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; }
+
+function renderMainChat(messages, busy) {
+  chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove());
+  $('welcome').hidden = false;
+  const items = [...messages.map((m) => ({ at: m.at, m }))];
+  if (S.conv === 'main') {
+    for (const c of S.cards.values()) if (c.source !== 'chat') items.push({ at: c.at, c });
+  }
+  items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  for (const it of items) {
+    if (it.c) add(cardEl(it.c));
+    else if (it.m.role === 'user') userMsg(it.m);
+    else agentMsg(it.m);
+  }
+  pending = null;
+  setBusy(false);
+  if (busy) startPending();
+  requestAnimationFrame(scrollChat);
+}
 
 function userMsg(entry) {
   const d = el('msg me', '<div class="bubble"></div>');
@@ -410,10 +510,11 @@ function agentMsg(entry) {
       last.querySelector('.text').innerHTML = md(p.text);
     }
   }
-  if (!entry.error && entry.cost == null) return;
+  if (!entry.error && entry.cost == null && !entry.backend) return;
   last = last || add(el('msg', ''));
   if (entry.error) last.appendChild(el('err', esc(`Błąd: ${entry.error}`)));
-  if (entry.cost != null) last.appendChild(el('foot', esc(`${hhmm(entry.at)} · koszt ok. $${Number(entry.cost).toFixed(3)}`)));
+  const bits = [hhmm(entry.at), entry.backend ? entry.backend : '', entry.cost != null ? `koszt ok. $${Number(entry.cost).toFixed(3)}` : ''].filter(Boolean);
+  if (bits.length && (entry.cost != null || entry.backend === 'agy')) last.appendChild(el('foot', esc(bits.join(' · '))));
   scrollChat();
 }
 const RULE_KIND = { question: 'pytanie', note: 'uwaga' };
@@ -465,7 +566,7 @@ async function sendChat(text, auto = false) {
   if (!text || S.busy) return;
   show('chat');
   try {
-    await api('/api/chat', { text, auto });
+    await api('/api/chat', { text, auto, scope: S.conv });
   } catch (e) { toast(e.message); }
 }
 $('form').addEventListener('submit', (e) => {
@@ -478,7 +579,7 @@ $('form').addEventListener('submit', (e) => {
 $('msg').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); }
 });
-$('stop').addEventListener('click', () => api('/api/chat/stop', {}).catch((e) => toast(e.message)));
+$('stop').addEventListener('click', () => api('/api/chat/stop', { scope: S.conv }).catch((e) => toast(e.message)));
 
 // ---------- transcript ----------
 function lineEl(t, text, partial) {
@@ -529,6 +630,8 @@ function syncLive() {
 syncLive();
 $('liveHide').addEventListener('click', () => setLive(true));
 $('liveShow').addEventListener('click', () => setLive(false));
+$('audioMode').value = store.get('fde-audio-mode', 'mic');
+$('audioMode').addEventListener('change', () => store.set('fde-audio-mode', $('audioMode').value));
 function setRecUi() {
   const on = !!local;
   if (on) syncLive();
@@ -539,6 +642,7 @@ function setRecUi() {
   $('recLabel').textContent = on ? 'stop' : elsewhere ? 'nagrywa inne okno' : 'nagrywaj';
   $('rec').disabled = !on && !elsewhere && !$('consent').checked;
   $('consent').disabled = on;
+  $('audioMode').disabled = on;
   $('consentBox').classList.toggle('locked', on);
   if (S.stage) renderStage(S.stage);
 }
@@ -552,28 +656,73 @@ $('rec').addEventListener('click', () => {
   startRec();
 });
 
+async function captureAudioStream(mode) {
+  const rawTracks = [];
+  let mixCtx = null;
+  // Disable browser AEC in call/mic-raw modes so macOS/Chrome does not duck the microphone or switch Bluetooth to HFP.
+  const micConstraints = mode === 'mic'
+    ? { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
+    : { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+  const micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints });
+  rawTracks.push(...micStream.getTracks());
+  if (mode !== 'call') return { stream: micStream, rawTracks, mixCtx };
+  let sysStream = null;
+  try {
+    sysStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: 1, height: 1, frameRate: 1 },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (e) {
+    toast('Nie udostępniono dźwięku z komputera — nagrywam sam mikrofon.', 5000);
+    return { stream: micStream, rawTracks, mixCtx };
+  }
+  // Video track is only needed so Chrome offers audio sharing; stop it immediately.
+  sysStream.getVideoTracks().forEach((t) => t.stop());
+  const sysAudio = sysStream.getAudioTracks();
+  if (!sysAudio.length) {
+    toast('Brak ścieżki audio z karty/ekranu (zaznacz „Udostępnij dźwięk”) — nagrywam sam mikrofon.', 6000);
+    return { stream: micStream, rawTracks, mixCtx };
+  }
+  rawTracks.push(...sysAudio);
+  mixCtx = new AudioContext();
+  if (mixCtx.state === 'suspended') await mixCtx.resume().catch(() => {});
+  const dest = mixCtx.createMediaStreamDestination();
+  const micSrc = mixCtx.createMediaStreamSource(micStream);
+  const sysSrc = mixCtx.createMediaStreamSource(new MediaStream(sysAudio));
+  const micGain = mixCtx.createGain(); micGain.gain.value = 1.0;
+  const sysGain = mixCtx.createGain(); sysGain.gain.value = 1.0;
+  micSrc.connect(micGain).connect(dest);
+  sysSrc.connect(sysGain).connect(dest);
+  return { stream: dest.stream, rawTracks, mixCtx };
+}
+
 async function startRec() {
   if (!$('consent').checked) { toast('Najpierw zaznacz zgodę rozmówców na nagranie.'); return; }
   $('rec').disabled = true;
-  let stream;
+  const mode = $('audioMode').value || 'mic';
+  let captured;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    captured = await captureAudioStream(mode);
   } catch (e) {
     toast(`Brak dostępu do mikrofonu: ${e.message}`);
     setRecUi();
     return;
   }
+  const { stream, rawTracks, mixCtx } = captured;
+  const curConv = activeConvObj();
+  const who = S.conv !== 'main' ? curConv.title : (curConv.description || '');
   let rec;
   try {
-    rec = await api('/api/recording/start', { consent: true });
+    rec = await api('/api/recording/start', { consent: true, who });
   } catch (e) {
-    stream.getTracks().forEach((t) => t.stop());
+    rawTracks.forEach((t) => t.stop());
+    if (mixCtx) mixCtx.close().catch(() => {});
     toast(e.message);
     setRecUi();
     return;
   }
   const t0 = performance.now();
-  const L = { stamp: rec.stamp, stream, t0, chain: Promise.resolve(), spanChain: Promise.resolve(), lastAnalysis: Date.now() };
+  const L = { stamp: rec.stamp, stream, rawTracks, mixCtx, t0, chain: Promise.resolve(), spanChain: Promise.resolve(), lastAnalysis: Date.now() };
   local = L;
   S.recording = rec;
   if (S.transcriptStamp !== rec.stamp) { S.transcriptStamp = rec.stamp; for (const box of [$('lines'), $('linesPhone')]) box.innerHTML = ''; }
@@ -612,7 +761,8 @@ async function stopRec() {
   }
   await L.chain;
   await L.spanChain;
-  L.stream.getTracks().forEach((t) => t.stop());
+  (L.rawTracks || L.stream.getTracks()).forEach((t) => t.stop());
+  if (L.mixCtx) await L.mixCtx.close().catch(() => {});
   clearInterval(L.clock);
   local = null;
   try { await api('/api/recording/stop', { stamp: L.stamp }); } catch (e) { toast(e.message); }
@@ -678,27 +828,23 @@ async function load() {
   S.recording = st.recording;
   renderStage(st.stage);
   renderSetup(st.setup || []);
-  chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove());
-  $('welcome').hidden = false;
+  S.conversations = st.conversations || [{ id: 'main', title: 'Rozmowa główna', description: '' }];
+  renderConversations();
+  renderAgentBackends(st.agent_backend, st.agent_backends || []);
   S.cards = new Map(st.cards.map((c) => [c.id, c]));
-  const items = [...st.chat.map((m) => ({ at: m.at, m })), ...st.cards.filter((c) => c.source !== 'chat').map((c) => ({ at: c.at, c }))];
-  items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  for (const it of items) {
-    if (it.c) add(cardEl(it.c));
-    else if (it.m.role === 'user') userMsg(it.m);
-    else agentMsg(it.m);
+  if (S.conv !== 'main') {
+    await switchConversation(S.conv);
+  } else {
+    renderMainChat(st.chat || [], st.busy);
   }
-  pending = null;
-  setBusy(false);
-  if (st.busy) startPending();
   S.transcriptStamp = st.transcript.stamp;
   if (st.transcript.spans.length) { for (const box of [$('lines'), $('linesPhone')]) box.innerHTML = ''; addSpans(st.transcript.spans); } else emptyTranscript();
   if (!st.stt) { $('sttStatus').textContent = 'brak klucza ElevenLabs'; $('sttStatus').className = 'bad'; }
-  if (!st.claude) toast('Nie znaleziono polecenia claude: czat i analiza nie zadziałają.', 8000);
+  if (!st.claude && !st.agy) toast('Nie znaleziono polecenia claude ani agy: czat i analiza nie zadziałają.', 8000);
   st.tabs.forEach((t) => S.seenTabs.add(`${t.name}:${t.mtime}`));
   renderTabs(st.tabs, false);
   if ($('mapFrame').src !== 'about:blank' || st.map) reloadMap();
-  for (const sc of st.busy_scopes || []) if (sc !== 'main') sideFor(sc)?.start();
+  for (const sc of st.busy_scopes || []) if (!isChatScope(sc)) sideFor(sc)?.start();
   setRecUi();
   if (document.fonts) document.fonts.ready.then(scrollChat);
   requestAnimationFrame(scrollChat);
@@ -714,7 +860,7 @@ function connect() {
       first = false;
       load().then((st) => {
         // stage start: the chat opens with the interview from guidelines/start.md (once a day)
-        if (st.stage.stage === 'start' && !st.chat.length && !st.busy && st.claude) sendChat('zaczynamy', true);
+        if (st.stage.stage === 'start' && S.conv === 'main' && !st.chat.length && !st.busy && (st.claude || st.agy)) sendChat('zaczynamy', true);
       }).catch((e) => toast(`Nie udało się wczytać stanu: ${e.message}`, 10000));
     } else if (broken) { broken = false; load().catch(() => {}); }
   });
@@ -722,7 +868,8 @@ function connect() {
   const on = (name, fn) => es.addEventListener(name, (e) => fn(JSON.parse(e.data)));
   const routed = (fn) => (d) => {
     const sc = d.scope || 'main';
-    if (sc !== 'main') { const c = sideFor(sc); if (c) fn.side(c, d); return; }
+    if (!isChatScope(sc)) { const c = sideFor(sc); if (c) fn.side(c, d); return; }
+    if (sc !== S.conv) return;
     fn.main(d);
   };
   on('chat_user', routed({ side: (c, m) => c.onUser(m), main: (m) => { userMsg(m); startPending(); } }));
@@ -752,6 +899,8 @@ function connect() {
     setBusy(false);
   } }));
   on('card', upsertCard);
+  on('conversations', (list) => { S.conversations = list || []; renderConversations(); });
+  on('agent', (a) => renderAgentBackends(a.backend, a.available));
   on('tabs', (tabs) => renderTabs(tabs, true));
   on('map', () => reloadMap());
   on('stage', renderStage);

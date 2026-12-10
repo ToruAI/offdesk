@@ -293,6 +293,56 @@ entities:
             payload = json.loads(sc_res[0].text) if isinstance(sc_res, list) else json.loads(sc_res[0][0].text)
             self.assertTrue(payload['has_sc'])
             self.assertEqual(payload['entityDataSources']['Zamówienie'], ['zamowienia'])
+            self.assertEqual(payload['scContract']['ignoreFlag'], 'fde_only')
+
+            contract = json.loads(run_cli('contract'))
+            self.assertEqual(contract['ignoreFlag'], 'fde_only')
+            self.assertIn('problem', contract['ignoreNodes'])
+            self.assertIn('AFFECTS', contract['ignoreRelationships'])
+            json_view = json.loads(run_cli('export', '--json-view', '--out', '-'))
+            self.assertTrue(json_view['has_sc'])
+            self.assertEqual(len(json_view['entities']), 5)
+            self.assertIn('ignored_fde_only', json_view)
+
+    def test_ontology_and_sc_contract_mark_fde_only_elements(self):
+        from tools.ontology.sc import (
+            FDE_ONLY_NODE_TYPES,
+            FDE_ONLY_RELATIONS,
+            SC_CORE_NODE_TYPES,
+            SC_CORE_RELATIONS,
+            read_sc_graph_view,
+            sc_contract,
+        )
+        with Graph() as graph:
+            doc = json.loads(graph.ontology('json'))
+            self.assertEqual(doc['extensions']['custom']['sc_ignore_flag'], 'fde_only')
+            for label in FDE_ONLY_NODE_TYPES:
+                self.assertTrue(doc['nodes'][label]['extensions']['custom']['fde_only'], label)
+            for label in SC_CORE_NODE_TYPES:
+                self.assertFalse(doc['nodes'][label]['extensions']['custom']['fde_only'], label)
+            for rel in FDE_ONLY_RELATIONS:
+                self.assertTrue(doc['relationships'][rel]['extensions']['custom']['fde_only'], rel)
+            for rel in SC_CORE_RELATIONS:
+                self.assertFalse(doc['relationships'][rel]['extensions']['custom']['fde_only'], rel)
+            self.assertTrue(doc['nodes']['Entity']['properties']['category']['extensions']['custom']['fde_only'])
+            self.assertTrue(doc['nodes']['Entity']['properties']['journey_step']['extensions']['custom']['fde_only'])
+
+            sync_sc_to_graph(graph, load_sc_yaml(SAMPLE_SC_YAML))
+            src = graph.add_node('Note', TYPES.SOURCE, {
+                'kind': 'fde_note', 'date': '2026-12-09', 'provenance': 'FDE', 'body': 'Delayed order.',
+            })
+            prob = graph.add_node('Delay', TYPES.PROBLEM, {}, source=src.id, quote='Delayed order.')
+            zam = graph.find_nodes(name='Zamówienie', type=TYPES.ENTITY)[0]
+            graph.link_node(prob.id, zam.id, RELATIONS.AFFECTS, source_id=src.id, quote='Delayed order.')
+            person = graph.add_node('Jan', TYPES.ENTITY, {'category': 'person'}, source=src.id, quote='Delayed order.')
+            self.assertIsNotNone(person.id)
+            view = read_sc_graph_view(graph)
+            self.assertTrue(view['has_sc'])
+            self.assertEqual(view['sc_contract'], sc_contract())
+            self.assertEqual(view['ignored_fde_only']['nodes']['problem'], 1)
+            self.assertEqual(view['ignored_fde_only']['nodes']['source'], 1)
+            self.assertEqual(view['ignored_fde_only']['relationships']['AFFECTS'], 1)
+            self.assertEqual(view['ignored_fde_only']['ungrounded_entities'], 1)
 
 
 if __name__ == '__main__':

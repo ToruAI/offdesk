@@ -18,6 +18,8 @@ from .ontology.sc import (
     has_sc_ontology,
     load_sc_yaml,
     read_sc_from_graph,
+    read_sc_graph_view,
+    sc_contract,
     sync_sc_to_graph,
 )
 
@@ -35,13 +37,20 @@ def main(argv=None) -> int:
 
     p_exp = sub.add_parser('export', help='Export SC Entities & DataSources from the unified Relate graph to YAML')
     p_exp.add_argument('--out', type=Path, help='Output path (default: CLIENT/sc-ontology.yaml; use - for stdout)')
+    p_exp.add_argument('--json-view', action='store_true',
+                       help='Write JSON SC view including sc_contract and ignored FDE-only counts')
 
     sub.add_parser('status', help='Show SC Entities & DataSources counts in the unified graph')
+    sub.add_parser('contract', help='Print the JSON contract of FDE-only elements Steering Center ignores')
 
     args = ap.parse_args(argv)
     client = args.client.resolve()
 
     try:
+        if args.command == 'contract':
+            print(json.dumps(sc_contract(), ensure_ascii=False, indent=2))
+            return 0
+
         if args.command == 'check':
             ont = load_sc_yaml(args.file)
             ont.assert_valid(f'in {args.file}')
@@ -66,29 +75,34 @@ def main(argv=None) -> int:
             if not workspace.exists(client):
                 raise ValueError(f'{client} has no graph/ to export')
             with workspace.open_graph(client) as graph:
-                ont = read_sc_from_graph(graph)
-            text = dump_sc_yaml(ont)
+                if args.json_view:
+                    text = json.dumps(read_sc_graph_view(graph), ensure_ascii=False, indent=2) + '\n'
+                    default_out = client / 'sc-view.json'
+                else:
+                    ont = read_sc_from_graph(graph)
+                    text = dump_sc_yaml(ont)
+                    default_out = client / 'sc-ontology.yaml'
             if args.out and str(args.out) == '-':
                 sys.stdout.write(text)
             else:
-                out = args.out or client / 'sc-ontology.yaml'
+                out = args.out or default_out
                 out.write_text(text, encoding='utf-8')
                 print(f'Written {out}')
             return 0
 
         if args.command == 'status':
             if not workspace.exists(client):
-                print(json.dumps({'has_sc': False, 'data_sources': 0, 'entities': 0}, ensure_ascii=False))
+                print(json.dumps({'has_sc': False, 'data_sources': 0, 'entities': 0,
+                                  'sc_contract': sc_contract()}, ensure_ascii=False))
                 return 0
             with workspace.open_graph(client) as graph:
-                if not has_sc_ontology(graph):
-                    print(json.dumps({'has_sc': False, 'data_sources': 0, 'entities': 0}, ensure_ascii=False))
-                    return 0
-                ont = read_sc_from_graph(graph)
+                view = read_sc_graph_view(graph)
             print(json.dumps({
-                'has_sc': True,
-                'data_sources': len(ont.data_sources),
-                'entities': len(ont.entities),
+                'has_sc': view['has_sc'],
+                'data_sources': len(view['dataSources']),
+                'entities': len(view['entities']),
+                'ignored_fde_only': view['ignored_fde_only'],
+                'sc_contract': view['sc_contract'],
             }, ensure_ascii=False, indent=2))
             return 0
 
