@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 
 - Steering Center ignore contract (`fde_only`): `tools/ontology/ontology.yaml` marks FDE-only node types, relationships, and properties via `extensions.custom.fde_only`; `tools/ontology/sc.py`, `tools/sc_sync.py` (`contract`, `export --json-view`, `status`), and MCP `get_sc_ontology` (`scContract`) expose the boundary so Steering Center can safely ignore FDE discovery overlays.
