@@ -2,8 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(uv run --script tools/doctor.py:*)",
-      "Bash(python3 tools/render.py:*)",
-      "Bash(uv run --script tools/live/server.py:*)",
+      "Bash(uv run python:*)",
+      "Bash(uv run --project /*/framework python *)",
       "Bash(uv run --script internal/skills/transcribe/transcribe.py:*)",
       "Bash(python3 internal/skills/krs/scripts/:*)",
       "Bash(git status:*)",

@@ -23,6 +23,6 @@ The FDE does not need to finish the list. The order path (2) matters most; if ti
 
 ## After visit one
 
-In after-visit.md: each step of the path becomes a `process` node with `journey_step` (1, 2, 3 … in order), the person doing it gets `owns`, the system gets `uses`. Every "goes wrong here" becomes a `problem` with `affects` → that step, even without a value yet. The map then shows the swimlane: steps, who leads each, systems, and the problems above them.
+In after-visit.md, create graph-native sources in `<client>/graph/` with the full sanitized transcript, `kind: interview`, ISO `date`, `provenance`, and `consent: true`. Each step becomes a `process` node with `journey_step` (1, 2, 3 … in order). Use person → `OWNS` → process and process → `USES` → system. Every "goes wrong here" becomes a `problem` with `AFFECTS` → that step, even without a value yet. Create nodes through `Graph.add_node` and links through `Graph.link_node`, citing source UUIDs and exact quotes; set `first_hand` only for direct confirmation. Use first names and roles only. All proposals start `review: proposed`; approval does not verify numbers. The map then shows steps, owners, systems, and problems.
 
 Gaps in the walk (a step nobody could describe, a step with "somebody does it") are questions for visit two, addressed to the person who does that step.

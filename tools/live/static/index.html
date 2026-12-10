@@ -5,19 +5,26 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="fde-token" content="{{TOKEN}}">
 <title>FDE na żywo</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <div class="app">
   <header class="top">
+    <button class="nav-burger" id="navBurger" type="button" aria-label="Pokaż listę zakładek" aria-controls="tabs" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     <div class="brand">
-      <span class="eyebrow">FDE · na żywo</span>
-      <h1 id="client">…</h1>
+      <img class="logo-img" src="/static/logo.svg" alt="ToruAI" width="96" height="32">
+      <div class="brand-text"><span class="eyebrow">FDE · na żywo</span>
+      <h1 id="client">…</h1></div>
     </div>
     <span class="stage" id="stage" title="">…</span>
     <div class="recbox">
       <label class="consent" id="consentBox"><input type="checkbox" id="consent"> <span class="long">rozmówcy zgodzili się na nagranie</span><span class="short">zgoda na nagranie</span></label>
+      <select class="audio-mode" id="audioMode" aria-label="Źródło dźwięku" title="Źródło dźwięku do nagrania i transkrypcji">
+        <option value="mic">Mikrofon</option>
+        <option value="call">Call: mikrofon + komputer</option>
+        <option value="mic-raw">Mikrofon (bez echa)</option>
+      </select>
       <button class="rec off" id="rec" type="button" disabled aria-pressed="false"><i></i><span id="clock">00:00:00</span><span id="recLabel">nagrywaj</span></button>
     </div>
     <div class="spacer"></div>
@@ -30,39 +37,59 @@
   <div class="setup" id="setup" role="status" hidden></div>
 
   <div class="main">
+    <nav class="side-nav" id="tabs" role="tablist" aria-label="Zakładki">
+      <div class="nav-top"><button class="nav-search" id="openPalette" type="button" title="Szukaj zakładki (⌘K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="lbl">Szukaj…</span><kbd class="lbl">⌘K</kbd></button>
+        <button class="nav-collapse" id="navCollapse" type="button" title="Zwiń pasek" aria-label="Zwiń pasek">«</button></div>
+      <p class="nav-h"><span class="lbl">Praca</span></p>
+      <button class="tab" role="tab" data-p="chat" aria-selected="true" title="Agent"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="lbl">Agent</span></button>
+      <button class="tab only-phone" role="tab" data-p="trans" aria-selected="false" title="Transkrypcja"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="lbl">Transkrypcja</span></button>
+      <button class="tab" role="tab" data-p="map" aria-selected="false" title="Mapa firmy"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="8" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 7l7.5 1M7 8l2 7.5M16.5 10l-5 6" stroke="currentColor" stroke-width="2"/></svg></span><span class="lbl">Mapa firmy</span></button>
+      <p class="nav-h"><span class="lbl">Widoki</span></p>
+      <div id="agentTabs" class="agent-tabs"></div>
+      <button class="tab add" role="tab" data-p="new" aria-selected="false" title="Nowy widok"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="lbl">Nowy widok</span></button>
+    </nav>
     <section class="work">
-      <nav class="tabs" id="tabs" role="tablist">
-        <button class="tab" role="tab" data-p="chat" aria-selected="true">Czat z agentem</button>
-        <button class="tab only-phone" role="tab" data-p="trans" aria-selected="false">Transkrypcja</button>
-        <button class="tab" role="tab" data-p="map" aria-selected="false">Mapa firmy</button>
-        <span id="agentTabs" class="agent-tabs"></span>
-        <button class="tab add" role="tab" data-p="new" aria-selected="false">+ Nowa zakładka</button>
-      </nav>
 
-      <div class="pane" data-pane="chat">
+      <div class="pane pane-chat" data-pane="chat">
+        <div class="conv-bar" id="convBar">
+          <label class="sr-only" for="convSelect">Aktywna rozmowa</label>
+          <select id="convSelect" class="conv-select" aria-label="Aktywna rozmowa"></select>
+          <span class="conv-desc" id="convDesc"></span>
+          <button class="btn small" id="editConvBtn" type="button" title="Edytuj tytuł lub opis rozmowy">Opis</button>
+          <button class="btn small primary" id="newConvBtn" type="button">+ Nowa rozmowa</button>
+        </div>
+        <form class="conv-form" id="convForm" hidden>
+          <input id="convTitleInput" type="text" placeholder="Nazwa rozmowy (opcjonalnie — domyślnie z 1. wiadomości)" maxlength="120">
+          <input id="convDescInput" type="text" placeholder="Krótki opis / kontekst rozmowy (opcjonalnie)" maxlength="500">
+          <div class="conv-form-acts">
+            <button class="btn small primary" id="convSaveBtn" type="submit">Zapisz</button>
+            <button class="btn small" id="convCancelBtn" type="button">Anuluj</button>
+          </div>
+        </form>
+        <div class="chat-scroll" id="chatScroll">
         <div class="chat" id="chat">
           <div class="welcome" id="welcome">
             <p class="eyebrow">Etap pracy</p>
             <p id="welcomeStage" class="welcome-stage"></p>
-            <p class="muted">Pisz tutaj albo dalej w terminalu: obie drogi pracują na tym samym folderze klienta.</p>
+            <p class="muted">Agent pracuje na całym folderze klienta: modelu, pytaniach i widokach.</p>
             <div class="sugg" id="welcomeSugg"></div>
           </div>
+        </div>
         </div>
       </div>
 
       <div class="pane" data-pane="trans" hidden><div class="lines" id="linesPhone"></div></div>
 
-      <div class="pane pane-frame" data-pane="map" hidden>
-        <div class="framehead"><h3>Mapa firmy</h3><span class="meta" id="mapMeta">z modelu w folderze klienta</span></div>
-        <iframe id="mapFrame" title="Mapa firmy" sandbox="allow-scripts" src="about:blank"></iframe>
+      <div class="pane pane-frame pane-map" data-pane="map" hidden>
+        <div class="frame-wrap"><iframe id="mapFrame" title="Mapa firmy" sandbox="allow-scripts" src="about:blank"></iframe></div>
       </div>
 
       <div id="agentPanes"></div>
 
       <div class="pane" data-pane="new" hidden>
         <div class="newtab">
-          <h3>Nowa zakładka</h3>
-          <p>Napisz w czacie, co chcesz zobaczyć. Agent zrobi z tego zakładkę z danych w modelu firmy i zapisze ją w folderze klienta (<code>view/tabs/</code>), więc zobaczy ją też ToruAI. Każda liczba ma cytat i oznaczenie: powiedziane albo dokument.</p>
+          <h3>Nowy widok</h3>
+          <p>Napisz w czacie, co chcesz zobaczyć. Agent zrobi z tego zakładkę z danych w modelu firmy i zapisze ją w folderze klienta (<code>view/tabs/</code>). Widok poprawisz potem przyciskiem „Zmień widok”. Każda liczba ma cytat i oznaczenie: powiedziane albo dokument.</p>
           <div class="sugg" id="newSugg">
             <button type="button">Pokaż ścieżkę zamówienia</button>
             <button type="button">Porównaj trzy największe problemy</button>
@@ -77,6 +104,9 @@
         <textarea id="msg" rows="2" placeholder="Napisz do agenta, wklej notatkę albo poproś o zakładkę („pokaż …”)" autocomplete="off"></textarea>
         <div class="composer-row">
           <span class="hint" id="hint">Enter wysyła, Shift+Enter nowa linia</span>
+          <label class="agent-pick" id="agentPick" hidden>Agent:
+            <select id="agentBackend" aria-label="Backend agenta"></select>
+          </label>
           <button class="btn" id="stop" type="button" hidden>Zatrzymaj</button>
           <button class="btn primary" id="send" type="submit">Wyślij</button>
         </div>
@@ -84,12 +114,17 @@
     </section>
 
     <aside class="live" id="live">
-      <h2>Transkrypcja na żywo <small id="sttStatus">gotowa</small></h2>
+      <button class="live-strip" id="liveShow" type="button" title="Pokaż transkrypcję na żywo" aria-label="Pokaż transkrypcję na żywo"><span class="dot" aria-hidden="true"></span><span class="vt">Transkrypcja</span><span aria-hidden="true">⟨</span></button>
+      <h2>Transkrypcja na żywo <small id="sttStatus">gotowa</small><button class="live-hide" id="liveHide" type="button" title="Schowaj transkrypcję" aria-label="Schowaj transkrypcję">⟩</button></h2>
       <div class="lines" id="lines"></div>
       <div class="foot" id="liveFoot">Zapis idzie do <code>raw/live/</code> w folderze klienta. Podział na osoby zrobi skill transcribe po spotkaniu z pełnego nagrania.</div>
     </aside>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="palette" id="palette" hidden role="dialog" aria-modal="true" aria-label="Przejdź do zakładki">
+    <div class="pal-box"><input id="palInput" type="text" placeholder="Przejdź do… agent, mapa, widok" autocomplete="off" aria-controls="palList"><ul id="palList" role="listbox"></ul>
+    <p class="pal-foot">↑↓ wybór · Enter otwiera · Esc zamyka</p></div>
+  </div>
 </div>
 <script type="module" src="/static/app.js"></script>
 </body>

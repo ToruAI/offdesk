@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.10"
-# dependencies = ["certifi"]
-# ///
 """FDE live screen: one local page for a client visit.
 
-  uv run --script tools/live/server.py clients/<slug> [--port 8470] [--open] [--background]
+  uv run python tools/live/server.py clients/<slug> [--port 8470] [--open] [--background]
 
 Chat with the FDE's own Claude Code (headless, one session per day, cwd = the client
 repository), live transcription (ElevenLabs realtime, single-use token from here, the key
 never leaves this process), live analysis of the new part of the transcript, the company map
-and tabs the agent writes to view/tabs/. Listens on 127.0.0.1 only. Standard library only.
+and tabs the agent writes to view/tabs/. Listens on 127.0.0.1 only. Uses project dependencies.
 """
 import argparse
 import json
@@ -36,20 +32,35 @@ from urllib.parse import urlparse
 HERE = Path(__file__).resolve().parent
 FRAMEWORK = HERE.parent.parent
 STATIC = HERE / 'static'
-sys.path.insert(0, str(FRAMEWORK / 'tools'))
-import render  # noqa: E402  (framework's render.py: stage, gaps)
-import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
+sys.path.insert(0, str(FRAMEWORK))
+from tools import workspace  # noqa: E402  (read-only graph access and visit artifacts)
+from tools import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
 STAMP_RE = re.compile(r'^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$')
 TAB_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,60}\.html$')
 CARD_STATES = {'open', 'asked', 'later', 'skipped'}
+# Chat scopes: 'main' or 'conv-<id>' (full FDE chat), 'map' (graph links + map), 'tab-<name>' (one tab file).
+SCOPE_RE = re.compile(r'^(main|map|tab-[a-z0-9][a-z0-9-]{0,60}|conv-[a-z0-9][a-z0-9-]{0,60})$')
+AGENT_BACKENDS = ('auto', 'claude', 'agy')
+
+
+def is_chat_scope(scope):
+    return scope == 'main' or (isinstance(scope, str) and scope.startswith('conv-'))
+READ_MCP_TOOLS = [
+    'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_context',
+    'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__get_sc_ontology',
+]
 
 # Tools the headless chat may use without asking. acceptEdits auto-accepts file edits inside
 # the repository (cwd); Bash runs only what is listed; anything else is denied, never prompted.
 ALLOWED_TOOLS = [
     'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebFetch',
-    'Bash(python3 tools/render.py *)', 'Bash(python3 */tools/render.py *)',
+    'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_context',
+    'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__get_sc_ontology',
+    'mcp__fde__add_node', 'mcp__fde__add_value', 'mcp__fde__link_node',
+    'mcp__fde__update_node',
+    'Bash(uv run python *)', f'Bash(uv run --project {FRAMEWORK} python *)',
     'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
     'Bash(python3 .claude/skills/krs/scripts/*)', 'Bash(python3 */krs/scripts/*)',
     'Bash(curl -s https://wl-api.mf.gov.pl/*)', 'Bash(curl -s https://api-krs.ms.gov.pl/*)',
@@ -69,11 +80,18 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 {{"text": "the question in Polish", "why": "one sentence: which gap it closes", "rule": "liczba bez źródła | zbyty temat | brakujący krok ścieżki | poszerzenie | dokument"}}
 ```
   The screen shows it as a card with Zadane / Później / Pomiń. Never suggest the answer inside a question (guidelines/questions.md).
-- When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client model (model/, evidence/), each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); what the model does not know is shown as "nie wiemy", never guessed. Then say in one sentence what the tab shows.
-- To read the whole model at once run `python3 tools/render.py {client} --json` (one call instead of many reads). Do not loop over files in the shell; such commands are blocked here. Do not try to test a tab with scripts: the screen shows it to the FDE, who will tell you if something is off.
+  The card appears exactly where you put the block. Asked for questions, give them first, in order of importance, then at most two short sentences: no list of remarks. Each sentence must make sense to someone who has not opened any file. If you reword a prepared question, say so plainly, with the old wording and the reason, e.g. "W pytaniu 1 usunąłem »co piąte zlecenie«: tę liczbę podał Marek, a właściciel ma podać własną."
+- When the FDE asks to show something ("pokaż ..."), write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab by itself. Numbers ONLY from the client graph/, each with its quote, source and basis shown (powiedziane = stated, dokument = document, dane = data, szacunek agenta = estimate); unknowns are "nie wiemy", never guessed.
+- Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc, stage or losses. Annual loss comes only from inspect losses: never multiply frequency by cost yourself and never store the product. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
+- MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `uv run --project {framework} python {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
 - Keep it light: no long analyses here; heavy work goes to requests/.
 """
+
+SCOPE_PROMPT = {
+    'map': """You are the agent of the MAP tab on the FDE live screen. You work only on the company map: linking existing nodes in the client Relate graph via the fde MCP tools (get_schema, find_nodes, get_context, get_sources, inspect, link_node). Every link you add requires an existing source UUID and exact quote from that source; new nodes or numbers are not yours to add here (send the FDE to the main chat). The screen refreshes the map after your answer. Answer in Polish, short.""",
+    'tab': """You are the agent of ONE tab on the FDE live screen: {client}/view/tabs/{tab}. You change only that file (layout, wording, what it shows). Read the client graph freely via the fde MCP tools (get_context, find_nodes, get_sources, inspect), but you cannot edit anything else: the main chat does that. Same rules as every tab: numbers only from the client graph/, each with quote, source and basis (powiedziane / dokument / dane / szacunek agenta); unknown shown as "nie wiemy". Keep the file self-contained (inline CSS/JS, no external requests, <title> = tab name, CSS `color-scheme: light dark`). Use the screen palette (ToruAI): violet #4a3fab, light violet #8d6af8, text #191919, background #f7f7fb, fonts Inter/Poppins with system fallbacks. After editing say in one sentence what changed. Answer in Polish, short.""",
+}
 
 ANALYSIS_PROMPT = """You assist a forward deployed engineer (FDE) during a live conversation at a client company. You get the stage of the work, open questions, gaps of the company model, the rules for asking, and the NEW part of the live transcript since the last analysis (no speaker labels; the FDE asks, the client answers).
 
@@ -116,7 +134,7 @@ def find_client(arg):
     found = [p.parent for p in (cwd / 'clients').glob('*/fde.json')]
     if len(found) == 1:
         return found[0].resolve()
-    sys.exit('Give the client folder: uv run --script tools/live/server.py clients/<slug>')
+    sys.exit('Give the client folder: uv run python tools/live/server.py clients/<slug>')
 
 
 def load_key():
@@ -167,7 +185,7 @@ class Hub:
 
 
 class Live:
-    def __init__(self, client, port):
+    def __init__(self, client, port, agent='auto'):
         self.client, self.port = client, port
         self.repo = find_repo(client)
         self.live = client / 'raw' / 'live'
@@ -178,19 +196,52 @@ class Live:
         self.secret = secrets.token_urlsafe(18)
         self.hub = Hub()
         self.lock = threading.RLock()
-        self.chat_proc = None
+        self.chat_procs = {}  # scope -> Popen | 'starting' | 'stopped'
         self.analysing = False
         self.recording = None  # {'stamp', 'started'}
         self.claude = shutil.which('claude')
+        self.agy = shutil.which('agy')
         self.claude_help = ''
         if self.claude:
             try:
                 self.claude_help = subprocess.run([self.claude, '--help'], capture_output=True, text=True, timeout=30, env=child_env()).stdout
             except (OSError, subprocess.SubprocessError):
                 pass
+        pref = (agent if agent != 'auto' else '') or os.environ.get('FDE_LIVE_AGENT', '').strip().lower() or 'auto'
+        self.agent_backend = self._resolve_backend(pref)
         self.analysis_model = os.environ.get('FDE_LIVE_ANALYSIS_MODEL', 'sonnet')
         self.setup = []  # failed setup checks (tools/doctor.py), shown as a banner on the page
         threading.Thread(target=self.check_setup, daemon=True).start()
+
+    def _resolve_backend(self, pref):
+        if pref == 'agy' and getattr(self, 'agy', None):
+            return 'agy'
+        if pref == 'claude' and getattr(self, 'claude', None):
+            return 'claude'
+        if getattr(self, 'claude', None):
+            return 'claude'
+        if getattr(self, 'agy', None):
+            return 'agy'
+        return pref if pref in ('claude', 'agy') else 'claude'
+
+    def active_backend(self):
+        b = getattr(self, 'agent_backend', None)
+        if b in ('claude', 'agy'):
+            return b
+        return 'claude' if getattr(self, 'claude', None) else ('agy' if getattr(self, 'agy', None) else 'claude')
+
+    def available_backends(self):
+        return [name for name in ('claude', 'agy') if getattr(self, name, None)]
+
+    def set_backend(self, name):
+        if name not in ('claude', 'agy'):
+            raise ValueError('Nieznany backend agenta (dozwolone: claude, agy).')
+        if not getattr(self, name, None):
+            raise RuntimeError(f'Nie znaleziono polecenia {name} w PATH.')
+        with self.lock:
+            self.agent_backend = name
+        self.hub.send('agent', {'backend': name, 'available': self.available_backends()})
+        return {'backend': name, 'available': self.available_backends()}
 
     # ---------- files ----------
     def rel(self, p):
@@ -247,6 +298,17 @@ class Live:
             self.hub.send('card', card)
         return new
 
+    def place_questions(self, parts, scope):
+        """Return the reply as plain text and, for main/named chat scopes, as parts with a card where each question stood."""
+        text = '\n\n'.join(p if isinstance(p, str) else f'**„{str(p["text"]).strip()}”**' for p in parts)
+        if not is_chat_scope(scope):
+            return text, [{'text': text}]
+        questions = [p for p in parts if isinstance(p, dict)]
+        if questions:
+            self.add_cards(questions, 'chat')
+        ids = {c['text']: c['id'] for c in self.cards()}  # a repeated question points at the card it already has
+        return text, [{'text': p} if isinstance(p, str) else {'card': ids[str(p['text']).strip()]} for p in parts]
+
     def set_card(self, cid, state):
         with self.lock:
             cards = self.cards()
@@ -272,14 +334,20 @@ class Live:
 
     def stage(self):
         try:
-            return render.stage(self.client, self.lang)
-        except Exception as exc:  # a broken model file must not stop the screen
-            return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None}
+            return workspace.stage(self.client, self.lang)
+        except Exception as exc:  # a broken graph must not stop the screen
+            return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None, 'error': str(exc)}
 
     def render_map(self):
-        out = subprocess.run([sys.executable, str(FRAMEWORK / 'tools' / 'render.py'), str(self.client)],
-                             capture_output=True, text=True, timeout=60)
-        return out.returncode == 0 or (self.client / 'view' / 'index.html').exists()
+        try:
+            out = subprocess.run([sys.executable, str(FRAMEWORK / 'tools' / 'render.py'), str(self.client)],
+                                 capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print('render:', exc, file=sys.stderr)
+            return False
+        if out.returncode:
+            print('render:', out.stderr.strip() or out.stdout.strip(), file=sys.stderr)
+        return out.returncode == 0 and (self.client / 'view' / 'index.html').is_file()
 
     # ---------- transcript ----------
     def transcript_file(self, stamp=None):
@@ -355,28 +423,161 @@ class Live:
         else:
             tmp.unlink(missing_ok=True)
 
-    # ---------- chat ----------
-    def chat_log(self):
-        return self.read_jsonl(self.live / f'{self.day()}-chat.jsonl')
+    # ---------- conversations ----------
+    def conversations_path(self):
+        return self.live / 'conversations.json'
 
-    def session(self):
-        p = self.live / f'{self.day()}-session.json'
+    def conversations(self):
+        default = {'id': 'main', 'title': 'Rozmowa główna', 'description': '', 'created_at': f'{self.day()}T00:00:00'}
+        p = self.conversations_path()
+        items = []
+        if p.exists():
+            try:
+                loaded = json.loads(p.read_text(encoding='utf-8'))
+                if isinstance(loaded, list):
+                    items = [x for x in loaded if isinstance(x, dict) and is_chat_scope(x.get('id'))]
+            except json.JSONDecodeError:
+                items = []
+        if not any(x.get('id') == 'main' for x in items):
+            items.insert(0, default)
+        return items
+
+    def conversation(self, scope):
+        for c in self.conversations():
+            if c['id'] == scope:
+                return c
+        return None
+
+    def create_conversation(self, title='', description=''):
+        raw_title = str(title or '').strip()[:120]
+        description = str(description or '').strip()[:500]
+        auto_title = not raw_title
+        final_title = raw_title or 'Nowa rozmowa'
+        cid = f'conv-{datetime.now().strftime("%Y%m%d-%H%M%S")}-{uuid.uuid4().hex[:4]}'
+        item = {'id': cid, 'title': final_title, 'description': description,
+                'auto_title': auto_title, 'created_at': now_iso()}
+        with self.lock:
+            items = self.conversations()
+            items.append(item)
+            self.conversations_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding='utf-8')
+        self.hub.send('conversations', items)
+        return item
+
+    def _auto_title_conversation(self, scope, text):
+        if not scope.startswith('conv-'):
+            return
+        with self.lock:
+            items = self.conversations()
+            changed = False
+            for item in items:
+                if item['id'] == scope and item.get('auto_title'):
+                    clean = re.sub(r'\s+', ' ', str(text or '')).strip()
+                    if clean:
+                        if len(clean) > 52:
+                            cut = clean[:52].rsplit(' ', 1)[0] or clean[:52]
+                            clean = cut.rstrip('.,;:!?- ') + '…'
+                        item['title'] = clean
+                        item['auto_title'] = False
+                        changed = True
+                    break
+            if changed:
+                self.conversations_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding='utf-8')
+        if changed:
+            self.hub.send('conversations', items)
+
+    def update_conversation(self, cid, title=None, description=None):
+        if not is_chat_scope(cid):
+            raise ValueError('nieznana rozmowa')
+        with self.lock:
+            items = self.conversations()
+            found = None
+            for item in items:
+                if item['id'] == cid:
+                    if title is not None:
+                        t = str(title).strip()[:120]
+                        if t:
+                            item['title'] = t
+                            item['auto_title'] = False
+                    if description is not None:
+                        item['description'] = str(description).strip()[:500]
+                    found = item
+                    break
+            if not found:
+                raise ValueError('nieznana rozmowa')
+            self.conversations_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding='utf-8')
+        self.hub.send('conversations', items)
+        return found
+
+    # ---------- chat ----------
+    def scope_file(self, scope, kind):
+        """main keeps the original file names; named conv-* persist across days; map/tab keep daily suffix."""
+        if scope.startswith('conv-'):
+            return self.live / f'{scope}-{kind}.{"jsonl" if kind == "chat" else "json"}'
+        suffix = '' if scope == 'main' else f'-{scope}'
+        return self.live / f'{self.day()}-{kind}{suffix}.{"jsonl" if kind == "chat" else "json"}'
+
+    def chat_log(self, scope='main'):
+        return self.read_jsonl(self.scope_file(scope, 'chat'))
+
+    def session(self, scope='main'):
+        p = self.scope_file(scope, 'session')
         if p.exists():
             return json.loads(p.read_text(encoding='utf-8'))
         s = {'session_id': str(uuid.uuid4()), 'started': False}
         p.write_text(json.dumps(s), encoding='utf-8')
         return s
 
-    def save_session(self, s):
-        (self.live / f'{self.day()}-session.json').write_text(json.dumps(s), encoding='utf-8')
+    def save_session(self, s, scope='main'):
+        self.scope_file(scope, 'session').write_text(json.dumps(s), encoding='utf-8')
 
     def supports(self, flag):
         return flag in self.claude_help
 
-    def chat_cmd(self, sess):
+    def check_scope(self, scope):
+        if not SCOPE_RE.match(scope or ''):
+            raise ValueError('nieznana zakładka')
+        if scope.startswith('tab-') and not (self.tabs_dir / f'{scope[4:]}.html').is_file():
+            raise ValueError('ta zakładka nie istnieje')
+        if scope.startswith('conv-') and not self.conversation(scope):
+            raise ValueError('ta rozmowa nie istnieje')
+        return scope
+
+    def scope_tools(self, scope):
+        """main / conv-*: everything as before. map / tab: read graph via MCP, edit only their own scope.
+        Mode 'default' + no prompts in -p: anything not allowed here is denied."""
+        c = self.client_rel()
+        # exact render commands only: a wildcard would let `--out <any path>` write outside the tab
+        read = ['Read', 'Glob', 'Grep', 'Bash(ls *)', *READ_MCP_TOOLS,
+                f'Bash(uv run --project {FRAMEWORK} python {FRAMEWORK}/tools/render.py {c})',
+                f'Bash(uv run --project {FRAMEWORK} python {FRAMEWORK}/tools/render.py {c} --check)']
+        if scope == 'map':
+            return read + ['mcp__fde__link_node'], 'default', ['Edit', 'Write', 'NotebookEdit']
+        if scope.startswith('tab-'):
+            f = f'{c}/view/tabs/{scope[4:]}.html'
+            return read + [f'Edit({f})', f'Write({f})'], 'default', ['NotebookEdit']
+        return ALLOWED_TOOLS, 'acceptEdits', []
+
+    def scope_prompt(self, scope='main'):
+        if scope == 'map':
+            return SCOPE_PROMPT['map'].format(client=self.client_rel())
+        if scope.startswith('tab-'):
+            return SCOPE_PROMPT['tab'].format(client=self.client_rel(), tab=f'{scope[4:]}.html')
+        return LIVE_PROMPT.format(client=self.client_rel(), framework=FRAMEWORK)
+
+    def chat_cmd(self, sess, scope='main'):
+        tools, mode, deny = self.scope_tools(scope)
+        prompt = self.scope_prompt(scope)
+        if not is_chat_scope(scope):  # side agents never touch git or the web
+            deny = deny + ['Bash(git *)', 'WebFetch', 'WebSearch', 'Bash(*render.py * --out*)']
+        mcp_config = {'mcpServers': {'fde': {
+            'command': 'uv',
+            'args': ['run', '--directory', str(FRAMEWORK), 'python', '-m',
+                     'tools.mcp', str(self.client.resolve())],
+        }}}
         cmd = [self.claude, '-p', '--output-format', 'stream-json', '--verbose',
-               '--permission-mode', 'acceptEdits', '--allowedTools', *ALLOWED_TOOLS, '--disallowedTools', *DENIED_TOOLS,
-               '--append-system-prompt', LIVE_PROMPT.format(client=self.client_rel())]
+               '--permission-mode', mode, '--allowedTools', *tools, '--disallowedTools', *DENIED_TOOLS, *deny,
+               '--mcp-config', json.dumps(mcp_config),
+               '--append-system-prompt', prompt]
         if os.environ.get('FDE_LIVE_MODEL'):
             cmd += ['--model', os.environ['FDE_LIVE_MODEL']]
         if self.supports('--include-partial-messages'):
@@ -386,67 +587,135 @@ class Live:
         cmd += ['--resume', sess['session_id']] if sess['started'] else ['--session-id', sess['session_id']]
         return cmd
 
-    def context_line(self):
+    def agy_chat_cmd(self, sess, prompt_text, scope='main'):
+        """Build an Antigravity CLI (`agy -p`) command for live chat."""
+        cmd = [self.agy, '--output-format', 'stream-json', '--mode', 'accept-edits']
+        if os.environ.get('FDE_LIVE_AGY_MODEL'):
+            cmd += ['--model', os.environ['FDE_LIVE_AGY_MODEL']]
+        conv_id = sess.get('agy_conversation_id')
+        if conv_id:
+            cmd += ['--resume', conv_id]
+            full_prompt = prompt_text
+        else:
+            sys_prompt = self.scope_prompt(scope)
+            full_prompt = f'<system_instructions>\n{sys_prompt}\n</system_instructions>\n\n{prompt_text}'
+        cmd += ['-p', full_prompt]
+        return cmd
+
+    def context_line(self, scope='main'):
         st = self.stage()
         tf = self.transcript_file()
         rec = f'nagrywanie trwa od {self.recording["started"][11:16]}' if self.recording else 'nagrywanie wyłączone'
         tr = f'transkrypt na żywo: {self.rel(tf.with_suffix(".md"))}' if tf else 'brak transkryptu na żywo'
-        return f'[ekran: {st.get("sentence", "")} · {rec} · {tr}]'
+        if scope == 'map':
+            where = 'zakładka Mapa firmy'
+        elif scope.startswith('tab-'):
+            where = f'zakładka {scope[4:]}.html'
+        else:
+            conv = self.conversation(scope) if hasattr(self, 'live') else None
+            if conv and (scope != 'main' or conv.get('description')):
+                desc = f' ({conv["description"]})' if conv.get('description') else ''
+                where = f'rozmowa: {conv["title"]}{desc}'
+            else:
+                where = 'czat główny'
+        return f'[ekran: {where} · {st.get("sentence", "")} · {rec} · {tr}]'
 
-    def start_chat(self, text, auto=False):
-        if not self.claude:
-            raise RuntimeError('Nie znaleziono polecenia claude w PATH.')
+    def busy_scopes(self):
         with self.lock:
-            if self.chat_proc:
+            return sorted(k for k, v in self.chat_procs.items() if v)
+
+    def start_chat(self, text, auto=False, scope='main'):
+        backend = self.active_backend()
+        if not getattr(self, backend, None):
+            raise RuntimeError(f'Nie znaleziono polecenia {backend} w PATH.')
+        self.check_scope(scope)
+        with self.lock:
+            if self.chat_procs.get(scope):
                 raise BlockingIOError('Agent jeszcze odpowiada. Poczekaj albo zatrzymaj odpowiedź.')
-            if auto and self.chat_log():
+            if auto and self.chat_log(scope):
                 return False
-            self.chat_proc = 'starting'
-        entry = {'role': 'user', 'text': text, 'at': now_iso()}
-        self.append_jsonl(self.live / f'{self.day()}-chat.jsonl', entry)
+            self.chat_procs[scope] = 'starting'
+        entry = {'role': 'user', 'text': text, 'at': now_iso(), 'scope': scope}
+        self.append_jsonl(self.scope_file(scope, 'chat'), entry)
+        self._auto_title_conversation(scope, text)
         self.hub.send('chat_user', entry)
-        threading.Thread(target=self._run_chat, args=(text,), daemon=True).start()
+        threading.Thread(target=self._run_chat, args=(text, scope), daemon=True).start()
         return True
 
-    def _run_chat(self, text):
-        prompt = self.context_line() + '\n\n' + text
+    def _run_chat(self, text, scope='main'):
+        prompt = self.context_line(scope) + '\n\n' + text
         reply, cost, error = '', None, None
+        backend = self.active_backend()
+
+        def send(ev, d):
+            self.hub.send(ev, {**d, 'scope': scope})
         try:
             for attempt in range(2):
-                sess = self.session()
-                proc = subprocess.Popen(self.chat_cmd(sess), cwd=self.repo, env=child_env(), stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+                sess = self.session(scope)
+                if backend == 'agy':
+                    cmd = self.agy_chat_cmd(sess, prompt, scope)
+                    proc = subprocess.Popen(cmd, cwd=self.repo, env=child_env(), stdin=subprocess.DEVNULL,
+                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+                else:
+                    proc = subprocess.Popen(self.chat_cmd(sess, scope), cwd=self.repo, env=child_env(), stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+                    proc.stdin.write(prompt)
+                    proc.stdin.close()
                 with self.lock:
-                    self.chat_proc = proc
-                proc.stdin.write(prompt)
-                proc.stdin.close()
+                    self.chat_procs[scope] = proc
                 reply, cost, error, got_text = '', None, None, False
                 for line in proc.stdout:
                     try:
                         m = json.loads(line)
                     except json.JSONDecodeError:
                         continue
+                    if backend == 'agy':
+                        ev = m.get('event')
+                        if ev == 'init' and m.get('conversation_id'):
+                            sess['agy_conversation_id'] = m['conversation_id']
+                            self.save_session(sess, scope)
+                        elif ev == 'step_update':
+                            su = m.get('step_update') or {}
+                            st_type = su.get('step_type', '')
+                            if st_type == 'agent_response':
+                                d = su.get('text_delta') or ''
+                                if d:
+                                    reply += d
+                                    got_text = True
+                                    send('chat_delta', {'text': d})
+                            elif st_type not in ('', 'user_input') and su.get('state') == 'ACTIVE':
+                                send('chat_tool', {'name': su.get('tool_name') or st_type, 'detail': ''})
+                        elif ev == 'result':
+                            res = m.get('result') or {}
+                            if res.get('conversation_id') and not sess.get('agy_conversation_id'):
+                                sess['agy_conversation_id'] = res['conversation_id']
+                                self.save_session(sess, scope)
+                            if res.get('status') == 'ERROR':
+                                error = str(res.get('error') or 'błąd agy')[:300]
+                            elif not reply.strip():
+                                reply = res.get('response') or ''
+                        continue
                     t = m.get('type')
                     if t == 'system' and m.get('subtype') == 'init' and not sess['started']:
                         sess['started'] = True
-                        self.save_session(sess)
+                        self.save_session(sess, scope)
                     elif t == 'stream_event':
                         ev = m.get('event') or {}
                         if ev.get('type') == 'content_block_start' and (ev.get('content_block') or {}).get('type') == 'text' and reply:
                             reply += '\n\n'
-                            self.hub.send('chat_delta', {'text': '\n\n'})
+                            send('chat_delta', {'text': '\n\n'})
                         elif ev.get('type') == 'content_block_delta' and (ev.get('delta') or {}).get('type') == 'text_delta':
                             d = ev['delta'].get('text', '')
                             reply += d
                             got_text = True
-                            self.hub.send('chat_delta', {'text': d})
+                            send('chat_delta', {'text': d})
                     elif t == 'assistant':
                         for block in (m.get('message') or {}).get('content') or []:
                             if block.get('type') == 'tool_use':
-                                self.hub.send('chat_tool', {'name': block.get('name'), 'detail': tool_detail(block)})
+                                send('chat_tool', {'name': block.get('name'), 'detail': tool_detail(block)})
                             elif block.get('type') == 'text' and not got_text:  # no partial messages support
                                 reply += ('\n\n' if reply else '') + block.get('text', '')
-                                self.hub.send('chat_delta', {'text': block.get('text', '')})
+                                send('chat_delta', {'text': block.get('text', '')})
                     elif t == 'result':
                         cost = m.get('total_cost_usd')
                         if m.get('is_error'):
@@ -456,36 +725,43 @@ class Live:
                 err = proc.stderr.read()
                 proc.wait()
                 if proc.returncode != 0 and not error:
-                    error = (err.strip().splitlines() or [f'claude zakończył się kodem {proc.returncode}'])[-1][:300]
+                    error = (err.strip().splitlines() or [f'{backend} zakończył się kodem {proc.returncode}'])[-1][:300]
                 # a session id that already exists (state file lost) or a resume of a session that is gone
                 if error and attempt == 0 and not reply.strip():
                     low = (error + err).lower()
-                    if 'already in use' in low or 'already exists' in low:
-                        sess['started'] = True
-                        self.save_session(sess)
+                    if backend == 'agy' and ('not found' in low or 'conversation' in low) and sess.get('agy_conversation_id'):
+                        sess.pop('agy_conversation_id', None)
+                        self.save_session(sess, scope)
                         continue
-                    if 'no conversation found' in low:
-                        self.save_session({'session_id': str(uuid.uuid4()), 'started': False})
-                        continue
+                    if backend == 'claude':
+                        if 'already in use' in low or 'already exists' in low:
+                            sess['started'] = True
+                            self.save_session(sess, scope)
+                            continue
+                        if 'no conversation found' in low:
+                            self.save_session({'session_id': str(uuid.uuid4()), 'started': False}, scope)
+                            continue
                 break
         except Exception as exc:
             error = str(exc)[:300]
         finally:
             with self.lock:
-                stopped = self.chat_proc == 'stopped'
-                self.chat_proc = None
-        text_out, found = split_questions(reply)
-        cards = self.add_cards(found, 'chat') if found else []
-        entry = {'role': 'assistant', 'text': text_out, 'at': now_iso(), 'cost': cost,
-                 'error': 'zatrzymane' if stopped else error, 'cards': [c['id'] for c in cards]}
-        self.append_jsonl(self.live / f'{self.day()}-chat.jsonl', entry)
+                stopped = self.chat_procs.get(scope) == 'stopped'
+                self.chat_procs.pop(scope, None)
+        text_out, parts = self.place_questions(split_questions(reply), scope)
+        entry = {'role': 'assistant', 'text': text_out, 'at': now_iso(), 'cost': cost, 'scope': scope,
+                 'backend': backend, 'error': 'zatrzymane' if stopped else error, 'parts': parts}
+        self.append_jsonl(self.scope_file(scope, 'chat'), entry)
         self.hub.send('chat_done', entry)
+        if scope == 'map' and not error:
+            self.render_map()
+            self.hub.send('map', {'at': now_iso()})
 
-    def stop_chat(self):
+    def stop_chat(self, scope='main'):
         with self.lock:
-            p = self.chat_proc
+            p = self.chat_procs.get(scope)
             if isinstance(p, subprocess.Popen):
-                self.chat_proc = 'stopped'
+                self.chat_procs[scope] = 'stopped'
                 p.terminate()
 
     # ---------- analysis ----------
@@ -511,9 +787,12 @@ class Live:
         text = '\n'.join(f'[{mmss(s["t0"])}] {s["text"]}' for s in new)
         if len(text) < 40:
             return {'ok': True, 'cards': [], 'message': 'Brak nowego fragmentu transkrypcji od ostatniej analizy.'}
-        if not self.claude:
-            return {'ok': False, 'message': 'Nie znaleziono polecenia claude w PATH.'}
+        backend = self.active_backend()
+        if not getattr(self, backend, None):
+            return {'ok': False, 'message': f'Nie znaleziono polecenia {backend} w PATH.'}
         st = self.stage()
+        if st.get('error'):
+            return {'ok': False, 'message': st['sentence']}
         before = '\n'.join(f'[{mmss(s["t0"])}] {s["text"]}' for s in spans[max(0, done - 4):done])
         open_q = [c['text'] for c in self.cards() if c['state'] in ('open', 'later') and c['kind'] == 'question'][-12:]
         if st.get('pending_questions'):
@@ -521,44 +800,67 @@ class Live:
             if qf.exists():
                 open_q += [re.sub(r'^###\s*\d*\.?\s*', '', l).strip() for l in qf.read_text(encoding='utf-8').splitlines() if l.startswith('### ')][:12]
         try:
-            nodes, _ = render.load(self.client) if (self.client / 'model').is_dir() else ({}, [])
-            _, _, edges = render.validate(nodes)
-            gap_list = render.gaps(nodes, edges)[:12]
-        except Exception:
-            gap_list = []
+            gap_list = workspace.gaps(self.client)[:12]
+        except Exception as exc:
+            return {'ok': False, 'message': f'Nie udało się odczytać luk grafu: {exc}'}
         rules = guideline_excerpt(st.get('visit') == 1)
         prompt = (f'STAGE: {st.get("sentence")}\n\nOPEN QUESTIONS (do not repeat):\n' + ('\n'.join(f'- {q}' for q in open_q) or '- none') +
                   '\n\nGAPS OF THE MODEL:\n' + ('\n'.join(f'- {g}' for g in gap_list) or '- none') +
                   f'\n\nRULES FOR ASKING (framework):\n{rules}\n\nCONTEXT (already analysed):\n{before or "-"}\n\nNEW TRANSCRIPT:\n{text}\n')
-        cmd = [self.claude, '-p', '--output-format', 'json', '--tools', '', '--no-session-persistence',
-               '--model', self.analysis_model, '--system-prompt', ANALYSIS_PROMPT.format(max_cards=3)]
-        for flag, extra in (('--json-schema', [json.dumps(CARD_SCHEMA)]), ('--strict-mcp-config', []),
-                            ('--disable-slash-commands', []), ('--safe-mode', []), ('--effort', ['low'])):
-            if self.supports(flag):
-                cmd += [flag, *extra]
         t0 = time.time()
-        try:
-            out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=180, cwd=self.live, env=child_env())
-            res = json.loads(out.stdout or '{}')
-        except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
-            return {'ok': False, 'message': f'Analiza nie powiodła się: {str(exc)[:200]}'}
-        if res.get('is_error') or out.returncode != 0:
-            return {'ok': False, 'message': f'Analiza nie powiodła się: {str(res.get("result") or out.stderr)[:200]}'}
-        data = res.get('structured_output')
-        if not isinstance(data, dict):
-            m = re.search(r'\{.*\}', str(res.get('result') or ''), re.S)
+        if backend == 'agy':
+            full_prompt = f'{ANALYSIS_PROMPT.format(max_cards=3)}\n\nReturn JSON matching the schema.\n\n{prompt}'
+            cmd = [self.agy, '--output-format', 'json', '--disable-slash-commands', '--effort', 'low',
+                   '--json-schema', json.dumps(CARD_SCHEMA), '-p', full_prompt]
+            if os.environ.get('FDE_LIVE_AGY_MODEL'):
+                cmd += ['--model', os.environ['FDE_LIVE_AGY_MODEL']]
             try:
-                data = json.loads(m.group(0)) if m else {}
+                out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, cwd=self.live, env=child_env())
+                res = json.loads(out.stdout or '{}')
+            except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
+                return {'ok': False, 'message': f'Analiza nie powiodła się: {str(exc)[:200]}'}
+            inner = res.get('result') if isinstance(res.get('result'), dict) else res
+            if inner.get('status') == 'ERROR' or out.returncode != 0:
+                return {'ok': False, 'message': f'Analiza nie powiodła się: {str(inner.get("error") or out.stderr)[:200]}'}
+            raw_resp = inner.get('response') or ''
+            try:
+                data = json.loads(raw_resp) if isinstance(raw_resp, str) else (raw_resp if isinstance(raw_resp, dict) else {})
             except json.JSONDecodeError:
-                data = {}
+                m = re.search(r'\{.*\}', str(raw_resp), re.S)
+                data = json.loads(m.group(0)) if m else {}
+            cost_usd = None
+            usage = inner.get('usage') or {}
+        else:
+            cmd = [self.claude, '-p', '--output-format', 'json', '--tools', '', '--no-session-persistence',
+                   '--model', self.analysis_model, '--system-prompt', ANALYSIS_PROMPT.format(max_cards=3)]
+            for flag, extra in (('--json-schema', [json.dumps(CARD_SCHEMA)]), ('--strict-mcp-config', []),
+                                ('--disable-slash-commands', []), ('--safe-mode', []), ('--effort', ['low'])):
+                if self.supports(flag):
+                    cmd += [flag, *extra]
+            try:
+                out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=180, cwd=self.live, env=child_env())
+                res = json.loads(out.stdout or '{}')
+            except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
+                return {'ok': False, 'message': f'Analiza nie powiodła się: {str(exc)[:200]}'}
+            if res.get('is_error') or out.returncode != 0:
+                return {'ok': False, 'message': f'Analiza nie powiodła się: {str(res.get("result") or out.stderr)[:200]}'}
+            data = res.get('structured_output')
+            if not isinstance(data, dict):
+                m = re.search(r'\{.*\}', str(res.get('result') or ''), re.S)
+                try:
+                    data = json.loads(m.group(0)) if m else {}
+                except json.JSONDecodeError:
+                    data = {}
+            cost_usd = res.get('total_cost_usd')
+            usage = {k: (res.get('usage') or {}).get(k) for k in
+                     ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')}
         cards = self.add_cards((data.get('cards') or [])[:3], 'analysis', mmss(new[-1]['t1'] or new[-1]['t0']))
-        mark_path.write_text(json.dumps({'spans': len(spans), 'at': now_iso(), 'cost_usd': res.get('total_cost_usd'),
-                                         'seconds': round(time.time() - t0, 1)}), encoding='utf-8')
+        mark_path.write_text(json.dumps({'spans': len(spans), 'at': now_iso(), 'cost_usd': cost_usd,
+                                         'backend': backend, 'seconds': round(time.time() - t0, 1)}), encoding='utf-8')
         log = {'at': now_iso(), 'transcript': tf.name, 'new_spans': len(new), 'chars': len(text), 'cards': len(cards),
-               'cost_usd': res.get('total_cost_usd'), 'usage': {k: (res.get('usage') or {}).get(k) for k in
-               ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')}}
+               'backend': backend, 'cost_usd': cost_usd, 'usage': usage}
         self.append_jsonl(self.live / f'{self.day()}-analysis.jsonl', log)
-        return {'ok': True, 'cards': cards, 'cost_usd': res.get('total_cost_usd'),
+        return {'ok': True, 'cards': cards, 'cost_usd': cost_usd,
                 'message': f'Analiza: {len(cards)} kart z {len(new)} nowych wypowiedzi.'}
 
     # ---------- watcher ----------
@@ -572,33 +874,35 @@ class Live:
                         sig.append((str(f), st.st_mtime_ns, st.st_size))
         return tuple(sorted(sig))
 
+    def poll(self, last):
+        """One watcher tick; failed renders retain the old revision for retry."""
+        current = {'model': workspace.revision(self.client),
+                   'tabs': self.signature([self.tabs_dir], '*.html'),
+                   'other': self.signature([self.client / 'questions'], '*.md'),
+                   'view': self.signature([self.client / 'view'], 'index.html')}
+        if current['model'] != last['model']:
+            self.hub.send('stage', self.stage())
+            if self.render_map():
+                last['model'] = current['model']
+                current['view'] = self.signature([self.client / 'view'], 'index.html')
+                last['view'] = current['view']
+                self.hub.send('map', {'at': now_iso()})
+        elif current['view'] != last['view']:
+            last['view'] = current['view']
+            self.hub.send('map', {'at': now_iso()})
+        if current['tabs'] != last['tabs']:
+            last['tabs'] = current['tabs']
+            self.hub.send('tabs', self.tabs())
+        if current['other'] != last['other']:
+            last['other'] = current['other']
+            self.hub.send('stage', self.stage())
+
     def watch(self):
-        model = lambda: self.signature([self.client / 'model', self.client / 'evidence'], '*.md')
-        tabs = lambda: self.signature([self.tabs_dir], '*.html')
-        other = lambda: self.signature([self.client / 'questions'], '*.md')
-        view = self.client / 'view' / 'index.html'
-        vstamp = lambda: view.stat().st_mtime_ns if view.exists() else 0
-        last = {'model': model(), 'tabs': tabs(), 'other': other(), 'view': vstamp()}
+        last = {'model': None, 'tabs': None, 'other': None, 'view': None}
         while True:
             time.sleep(1.5)
             try:
-                m, t, o = model(), tabs(), other()
-                if m != last['model']:
-                    time.sleep(1.0)  # let a batch of edits land
-                    m = model()
-                    self.render_map()
-                    last['model'], last['view'] = m, vstamp()
-                    self.hub.send('map', {'at': now_iso()})
-                    self.hub.send('stage', self.stage())
-                elif vstamp() != last['view']:
-                    last['view'] = vstamp()
-                    self.hub.send('map', {'at': now_iso()})
-                if t != last['tabs']:
-                    last['tabs'] = t
-                    self.hub.send('tabs', self.tabs())
-                if o != last['other']:
-                    last['other'] = o
-                    self.hub.send('stage', self.stage())
+                self.poll(last)
             except Exception as exc:  # keep watching
                 print('watch:', exc, file=sys.stderr)
 
@@ -612,9 +916,12 @@ class Live:
     def state(self):
         tf = self.transcript_file()
         return {'client': self.cfg.get('name') or self.client.name, 'slug': self.client.name, 'folder': self.client_rel(),
-                'stage': self.stage(), 'tabs': self.tabs(), 'chat': self.chat_log(), 'cards': self.cards(),
+                'stage': self.stage(), 'tabs': self.tabs(), 'conversations': self.conversations(),
+                'chat': self.chat_log(), 'cards': self.cards(),
                 'recording': self.recording, 'transcript': {'stamp': tf.stem if tf else None, 'spans': self.spans(tf)},
-                'busy': bool(self.chat_proc), 'analysing': self.analysing, 'claude': bool(self.claude),
+                'busy': 'main' in self.busy_scopes(), 'busy_scopes': self.busy_scopes(), 'analysing': self.analysing,
+                'claude': bool(self.claude), 'agy': bool(getattr(self, 'agy', None)),
+                'agent_backend': self.active_backend(), 'agent_backends': self.available_backends(),
                 'stt': bool(load_key()), 'map': (self.client / 'view' / 'index.html').exists(), 'setup': self.setup}
 
 
@@ -627,20 +934,23 @@ def tool_detail(block):
 
 
 def split_questions(text):
-    """Cut ```fde-question blocks out of the reply; return (clean text, cards)."""
-    cards = []
+    """Split a reply at its ```fde-question blocks: text (str) and questions (dict), in the order written."""
+    parts, end = [], 0
 
-    def take(m):
+    def add_text(chunk):
+        if chunk.strip():
+            parts.append(re.sub(r'\n{3,}', '\n\n', chunk).strip())
+    for m in re.finditer(r'```fde-question\s*\n(.*?)\n?```', text or '', flags=re.S):
         try:
-            obj = json.loads(m.group(1))
-            for o in (obj if isinstance(obj, list) else [obj]):
-                if isinstance(o, dict) and o.get('text'):
-                    cards.append({'kind': 'question', **o})
+            found = json.loads(m.group(1))
         except json.JSONDecodeError:
-            return m.group(0)
-        return ''
-    clean = re.sub(r'```fde-question\s*\n(.*?)\n?```', take, text or '', flags=re.S)
-    return re.sub(r'\n{3,}', '\n\n', clean).strip(), cards
+            continue  # stays visible as text
+        add_text(text[end:m.start()])
+        end = m.end()
+        parts += [{'kind': 'question', **q} for q in (found if isinstance(found, list) else [found])
+                  if isinstance(q, dict) and str(q.get('text', '')).strip()]
+    add_text((text or '')[end:])
+    return parts
 
 
 def guideline_excerpt(first_visit):
@@ -730,21 +1040,33 @@ def make_handler(app):
                 return self.send(200, html, 'text/html; charset=utf-8',
                                  {'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
                                   "connect-src 'self' wss://api.elevenlabs.io; frame-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src blob:; script-src 'self' blob:"})
+            if path == '/static/logo.svg':
+                logo = FRAMEWORK / 'assets' / 'toruai-logo.svg'
+                return self.send(200, logo.read_bytes(), 'image/svg+xml') if logo.exists() else self.send(404, {'error': 'no logo'})
             if path == '/favicon.ico':
                 return self.send(204, b'', 'image/x-icon')
             if path.startswith('/static/') and path[8:] in statics:
                 return self.send(200, (STATIC / path[8:]).read_bytes(), statics[path[8:]] + '; charset=utf-8')
             if path == '/api/state':
+                if app.setup:  # something was missing: look again, it may be installed by now
+                    threading.Thread(target=app.check_setup, daemon=True).start()
                 return self.send(200, app.state())
+            if path == '/api/conversations':
+                return self.send(200, {'conversations': app.conversations()})
+            if path == '/api/chat':
+                scope = dict(p.split('=', 1) for p in urlparse(self.path).query.split('&') if '=' in p).get('scope', 'main')
+                if not SCOPE_RE.match(scope):
+                    return self.send(400, {'error': 'scope'})
+                return self.send(200, {'scope': scope, 'chat': app.chat_log(scope), 'busy': scope in app.busy_scopes()})
             if path == '/api/events':
                 return self.events()
             if path == '/view/index.html':
                 f = app.client / 'view' / 'index.html'
-                if not f.exists():
-                    app.render_map()
+                if not f.exists() and not app.render_map():
+                    return self.send(500, '<p>Nie udało się odświeżyć mapy.</p>', 'text/html; charset=utf-8')
                 if f.exists():
                     return self.send(200, f.read_bytes(), 'text/html; charset=utf-8', {'Content-Security-Policy': 'sandbox allow-scripts'})
-                return self.send(404, '<p>Brak mapy: model jest pusty.</p>', 'text/html; charset=utf-8')
+                return self.send(500, '<p>Brak wyniku renderowania mapy.</p>', 'text/html; charset=utf-8')
             if path.startswith('/view/tabs/'):
                 name = path.rsplit('/', 1)[-1]
                 f = app.tabs_dir / name
@@ -800,15 +1122,25 @@ def make_handler(app):
             u = urlparse(self.path)
             path, qs = u.path, dict(p.split('=', 1) for p in u.query.split('&') if '=' in p)
             try:
+                if path == '/api/conversations':
+                    b = self.json_body()
+                    return self.send(201, app.create_conversation(b.get('title'), b.get('description', '')))
+                if path.startswith('/api/conversations/'):
+                    cid = path.rsplit('/', 1)[-1]
+                    b = self.json_body()
+                    return self.send(200, app.update_conversation(cid, b.get('title'), b.get('description')))
+                if path == '/api/agent':
+                    b = self.json_body()
+                    return self.send(200, app.set_backend(str(b.get('backend') or '').strip().lower()))
                 if path == '/api/chat':
                     b = self.json_body()
                     text = str(b.get('text', '')).strip()
                     if not text:
                         return self.send(400, {'error': 'pusta wiadomość'})
-                    started = app.start_chat(text[:20000], bool(b.get('auto')))
+                    started = app.start_chat(text[:20000], bool(b.get('auto')), str(b.get('scope') or 'main'))
                     return self.send(202, {'ok': True, 'started': started})
                 if path == '/api/chat/stop':
-                    app.stop_chat()
+                    app.stop_chat(str(self.json_body().get('scope') or 'main'))
                     return self.send(200, {'ok': True})
                 if path == '/api/analyze':
                     b = self.json_body()
@@ -819,6 +1151,8 @@ def make_handler(app):
                         return self.send(400, {'error': 'state'})
                     c = app.set_card(path.rsplit('/', 1)[-1], state)
                     return self.send(200 if c else 404, c or {'error': 'brak karty'})
+                if path == '/api/links':
+                    return self.send(400, {'error': 'W Relate każde połączenie wymaga źródła i cytatu — użyj czatu zakładki Mapa, żeby dodać połączenie z cytatem.'})
                 if path == '/api/stt-token':
                     key = load_key()
                     if not key:
@@ -883,8 +1217,10 @@ def background(client, args):
         live.mkdir(parents=True, exist_ok=True)
         (live / 'server.json').unlink(missing_ok=True)
         with (live / 'server.log').open('a', encoding='utf-8') as log:
-            subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(client), '--port', str(args.port)],
-                             stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+            cmd = [sys.executable, str(Path(__file__).resolve()), str(client), '--port', str(args.port)]
+            if getattr(args, 'agent', 'auto') != 'auto':
+                cmd += ['--agent', args.agent]
+            subprocess.Popen(cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
         for _ in range(60):
             time.sleep(0.25)
             url = running(client)
@@ -893,7 +1229,7 @@ def background(client, args):
         if not url:
             sys.exit(f'The live screen did not start; see {live / "server.log"}')
     print(f'FDE na żywo: {url}', flush=True)
-    print(render.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
+    print(workspace.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
                        if (client / 'fde.json').exists() else 'pl').get('sentence', ''), flush=True)
     bad = [r for r in doctor.run_checks(find_repo(client)) if not r['ok']]
     for r in bad:
@@ -906,22 +1242,24 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('client', nargs='?', help='client folder (has fde.json), e.g. clients/acme')
     ap.add_argument('--port', type=int, default=8470, help='first port to try (default 8470; next free one is used)')
+    ap.add_argument('--agent', choices=AGENT_BACKENDS, default='auto',
+                    help='CLI agent backend (default auto: FDE_LIVE_AGENT or claude, fallback agy)')
     ap.add_argument('--open', action='store_true', help='open the page in the browser')
     ap.add_argument('--background', action='store_true',
                     help='start detached (log in raw/live/server.log), print the link and return; reuse a running screen')
     args = ap.parse_args()
     client = find_client(args.client)
-    if not (client / 'fde.json').exists() and not (client / 'model').is_dir():
-        sys.exit(f'{client} is not a client folder (no fde.json, no model/).')
+    if not (client / 'fde.json').exists() and not workspace.exists(client):
+        sys.exit(f'{client} is not a client folder (no fde.json, no graph/).')
     if args.background:
         return background(client, args)
     srv = free_server(args.port)
     srv.daemon_threads = True
     port = srv.server_address[1]
-    app = Live(client, port)
+    app = Live(client, port, agent=args.agent)
     srv.RequestHandlerClass = make_handler(app)
     view = client / 'view' / 'index.html'
-    newest = max((f.stat().st_mtime for d in ('model', 'evidence') for f in (client / d).rglob('*.md')), default=0)
+    newest = workspace.last_modified(client)
     if not view.exists() or view.stat().st_mtime < newest:
         app.render_map()
     threading.Thread(target=app.watch, daemon=True).start()
@@ -939,10 +1277,10 @@ def main():
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
     st = app.stage()
-    print(f'FDE na żywo: {url}  (klient: {app.client_rel()})', flush=True)
+    print(f'FDE na żywo: {url}  (klient: {app.client_rel()}, agent: {app.active_backend()})', flush=True)
     print(st.get('sentence', ''), flush=True)
-    if not app.claude:
-        print('Uwaga: brak polecenia claude w PATH — czat i analiza nie zadziałają.', flush=True)
+    if not app.available_backends():
+        print('Uwaga: brak polecenia claude ani agy w PATH — czat i analiza nie zadziałają.', flush=True)
     if not load_key():
         print('Uwaga: brak ELEVENLABS_API_KEY (env albo ~/.claude/.env) — transkrypcja na żywo nie zadziała.', flush=True)
     if args.open:

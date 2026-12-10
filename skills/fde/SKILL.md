@@ -11,20 +11,22 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
 
 ## Commands
 
-- **zaczynamy** / **fde live** — and the start of every session, whatever the first message is (AGENTS.md). Run both commands from `<root>` exactly as written, so the FDE can allow them once:
-  0. `uv run --script tools/doctor.py` — setup check (Claude Code logged in and recent, ElevenLabs key accepted over HTTPS, uv, ffmpeg, Chrome, access to the client repo). If a line says BŁĄD, help the FDE fix it first, step by step, then run it again; UWAGA lines can wait. Never print the key.
-  1. `python3 tools/render.py <client> --stage` — one JSON line and one sentence: stage (`start`, `before-visit`, `after-visit`, `poc`, `questions`), visit number, next command. Tell the FDE the sentence.
-  2. `uv run --script tools/live/server.py <client> --background --open` — starts the live screen detached (or finds the one already running), opens it in the browser and prints its link.
+- **zaczynamy** / **fde live** — and the start of every session, whatever the first message is (AGENTS.md). Use Python 3.13+ and project dependencies (`uv sync` once). Run these commands from `<root>`:
+  0. `uv run python tools/doctor.py` — setup check (Claude Code logged in and recent, ElevenLabs key accepted over HTTPS, uv, ffmpeg, Chrome, access to the client repo). If a line says BŁĄD, help the FDE fix it first, step by step, then run it again; UWAGA lines can wait. Never print the key.
+  1. `uv run python tools/render.py <client> --stage` — one JSON line and one sentence: stage (`start`, `before-visit`, `after-visit`, `poc`, `questions`), visit number, next command. Tell the FDE the sentence.
+  2. `uv run python tools/live/server.py <client> --background --open` — starts the live screen detached (or finds the one already running), opens it in the browser and prints its link.
   3. Give the FDE the link (`http://localhost:<port>`, open it in Chrome) and say: they can talk to the agent on the page or keep going here in the terminal; both work on the same client folder, so nothing gets out of sync. On the page: tick the consent box before recording; live analysis runs every 3 minutes while recording.
   4. Continue with the step the stage names (start → the interview from start.md, one question at a time; before-visit → the question file; after-visit → after-visit.md; poc → poc.md; questions → questions.md).
   Stop the screen: `kill <pid>` with the pid from `<client>/raw/live/server.json`.
-- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Look at `<root>/examples/sample-client/` if unsure how a filled folder looks.
+- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/sample-client/` ("Example Windows", fictional) is a working example graph with its `graph.yaml` export, not a template.
 - **fde after-visit** → `<root>/guidelines/after-visit.md` (transcription: the `transcribe` skill).
 - **fde questions** → `<root>/guidelines/questions.md` (first visit: `<root>/guidelines/first-visit.md`).
 - **fde poc** → `<root>/guidelines/poc.md`.
-- **show the map** → the "Mapa firmy" tab on the live screen (start it as in **zaczynamy** if it is not running). `python3 <root>/tools/render.py <client>` refreshes the map; open `view/index.html` directly only if the screen cannot start. Client version: `--mode client` → `view/client.html`.
+- **show the map** → the "Mapa firmy" tab on the live screen (start it as in **zaczynamy** if it is not running). From `<root>`, `uv run python tools/render.py <client>` refreshes the map; open `view/index.html` directly only if the screen cannot start. Client version: `--mode client` → `view/client.html`.
 
-Always end a session with: render, `log.md` entry, commit (and push if the client folder has a remote), and three sentences to the FDE: what changed, what the map shows now, what to ask next.
+The graph is authoritative: sources hold full sanitized `body`, `kind`, ISO `date`, `provenance`, and interview `consent`. Create value components with `Graph.add_value`, not nested value blocks. Use UUIDs for citations and uppercase relations with source/quote evidence. People appear by first name and role only. All nodes start proposed; FDE approval is not verification. Read with short-lived read-only connections and parameterized `Graph.query`; there is no `--json` export or Markdown model loader.
+
+Always end a session with: close the writer, render, write the `log.md` entry, commit the whole durable `graph/` directory including metadata but excluding transient leases (and push if the client folder has a remote), and three sentences to the FDE: what changed, what the map shows now, what to ask next.
 
 ## Keep it light
 
