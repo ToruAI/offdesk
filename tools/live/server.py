@@ -714,7 +714,7 @@ class Live:
 
     def start_recording(self, consent, who):
         if not consent:
-            raise ValueError('Bez zgody rozmówców nagrywanie się nie zaczyna.')
+            raise ValueError('Participant consent is required before recording.')
         with self.lock:
             stamp = datetime.now().strftime('%Y-%m-%d-%H%M')
             n = 2
@@ -723,11 +723,11 @@ class Live:
                 stamp, n = f'{base}-{n}', n + 1
             at = now_iso()
             self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'consent', 'at': at, 'who': who or None,
-                                                              'text': 'rozmówcy zgodzili się na nagranie'})
+                                                              'text': 'participants consented to recording'})
             (self.live / f'{stamp}.md').write_text(
-                f'# Transkrypcja na żywo {stamp}\n\nZgoda na nagranie: tak, zaznaczona {at[11:19]}'
-                f'{" (" + who + ")" if who else ""}.\nNagranie: raw/{stamp}.webm. Bez podziału na mówców: '
-                f'pełną transkrypcję robi skill transcribe po spotkaniu.\n\n', encoding='utf-8')
+                f'# Live transcript {stamp}\n\nRecording consent: yes, noted at {at[11:19]}'
+                f'{" (" + who + ")" if who else ""}.\nAudio: raw/{stamp}.webm. Without speaker diarization: '
+                f'run the transcribe skill after the meeting for speaker labels.\n\n', encoding='utf-8')
             self.recording = {'stamp': stamp, 'started': at}
         self.hub.send('recording', self.recording)
         return self.recording
@@ -735,7 +735,7 @@ class Live:
     def add_spans(self, stamp, spans):
         path = self.transcript_file(stamp)
         if not path.exists():
-            raise ValueError('nieznane nagranie')
+            raise ValueError('unknown recording')
         out = []
         with self.lock:
             md = (self.live / f'{stamp}.md').open('a', encoding='utf-8')
@@ -761,6 +761,22 @@ class Live:
         self.hub.send('recording', None)
         self.hub.send('stage', self.stage())
 
+    def clear_transcript(self):
+        """Clear live transcript files in raw/live/ so a new recording/transcript starts clean."""
+        if self.recording:
+            raise BlockingIOError('Stop recording before clearing the transcript.')
+        removed = []
+        with self.lock:
+            for ext in ('jsonl', 'md'):
+                for f in list(self.live.glob(f'*.{ext}')):
+                    if STAMP_RE.match(f.stem):
+                        f.unlink(missing_ok=True)
+                        removed.append(f.name)
+            self.last_analysed = {}
+        self.hub.send('transcript_cleared', {'removed': removed})
+        self.hub.send('stage', self.stage())
+        return {'ok': True, 'removed': removed}
+
     def remux(self, stamp):
         """MediaRecorder writes WebM without a duration; a copy through ffmpeg (if present) adds it."""
         src = self.client / 'raw' / f'{stamp}.webm'
@@ -779,7 +795,7 @@ class Live:
         return self.live / 'conversations.json'
 
     def conversations(self):
-        default = {'id': 'main', 'title': 'Rozmowa główna', 'description': '', 'created_at': f'{self.day()}T00:00:00'}
+        default = {'id': 'main', 'title': 'Main conversation', 'description': '', 'created_at': f'{self.day()}T00:00:00'}
         p = self.conversations_path()
         items = []
         if p.exists():
@@ -803,7 +819,7 @@ class Live:
         raw_title = str(title or '').strip()[:120]
         description = str(description or '').strip()[:500]
         auto_title = not raw_title
-        final_title = raw_title or 'Nowa rozmowa'
+        final_title = raw_title or 'New conversation'
         cid = f'conv-{datetime.now().strftime("%Y%m%d-%H%M%S")}-{uuid.uuid4().hex[:4]}'
         item = {'id': cid, 'title': final_title, 'description': description,
                 'auto_title': auto_title, 'created_at': now_iso()}
@@ -838,7 +854,7 @@ class Live:
 
     def update_conversation(self, cid, title=None, description=None):
         if not is_chat_scope(cid):
-            raise ValueError('nieznana rozmowa')
+            raise ValueError('unknown conversation')
         with self.lock:
             items = self.conversations()
             found = None
@@ -854,10 +870,35 @@ class Live:
                     found = item
                     break
             if not found:
-                raise ValueError('nieznana rozmowa')
+                raise ValueError('unknown conversation')
             self.conversations_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding='utf-8')
         self.hub.send('conversations', items)
         return found
+
+    def delete_conversation(self, cid):
+        """Delete a named conversation (or reset the main conversation log and session)."""
+        if not is_chat_scope(cid):
+            raise ValueError('unknown conversation')
+        if hasattr(self, 'procs'):
+            self.stop_chat(cid)
+        with self.lock:
+            items = self.conversations()
+            if cid == 'main':
+                for item in items:
+                    if item['id'] == 'main':
+                        item['title'] = 'Main conversation'
+                        item['description'] = ''
+                        break
+            else:
+                if not any(x['id'] == cid for x in items):
+                    raise ValueError('unknown conversation')
+                items = [x for x in items if x['id'] != cid]
+            self.conversations_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding='utf-8')
+            for kind in ('chat', 'session'):
+                self.scope_file(cid, kind).unlink(missing_ok=True)
+        self.hub.send('conversations', items)
+        self.hub.send('chat_cleared', {'scope': cid})
+        return {'ok': True, 'deleted': cid, 'conversations': items}
 
     # ---------- chat ----------
     def scope_file(self, scope, kind):
@@ -1216,10 +1257,10 @@ class Live:
                 out = subprocess.run(cmd, capture_output=True, text=True, timeout=180, cwd=self.live, env=child_env())
                 res = json.loads(out.stdout or '{}')
             except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
-                return {'ok': False, 'message': f'Analiza nie powiodła się: {str(exc)[:200]}'}
+                return {'ok': False, 'message': f'Analysis failed: {str(exc)[:200]}'}
             inner = res.get('result') if isinstance(res.get('result'), dict) else res
             if inner.get('status') == 'ERROR' or out.returncode != 0:
-                return {'ok': False, 'message': f'Analiza nie powiodła się: {str(inner.get("error") or out.stderr)[:200]}'}
+                return {'ok': False, 'message': f'Analysis failed: {str(inner.get("error") or out.stderr)[:200]}'}
             raw_resp = inner.get('response') or ''
             try:
                 data = json.loads(raw_resp) if isinstance(raw_resp, str) else (raw_resp if isinstance(raw_resp, dict) else {})
@@ -1239,9 +1280,9 @@ class Live:
                 out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=180, cwd=self.live, env=child_env())
                 res = json.loads(out.stdout or '{}')
             except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
-                return {'ok': False, 'message': f'Analiza nie powiodła się: {str(exc)[:200]}'}
+                return {'ok': False, 'message': f'Analysis failed: {str(exc)[:200]}'}
             if res.get('is_error') or out.returncode != 0:
-                return {'ok': False, 'message': f'Analiza nie powiodła się: {str(res.get("result") or out.stderr)[:200]}'}
+                return {'ok': False, 'message': f'Analysis failed: {str(res.get("result") or out.stderr)[:200]}'}
             data = res.get('structured_output')
             if not isinstance(data, dict):
                 m = re.search(r'\{.*\}', str(res.get('result') or ''), re.S)
@@ -1541,13 +1582,19 @@ def make_handler(app):
             if not self.read_body() or not self.authorised():
                 return self.send(403, {'error': 'forbidden'})
             path = urlparse(self.path).path
-            if path.startswith('/api/tabs/'):
-                name = path.rsplit('/', 1)[-1]
-                f = app.tabs_dir / name
-                if TAB_RE.match(name) and f.is_file():
-                    f.unlink()
-                    app.hub.send('tabs', app.tabs())
-                    return self.send(200, {'ok': True})
+            try:
+                if path.startswith('/api/tabs/'):
+                    name = path.rsplit('/', 1)[-1]
+                    f = app.tabs_dir / name
+                    if TAB_RE.match(name) and f.is_file():
+                        f.unlink()
+                        app.hub.send('tabs', app.tabs())
+                        return self.send(200, {'ok': True})
+                if path.startswith('/api/conversations/'):
+                    cid = path.rsplit('/', 1)[-1]
+                    return self.send(200, app.delete_conversation(cid))
+            except ValueError as e:
+                return self.send(404, {'error': str(e)})
             return self.send(404, {'error': 'not found'})
 
         def do_POST(self):
@@ -1582,10 +1629,15 @@ def make_handler(app):
                 if path == '/api/conversations':
                     b = self.json_body()
                     return self.send(201, app.create_conversation(b.get('title'), b.get('description', '')))
+                if path.startswith('/api/conversations/') and path.endswith('/delete'):
+                    cid = path.split('/')[3]
+                    return self.send(200, app.delete_conversation(cid))
                 if path.startswith('/api/conversations/'):
                     cid = path.rsplit('/', 1)[-1]
                     b = self.json_body()
                     return self.send(200, app.update_conversation(cid, b.get('title'), b.get('description')))
+                if path == '/api/transcript/clear':
+                    return self.send(200, app.clear_transcript())
                 if path == '/api/agent':
                     b = self.json_body()
                     return self.send(200, app.set_backend(str(b.get('backend') or '').strip().lower()))
@@ -1593,7 +1645,7 @@ def make_handler(app):
                     b = self.json_body()
                     text = str(b.get('text', '')).strip()
                     if not text:
-                        return self.send(400, {'error': 'pusta wiadomość'})
+                        return self.send(400, {'error': 'empty message'})
                     started = app.start_chat(text[:20000], bool(b.get('auto')), str(b.get('scope') or 'main'))
                     return self.send(202, {'ok': True, 'started': started})
                 if path == '/api/chat/stop':
@@ -1685,7 +1737,7 @@ def background(client, args):
                 break
         if not url:
             sys.exit(f'The live screen did not start; see {live / "server.log"}')
-    print(f'FDE na żywo: {url}', flush=True)
+    print(f'FDE Live: {url}', flush=True)
     print(workspace.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
                        if (client / 'fde.json').exists() else 'pl').get('sentence', ''), flush=True)
     bad = [r for r in doctor.run_checks(find_repo(client)) if not r['ok']]
@@ -1734,7 +1786,7 @@ def main():
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
     st = app.stage()
-    print(f'FDE na żywo: {url}  (klient: {app.client_rel()}, agent: {app.active_backend()})', flush=True)
+    print(f'FDE Live: {url}  (client: {app.client_rel()}, agent: {app.active_backend()})', flush=True)
     print(st.get('sentence', ''), flush=True)
     if not app.available_backends():
         print('Uwaga: brak polecenia claude ani agy w PATH — czat i analiza nie zadziałają.', flush=True)

@@ -41,7 +41,7 @@ def revision(client):
     root = graph_path(client)
     files = []
     for path in root.rglob('*'):
-        if any(part in {'.cypherlite.lock', '.cypherlite.writer'}
+        if any(part in {'.relate.lock', '.relate.writer', '.cypherlite.lock', '.cypherlite.writer'}
                or 'lease' in part.lower() or part.lower().endswith('.lock')
                or part.lower() == 'lock' for part in path.relative_to(root).parts):
             continue

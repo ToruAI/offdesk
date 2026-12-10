@@ -1,6 +1,6 @@
 ---
 name: fde
-description: Forward deployed engineer work at a client company — "zaczynamy" (where the work stands + the live screen for visits), start a new client (interview, company registry, website, first map and questions), process a visit (recording or notes → transcript → proposals → session → map), or prepare questions for the next visit. Use when the FDE says "zaczynamy", "fde live", "ekran na żywo", "fde start", "nowy klient", "zaczynamy u klienta", "fde after-visit", "po wizycie", "mam nagranie ze spotkania", "fde questions", "o co mam zapytać", "pokaż mapę firmy", or works in a client folder with fde.json.
+description: Forward deployed engineer work at a client company — "fde live" (check stage + launch the live screen for visits), "fde start" (new client interview, registry lookup, website, first map and questions), "fde after-visit" (recording or notes → transcript → graph proposals → review session → map), "fde questions" (gap-driven visit questions), or working in any client folder with fde.json.
 ---
 
 # FDE
@@ -11,18 +11,20 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
 
 ## Commands
 
-- **zaczynamy** / **fde live** — and the start of every session, whatever the first message is (AGENTS.md). Use Python 3.13+ and project dependencies (`uv sync` once). Run these commands from `<root>`:
-  0. `uv run python tools/doctor.py` — setup check (Claude Code logged in and recent, ElevenLabs key accepted over HTTPS, uv, ffmpeg, Chrome, access to the client repo). If a line says BŁĄD, help the FDE fix it first, step by step, then run it again; UWAGA lines can wait. Never print the key.
-  1. `uv run python tools/render.py <client> --stage` — one JSON line and one sentence: stage (`start`, `before-visit`, `after-visit`, `poc`, `questions`), visit number, next command. Tell the FDE the sentence.
-  2. `uv run python tools/live/server.py <client> --background --open` — starts the live screen detached (or finds the one already running), opens it in the browser and prints its link.
-  3. Give the FDE the link (`http://localhost:<port>`, open it in Chrome) and say: they can talk to the agent on the page or keep going here in the terminal; both work on the same client folder, so nothing gets out of sync. On the page: tick the consent box before recording; live analysis runs every 3 minutes while recording.
-  4. Continue with the step the stage names (start → the interview from start.md, one question at a time; before-visit → the question file; after-visit → after-visit.md; poc → poc.md; questions → questions.md).
+- **fde live** — launch the interactive live screen for client discovery and visits. Use Python 3.13+ and project dependencies (`uv sync` once). Run these commands from `<root>`:
+  0. `uv run python tools/doctor.py` — setup check (`claude` or `agy` CLI, Python/uv, optional ElevenLabs key, ffmpeg, Chrome). If a line says `ERROR`, help fix it first; `WARN` lines can wait. Never print API keys.
+  1. `uv run python tools/render.py <client> --stage` — one JSON line and one sentence: stage (`start`, `before-visit`, `after-visit`, `poc`, `questions`), visit number, next command. Share that summary with the FDE.
+  2. `uv run python tools/live/server.py <client> --background --open` — starts the live screen detached (or reuses the running one), opens it in the browser and prints its link.
+  3. Give the FDE the link (`http://localhost:<port>`) and note they can work on the page or stay in the terminal — both operate on the same Relate graph store.
+  4. Continue with the step the stage names (`start` → `start.md`; `before-visit` → question file; `after-visit` → `after-visit.md`; `poc` → `poc.md`; `questions` → `questions.md`).
   Stop the screen: `kill <pid>` with the pid from `<client>/raw/live/server.json`.
-- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/sample-client/` ("Example Windows", fictional) is a working example graph with its `graph.yaml` export, not a template.
+- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/demo-en/` ("Northstar Fabrication Inc.", fictional) is a working example graph with its `graph.yaml` export, not a template.
 - **fde after-visit** → `<root>/guidelines/after-visit.md` (transcription: the `transcribe` skill).
 - **fde questions** → `<root>/guidelines/questions.md` (first visit: `<root>/guidelines/first-visit.md`).
-- **fde poc** → `<root>/guidelines/poc.md`.
-- **show the map** → the "Mapa firmy" tab on the live screen (start it as in **zaczynamy** if it is not running). From `<root>`, `uv run python tools/render.py <client>` refreshes the map; open `view/index.html` directly only if the screen cannot start. Client version: `--mode client` → `view/client.html`.
+- **fde poc** → `<root>/guidelines/poc.md` (or run `/fde-poc` and `/fde-eval` directly from the terminal).
+- **show the map** → the "Company map" tab on the live screen (or refresh static HTML with `uv run python tools/render.py <client>` → `view/index.html`; client version: `--mode client` → `view/client.html`).
+
+When the user invokes discovery commands purely from the terminal without asking for the live visit UI, you may stay completely headless in the console and query `<client>/graph/` via MCP or read-only Python.
 
 The graph is authoritative: sources hold full sanitized `body`, `kind`, ISO `date`, `provenance`, and interview `consent`. Create value components with `Graph.add_value`, not nested value blocks. Use UUIDs for citations and uppercase relations with source/quote evidence. People appear by first name and role only. All nodes start proposed; FDE approval is not verification. Read with short-lived read-only connections and parameterized `Graph.query`; there is no `--json` export or Markdown model loader.
 

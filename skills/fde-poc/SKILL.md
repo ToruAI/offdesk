@@ -1,6 +1,6 @@
 ---
 name: fde-poc
-description: Build a company-fitted Proof of Concept (POC) directly from a client's FDE Relate graph (`<client>/graph/`). Use when the user says "/fde-poc", "fde-poc", "zrób POC", "zbuduj POC", "zaprojektuj POC", "wybierz problem na POC", or wants an agent (Claude Code, Codex, Antigravity/agy) to read a client's Relate graph, clarify scope/KPI/DoD, and build a POC grounded in the company's real processes, systems, data sources, and quotes.
+description: Build a company-fitted Proof of Concept (POC) directly from a client's FDE Relate graph (`<client>/graph/`). Use when the user says "/fde-poc", "fde-poc", "build a POC", "design a POC", "pick a problem for POC", or wants an agent (Claude Code, Codex, Antigravity/agy) to read a client's Relate graph, clarify scope/KPI/DoD, and build a POC grounded in the company's real processes, systems, data sources, and quotes.
 ---
 
 # FDE POC — Building from the Relate Graph

@@ -20,7 +20,10 @@ const I18N = {
     recStart: 'record', recStop: 'stop', recOther: 'recording elsewhere', recStopping: 'stopping…',
     analyze: 'Analyze', analyzing: 'Analyzing…', settings: 'Settings',
     newConv: 'New conversation', search: 'Search…', conversations: 'Conversations',
-    mainConv: 'Main conversation', topic: 'Topic', stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel',
+    mainConv: 'Main conversation', topic: 'Rename', delConv: 'Delete conversation', clearConv: 'Clear conversation',
+    confirmDelConv: 'Delete this conversation and its history?', confirmClearConv: 'Clear all messages in the main conversation?',
+    clearTrans: 'Clear transcript', confirmClearTrans: 'Clear the live transcript and start fresh?',
+    stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel',
     convTitlePh: 'Conversation title (optional — auto-set from 1st message)',
     convDescPh: 'Short description / context (optional)',
     welcomeTitle: 'How can I help?',
@@ -88,7 +91,10 @@ const I18N = {
     recStart: 'nagrywaj', recStop: 'stop', recOther: 'nagrywa inne okno', recStopping: 'kończę…',
     analyze: 'Analizuj', analyzing: 'Analizuję…', settings: 'Ustawienia',
     newConv: 'Nowa rozmowa', search: 'Szukaj…', conversations: 'Rozmowy',
-    mainConv: 'Rozmowa główna', topic: 'Opis', stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj',
+    mainConv: 'Rozmowa główna', topic: 'Zmień nazwę', delConv: 'Usuń rozmowę', clearConv: 'Wyczyść rozmowę',
+    confirmDelConv: 'Usunąć tę rozmowę i jej historię?', confirmClearConv: 'Wyczyścić wszystkie wiadomości z rozmowy głównej?',
+    clearTrans: 'Wyczyść transkrypcję', confirmClearTrans: 'Wyczyścić transkrypcję na żywo i zacząć od nowa?',
+    stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj',
     convTitlePh: 'Nazwa rozmowy (opcjonalnie — domyślnie z 1. wiadomości)',
     convDescPh: 'Krótki opis / kontekst rozmowy (opcjonalnie)',
     welcomeTitle: 'W czym pomóc?',
@@ -219,18 +225,15 @@ function applyLang() {
   $('cancelAnswer').textContent = L.cancel;
   $('submitAnswer').textContent = L.ansSubmit;
   if (!ansDict) $('ansMicLbl').textContent = L.ansMicStart;
-  $('convTitleInput').placeholder = L.convTitlePh;
-  $('convDescInput').placeholder = L.convDescPh;
-  $('convSaveBtn').textContent = L.save;
-  $('convCancelBtn').textContent = L.cancel;
   $('welcomeTitle').textContent = L.welcomeTitle;
   $('welcomeSub').textContent = L.welcomeSub;
   $('msg').placeholder = L.msgPh;
-  $('editConvLbl').textContent = L.topic;
   $('stop').textContent = L.stop;
   $('send').textContent = L.send;
   $('liveTitle').textContent = L.liveTitle;
   $('liveStripLbl').textContent = L.liveStrip;
+  $('clearTranscript').title = L.clearTrans;
+  $('clearTranscript').setAttribute('aria-label', L.clearTrans);
   $('liveFoot').innerHTML = L.liveFoot;
   $('palInput').placeholder = L.palPh;
   $('palFoot').textContent = L.palFoot;
@@ -496,25 +499,93 @@ function reloadMap() { $('mapFrame').src = `/view/index.html?v=${Date.now()}`; }
 function activeConvObj() {
   return S.conversations.find((c) => c.id === S.conv) || S.conversations[0] || { id: 'main', title: T().mainConv, description: '' };
 }
+function displayConvTitle(c) {
+  const L = T();
+  if (c.id === 'main' && (c.title === 'Main conversation' || c.title === 'Rozmowa główna')) return L.mainConv;
+  return c.auto_title ? L.newConv : c.title;
+}
 function renderConversations() {
   const L = T();
   const list = S.conversations.length ? S.conversations : [{ id: 'main', title: L.mainConv, description: '' }];
   if (!list.some((c) => c.id === S.conv)) S.conv = 'main';
-  // Show newest first after main, or chronological reversed so newest is near top
   const ordered = [list[0], ...list.slice(1).reverse()];
+  const trashSvg = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   $('convList').innerHTML = ordered.map((c) => {
-    const title = (c.id === 'main' && c.title === 'Rozmowa główna') ? L.mainConv : (c.auto_title ? L.newConv : c.title);
-    return `<div class="conv-item" role="option" data-cid="${esc(c.id)}" aria-selected="${c.id === S.conv}" title="${esc(title)}${c.description ? ` — ${esc(c.description)}` : ''}">
-      <span class="c-txt"><span class="c-title">${esc(title)}</span>${c.description ? `<span class="c-sub">${esc(c.description)}</span>` : ''}</span>
-      <button type="button" class="c-edit" data-edit="${esc(c.id)}" title="${esc(L.topic)}">✎</button>
+    const title = displayConvTitle(c);
+    const delLbl = c.id === 'main' ? L.clearConv : L.delConv;
+    return `<div class="conv-item" role="option" data-cid="${esc(c.id)}" aria-selected="${c.id === S.conv}" title="${esc(title)}">
+      <span class="c-txt"><span class="c-title">${esc(title)}</span></span>
+      <span class="c-acts">
+        <button type="button" class="c-act" data-edit="${esc(c.id)}" title="${esc(L.topic)}" aria-label="${esc(L.topic)}">✎</button>
+        <button type="button" class="c-act del" data-del="${esc(c.id)}" title="${esc(delLbl)}" aria-label="${esc(delLbl)}">${trashSvg}</button>
+      </span>
     </div>`;
   }).join('');
 }
+function startInlineRename(cid) {
+  const row = $('convList').querySelector(`.conv-item[data-cid="${CSS.escape(cid)}"]`);
+  const conv = S.conversations.find((c) => c.id === cid) || { id: cid, title: '' };
+  if (!row) return;
+  const txt = row.querySelector('.c-txt');
+  const orig = displayConvTitle(conv);
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'c-inline';
+  input.maxLength = 120;
+  input.value = conv.auto_title ? '' : orig;
+  input.placeholder = T().newConv;
+  txt.innerHTML = '';
+  txt.appendChild(input);
+  const acts = row.querySelector('.c-acts');
+  if (acts) acts.style.display = 'none';
+  input.focus();
+  input.select();
+  let settled = false;
+  const finish = async (save) => {
+    if (settled) return;
+    settled = true;
+    const val = input.value.trim();
+    if (save && val && val !== orig) {
+      try {
+        const updated = await api(`/api/conversations/${encodeURIComponent(cid)}`, { title: val });
+        S.conversations = S.conversations.map((c) => (c.id === updated.id ? updated : c));
+      } catch (err) { toast(err.message); }
+    }
+    renderConversations();
+  };
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('click', (ev) => ev.stopPropagation());
+}
 $('convList').addEventListener('click', async (e) => {
   const edit = e.target.closest('[data-edit]');
-  if (edit) { e.stopPropagation(); await switchConversation(edit.dataset.edit); show('chat'); openConvEditor(); return; }
+  if (edit) { e.stopPropagation(); startInlineRename(edit.dataset.edit); return; }
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    e.stopPropagation();
+    const cid = del.dataset.del;
+    const msg = cid === 'main' ? T().confirmClearConv : T().confirmDelConv;
+    if (!confirm(msg)) return;
+    try {
+      const res = await api(`/api/conversations/${encodeURIComponent(cid)}/delete`, {});
+      if (res.conversations) S.conversations = res.conversations;
+      if (cid === S.conv) {
+        if (cid === 'main') renderMainChat([], false);
+        else await switchConversation('main');
+      }
+      renderConversations();
+    } catch (err) { toast(err.message); }
+    return;
+  }
   const item = e.target.closest('[data-cid]');
-  if (item) { show('chat'); await switchConversation(item.dataset.cid); }
+  if (item && !item.querySelector('.c-inline')) { show('chat'); await switchConversation(item.dataset.cid); }
+});
+$('convList').addEventListener('dblclick', (e) => {
+  const item = e.target.closest('[data-cid]');
+  if (item && !e.target.closest('.c-acts') && !item.querySelector('.c-inline')) startInlineRename(item.dataset.cid);
 });
 async function switchConversation(id) {
   if (!id) return;
@@ -523,32 +594,13 @@ async function switchConversation(id) {
   try { const d = await fetch(`/api/chat?scope=${encodeURIComponent(id)}`).then((r) => r.json()); renderMainChat(d.chat || [], d.busy); }
   catch (e) { toast(e.message); }
 }
-function openConvEditor() {
-  const cur = activeConvObj();
-  $('convTitleInput').value = cur.auto_title ? '' : (cur.id === 'main' && cur.title === 'Rozmowa główna' ? '' : cur.title);
-  $('convDescInput').value = cur.description || '';
-  $('convForm').hidden = false; $('convTitleInput').focus();
-}
 $('newConvBtn').addEventListener('click', async () => {
-  $('convForm').hidden = true; show('chat');
+  show('chat');
   try {
     const created = await api('/api/conversations', {});
     if (!S.conversations.some((c) => c.id === created.id)) S.conversations.push(created);
     await switchConversation(created.id);
     $('msg').focus();
-  } catch (err) { toast(err.message); }
-});
-$('editConvBtn').addEventListener('click', openConvEditor);
-$('convCancelBtn').addEventListener('click', () => { $('convForm').hidden = true; });
-$('convForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    const updated = await api(`/api/conversations/${encodeURIComponent(S.conv)}`, {
-      title: $('convTitleInput').value.trim(), description: $('convDescInput').value.trim(),
-    });
-    $('convForm').hidden = true;
-    S.conversations = S.conversations.map((c) => (c.id === updated.id ? updated : c));
-    renderConversations();
   } catch (err) { toast(err.message); }
 });
 
@@ -960,12 +1012,20 @@ $('stop').addEventListener('click', () => api('/api/chat/stop', { scope: S.conv 
 
 // ---------- transcript & recording ----------
 function lineEl(t, text, partial) { const d = document.createElement('div'); d.className = `line${partial ? ' partial' : ''}`; d.innerHTML = `<time>${esc(t)}</time><span>${esc(text)}</span>`; return d; }
+function syncClearTranscriptBtn() {
+  const btn = $('clearTranscript');
+  if (!btn) return;
+  const hasLines = !!$('lines').querySelector('.line:not(.partial)');
+  btn.hidden = !hasLines && !S.transcriptStamp;
+  btn.disabled = !!local || !!S.recording;
+}
 function addSpans(spans) {
   const box = $('lines');
   box.querySelector('.empty')?.remove();
   const partial = box.querySelector('.line.partial');
   for (const s of spans) box.insertBefore(lineEl(mmss(s.t0), s.text, false), partial);
   box.scrollTop = box.scrollHeight;
+  syncClearTranscriptBtn();
 }
 function showPartial(text) {
   const box = $('lines');
@@ -974,7 +1034,20 @@ function showPartial(text) {
   if (!p) { p = lineEl('…', '', true); box.appendChild(p); }
   p.querySelector('span').textContent = text; box.scrollTop = box.scrollHeight;
 }
-function emptyTranscript() { $('lines').innerHTML = `<p class="empty">${esc(T().liveEmpty)}</p>`; }
+function emptyTranscript() {
+  $('lines').innerHTML = `<p class="empty">${esc(T().liveEmpty)}</p>`;
+  syncClearTranscriptBtn();
+}
+$('clearTranscript').addEventListener('click', async () => {
+  if (local || S.recording) return;
+  if (!confirm(T().confirmClearTrans)) return;
+  try {
+    await api('/api/transcript/clear', {});
+    S.transcriptStamp = null;
+    $('clock').textContent = '00:00:00';
+    emptyTranscript();
+  } catch (err) { toast(err.message); }
+});
 function sttState(s) {
   const el2 = $('sttStatus'); el2.textContent = T().sttMap[s.status] || s.status;
   el2.className = s.status === 'live' ? 'live-on' : s.status === 'failed' ? 'bad' : '';
@@ -998,6 +1071,7 @@ function setRecUi() {
   $('recLabel').textContent = on ? L.recStop : elsewhere ? L.recOther : L.recStart;
   $('rec').disabled = false;
   $('audioMode').disabled = on;
+  syncClearTranscriptBtn();
   if (S.stage) renderStage(S.stage);
 }
 $('rec').addEventListener('click', () => {
@@ -1186,6 +1260,17 @@ function connect() {
   } }));
   on('card', upsertCard);
   on('conversations', (list) => { S.conversations = list || []; renderConversations(); });
+  on('chat_cleared', (d) => {
+    if (d && d.scope === S.conv) {
+      if (d.scope === 'main') renderMainChat([], false);
+      else switchConversation('main');
+    }
+  });
+  on('transcript_cleared', () => {
+    S.transcriptStamp = null;
+    $('clock').textContent = '00:00:00';
+    emptyTranscript();
+  });
   on('settings', syncSettingsUi);
   on('agent', (a) => { if (S.settings) syncSettingsUi({ ...S.settings, agent_backend: a.backend, agent_backends: a.available }); });
   on('tabs', (tabs) => renderTabs(tabs, true));

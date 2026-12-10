@@ -1,6 +1,6 @@
 ---
 name: fde-eval
-description: Evaluate a built Proof of Concept (POC) or prototype against the client's FDE Relate graph (`<client>/graph/`) — verifying problem-solution fit, operational workflow fit, real data/system grounding, measurable KPI/DoD, and runnable behavior. Use when the user says "/fde-eval", "fde-eval", "oceń POC", "ewaluacja POC", "sprawdź czy POC rozwiązuje problem", or wants an evidence-backed evaluation loop before showing a POC to a client.
+description: Evaluate a built Proof of Concept (POC) or prototype against the client's FDE Relate graph (`<client>/graph/`) — verifying problem-solution fit, operational workflow fit, real data/system grounding, measurable KPI/DoD, and runnable behavior. Use when the user says "/fde-eval", "fde-eval", "evaluate POC", "audit POC", "check if POC solves the problem", or wants an evidence-backed evaluation loop before showing a POC to a client.
 ---
 
 # FDE Eval — Verifying a POC Against the Relate Graph

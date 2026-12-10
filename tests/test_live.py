@@ -231,7 +231,7 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.assertEqual(updated['description'], 'Nowy opis rozmowy')
         # Blank conversation starts with default title and auto-titles on first user message
         blank = self.app.create_conversation()
-        self.assertEqual(blank['title'], 'Nowa rozmowa')
+        self.assertEqual(blank['title'], 'New conversation')
         self.assertTrue(blank['auto_title'])
         self.app._auto_title_conversation(blank['id'], 'Jak wygląda kosztorysowanie ofert podwykonawców w firmie i ile trwa?')
         refreshed = self.app.conversation(blank['id'])
@@ -246,6 +246,38 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.assertTrue(parts and 'card' in parts[0])
         with self.assertRaises(ValueError):
             self.app.check_scope('conv-missing')
+
+        # Delete named conversation removes metadata + chat file
+        self.app.scope_file(conv['id'], 'chat').write_text('{"role":"user","text":"hi"}\n', encoding='utf-8')
+        res = self.app.delete_conversation(conv['id'])
+        self.assertEqual(res['deleted'], conv['id'])
+        self.assertIsNone(self.app.conversation(conv['id']))
+        self.assertFalse(self.app.scope_file(conv['id'], 'chat').exists())
+
+        # Clear main conversation keeps main slot and deletes its chat log
+        self.app.scope_file('main', 'chat').write_text('{"role":"user","text":"hello"}\n', encoding='utf-8')
+        self.app.delete_conversation('main')
+        self.assertIsNotNone(self.app.conversation('main'))
+        self.assertFalse(self.app.scope_file('main', 'chat').exists())
+
+    def test_clear_transcript_removes_live_files_and_guards_active_recording(self):
+        import threading
+        self.app.live = self.client
+        self.app.lock = threading.RLock()
+        self.app.hub = server.Hub()
+        self.app.recording = None
+        self.app.last_analysed = {}
+        self.app.lang = 'en'
+        rec = self.app.start_recording(True, 'Elena')
+        self.app.add_spans(rec['stamp'], [{'t0': 1000, 't1': 2000, 'text': 'Hello world'}])
+        with self.assertRaises(BlockingIOError):
+            self.app.clear_transcript()
+        self.app.recording = None
+        res = self.app.clear_transcript()
+        self.assertTrue(res['ok'])
+        self.assertIsNone(self.app.transcript_file())
+        self.assertFalse((self.app.live / f'{rec["stamp"]}.jsonl').exists())
+        self.assertFalse((self.app.live / f'{rec["stamp"]}.md').exists())
 
     def test_agy_backend_chat_and_analysis_commands(self):
         self.app.claude = None

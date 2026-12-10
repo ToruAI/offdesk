@@ -39,7 +39,7 @@ from tools.ontology.relations import (
     validate_first_hand,
 )
 from tools.ontology.graph import Graph
-from tools.ontology.graph.graph import ONTOLOGY
+from tools.ontology.graph.graph import ONTOLOGY, canonical_ontology
 from tools.ontology.graph.records import node_from_record
 
 SOURCE = {
@@ -214,7 +214,7 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(self.count('(n)'), 2)
 
     def test_stored_ontology_document_matches_the_python_rules(self):
-        self.assertEqual(self.graph.ontology(), ONTOLOGY)
+        self.assertEqual(self.graph.ontology(), canonical_ontology())
         document = json.loads(self.graph.ontology('json'))
         nodes, relationships = document['nodes'], document['relationships']
         self.assertEqual(set(nodes), {'FdeNode', *TYPES})
@@ -238,13 +238,13 @@ class GraphTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'graph'
             Graph(path).close()
-            stored = (path / '.cypherlite/schema/ontology.yaml').read_text(encoding='utf-8')
-            self.assertEqual(stored, ONTOLOGY)
+            stored = json.loads((path / '.relate/schema/ontology.json').read_text(encoding='utf-8'))
+            self.assertEqual(set(stored['nodes']), {'FdeNode', *TYPES})
             with patch.object(Graph, 'query', autospec=True, side_effect=Graph.query) as query:
                 Graph(path).close()
             self.assertFalse([call for call in query.call_args_list if 'ontology.set' in call.args[1]])
             with Graph(path, read_only=True) as graph:
-                self.assertEqual(graph.ontology(), ONTOLOGY)
+                self.assertEqual(graph.ontology(), canonical_ontology())
 
     def test_source_contract(self):
         for changes in ({'kind': 'request'}, {'body': ''}, {'body': None},

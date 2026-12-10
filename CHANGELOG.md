@@ -12,6 +12,8 @@
 
 ### Changed
 
+- Upgraded embedded `relate-db` from `1.1.0` to `1.6.0` (Ontology Graph Spec `1.2.0` canonical comparison in `tools/ontology/graph/graph.py`, `.relate.lock`/`.relate.writer` ignore rules across templates and examples, migrated `examples/demo-en` and `examples/sample-client` stores).
+- Live screen conversation management and transcript controls: replaced top rename form with inline sidebar title editing (`✎` or double-click), added conversation delete/clear (`DELETE /api/conversations/<cid>` and `POST /api/conversations/<cid>/delete`) and live transcript reset/clear (`POST /api/transcript/clear`), and cleaned up remaining Polish defaults/strings in skills (`skills/fde*`) and `tools/live/server.py` to English.
 - Live screen layout: removed desktop top bar, "+ New view" tab, stage badge, "ETAP PRACY" welcome widget, consent checkbox, and two-letter conversation initials; moved Agent/Company map navigation and large gear icon Settings into the left sidebar, recording controls with mic icon into the right transcript panel, and 3 Relate-grounded AI starter prompts onto the empty chat canvas.
 - Company map & Process map (`tools/render.py`, `tools/map/`): added `--lang pl|en` override, zoom controls (`−`, `⌖`, `+`), redesigned Problems and categorized To Ask cards with `Ask in chat →` bridge; removed graph filter dropdown, Columns/Org structure toggles, and click-wires in Process Map for a cleaner default canvas.
 - `tools/doctor.py`: localized EN/PL diagnostics, accepts either `claude` or `agy`, treats ElevenLabs as a non-blocking warning, and removed Polish-only KRS requirement.

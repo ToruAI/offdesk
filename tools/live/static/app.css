@@ -100,9 +100,12 @@ h1, h2, h3, h4 { font-family: var(--display); letter-spacing: -.01em; }
 .conv-item .c-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .conv-item .c-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conv-item .c-sub { font-size: 11px; font-weight: 400; color: var(--soft-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conv-item .c-edit { opacity: 0; border: 0; background: none; color: var(--soft-fg); cursor: pointer; padding: 2px 5px; border-radius: 5px; font-size: 12px; }
-.conv-item:hover .c-edit, .conv-item[aria-selected="true"] .c-edit { opacity: .85; }
-.conv-item .c-edit:hover { opacity: 1; background: var(--line); color: var(--fg); }
+.conv-item .c-inline { width: 100%; min-width: 0; border: 1px solid var(--primary); border-radius: 6px; background: var(--panel); color: var(--fg); font: 500 13px/1.3 var(--font); padding: 2px 6px; outline: none; }
+.conv-item .c-acts { display: inline-flex; align-items: center; gap: 1px; flex: none; opacity: 0; transition: opacity .12s; }
+.conv-item:hover .c-acts, .conv-item[aria-selected="true"] .c-acts, .conv-item:focus-within .c-acts { opacity: 1; }
+.conv-item .c-act { border: 0; background: none; color: var(--soft-fg); cursor: pointer; padding: 3px 4px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1; }
+.conv-item .c-act:hover { background: var(--line); color: var(--fg); }
+.conv-item .c-act.del:hover { background: var(--rec-bg); color: var(--rec); }
 
 .nav-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .nav-foot-icon { width: 38px; height: 38px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted-fg); border-radius: 10px; padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .12s, color .12s, border-color .12s; }
@@ -294,6 +297,9 @@ body.live-hidden { --live-w: 42px; }
 .live h2 { font-size: 14px; font-weight: 600; margin: 0; padding: 11px 13px; border-bottom: 1px solid var(--line); background: var(--panel-2); display: flex; align-items: center; gap: 8px; }
 .live h2 small { font: 600 11px var(--font); color: var(--soft-fg); margin-left: auto; }
 .live h2 small.live-on { color: var(--ok); }.live h2 small.bad { color: var(--rec); }
+.live-act-ic { border: 1px solid var(--line); background: var(--panel); color: var(--soft-fg); border-radius: 7px; width: 26px; height: 26px; cursor: pointer; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.live-act-ic:hover:not(:disabled) { color: var(--rec); border-color: var(--rec); background: var(--rec-bg); }
+.live-act-ic:disabled { opacity: .4; cursor: not-allowed; }
 .live-hide { border: 1px solid var(--line); background: var(--panel); color: var(--soft-fg); border-radius: 7px; width: 26px; height: 26px; cursor: pointer; font-size: 14px; flex: none; }
 .live-hide:hover { color: var(--fg); background: var(--muted); }
 

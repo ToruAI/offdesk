@@ -75,14 +75,6 @@
             <button type="button" class="q-side-btn" id="qNext" aria-label="Next questions">›</button>
           </div>
         </div>
-        <form class="conv-form" id="convForm" hidden>
-          <input id="convTitleInput" type="text" maxlength="120" placeholder="Conversation title (optional)">
-          <input id="convDescInput" type="text" maxlength="500" placeholder="Short description / context (optional)">
-          <div class="conv-form-acts">
-            <button class="btn small primary" id="convSaveBtn" type="submit">Save</button>
-            <button class="btn small" id="convCancelBtn" type="button">Cancel</button>
-          </div>
-        </form>
         <div class="chat-scroll" id="chatScroll">
           <div class="chat" id="chat">
             <div class="welcome" id="welcome">
@@ -107,7 +99,6 @@
         <textarea id="msg" rows="2" autocomplete="off"></textarea>
         <div class="composer-row">
           <span class="hint" id="hint"></span>
-          <button class="btn ghost small" id="editConvBtn" type="button" title="Rename or describe this conversation">✎ <span id="editConvLbl">Topic</span></button>
           <span class="agent-badge" id="agentBadge" hidden></span>
           <button class="btn" id="stop" type="button" hidden>Stop</button>
           <button class="btn primary" id="send" type="submit">Send</button>
@@ -117,7 +108,7 @@
 
     <aside class="live" id="live">
       <button class="live-strip" id="liveShow" type="button" title="Show live transcript" aria-label="Show live transcript"><span class="dot" aria-hidden="true"></span><span class="vt" id="liveStripLbl">Transcript</span><span aria-hidden="true">⟨</span></button>
-      <h2><span id="liveTitle">Live transcript</span> <small id="sttStatus">ready</small><button class="live-hide" id="liveHide" type="button" title="Hide transcript" aria-label="Hide transcript">⟩</button></h2>
+      <h2><span id="liveTitle">Live transcript</span> <small id="sttStatus">ready</small><button class="live-act-ic" id="clearTranscript" type="button" title="Clear transcript" aria-label="Clear transcript" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="live-hide" id="liveHide" type="button" title="Hide transcript" aria-label="Hide transcript">⟩</button></h2>
       <div class="rec-deck">
         <div class="rec-source">
           <svg class="src-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>

@@ -23,9 +23,24 @@ from .records import metadata, metadata_projection, node_from_record
 
 READ_BATCH = 100
 ONTOLOGY = (Path(__file__).parents[1] / 'ontology.yaml').read_text(encoding='utf-8')
+_CANONICAL_ONTOLOGY: str | None = None
 
 # The db.ontology.* procedures are a Relate preview, read when a store opens.
 os.environ.setdefault('RELATE_PREVIEW', 'ontology')
+
+
+def canonical_ontology() -> str:
+    """Return Relate's canonical YAML serialization of ONTOLOGY (computed once per process)."""
+    global _CANONICAL_ONTOLOGY
+    if _CANONICAL_ONTOLOGY is None:
+        conn = relate.connect(':memory:')
+        try:
+            conn.execute('CALL db.ontology.set($ontology)', {'ontology': ONTOLOGY}).consume()
+            rows = list(conn.execute("CALL db.ontology.get('yaml')"))
+            _CANONICAL_ONTOLOGY = rows[0]['ontology'] if rows else ONTOLOGY
+        finally:
+            conn.close()
+    return _CANONICAL_ONTOLOGY
 
 
 class Graph:
@@ -36,7 +51,7 @@ class Graph:
         self._read_only = read_only
         try:
             if not read_only:
-                if self.ontology() != ONTOLOGY:
+                if self.ontology() != canonical_ontology():
                     self.query('CALL db.ontology.set($ontology)', {'ontology': ONTOLOGY})
                     if str(database) != ':memory:':
                         # Relate 1.0.1 and 1.1.0: the WAL record db.ontology.set writes cannot be
