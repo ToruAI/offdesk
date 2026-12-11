@@ -2,7 +2,7 @@
 
 ## If you just cloned this repo, start here
 
-**What it is.** offdesk is an open-source framework for forward deployed engineers (FDEs): engineers who go into a company, find where it really loses money and why, and build one fix. Each client engagement lives in one embedded [Relate](https://relatedb.ai/) graph (`<client>/graph/`) where every node and number is tied to a verbatim quote, and losses are computed in code. It was built for the Relate by Neo4j Hackathon 2026. Human overview: `README.md`.
+**What it is.** offdesk is an open-source framework for forward deployed engineers (FDEs): engineers who go into a company, find where it really loses money and why, and build one fix. Each client engagement lives in one embedded [Relate](https://relatedb.ai/) graph (`<client>/graph/`) where every node and number is tied to a verbatim quote, and losses are computed in code. It was built for the Relate by Neo4j Hackathon 2026. Human overview: `README.md`; a 1:50 video: https://www.youtube.com/watch?v=-GcO0KH9kS8.
 
 **This checkout is the framework, not a client folder.** The sections below "Working inside a client folder" apply only when the current client folder has `fde.json` and someone is doing discovery. If the user is exploring the repo or wants the demo, stay in this section.
 
