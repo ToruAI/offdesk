@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+<p align="center"><b>Evidence-backed company graphs for forward deployed engineers</b></p>
+
 # FDE Framework — Evidence-Backed Company Graphs on Relate
 
 > **Built for the Relate by Neo4j Hackathon 2026 (*"Context, Connected"*)**
