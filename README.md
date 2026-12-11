@@ -32,7 +32,7 @@ Here the relationships are the point, and they span several hops. One chain from
 So an agent can answer "which costly problem touches which step, in which system, and who decides?" by walking the graph, not by keyword search. Three rules make the numbers honest:
 
 - **No claim without a quote.** A write is rejected unless its `SOURCED_FROM` quote exists verbatim in the source node's body.
-- **Losses are computed, never typed in.** Annual loss = frequency × cost per occurrence, calculated in code, and it inherits the weakest evidence basis of its parts (`stated` < `estimate` < `document`/`data`).
+- **Losses are computed, never typed in.** Annual loss = frequency × cost per occurrence, calculated in code, and it inherits the weakest evidence basis of its parts (`estimate` < `stated` < `document`/`data`).
 - **The model evolves instead of only growing.** Disproven assumptions keep `verdict: artifact`; retired workarounds keep `review: rejected`.
 
 <p align="center"><img alt="offdesk company map of the Southwest demo graph" src="assets/screenshots/company-map.png" width="900"></p>
@@ -97,7 +97,7 @@ uv run offdesk live examples/demo-en --open        # live screen on http://127.0
 uv run python -m unittest discover -s tests        # 120 tests, no keys needed
 ```
 
-The repo's `.mcp.json` already connects the `offdesk` MCP server to `examples/demo-en`, and `.claude/skills/` and `.agents/skills/` link the three skills, so opening the folder in Claude Code or Codex is enough.
+In Claude Code the clone is pre-wired: `.mcp.json` connects the `offdesk` MCP server to `examples/demo-en` and `.claude/skills/` links the three skills. For Codex or Antigravity, run `uv run offdesk install-skills --target codex --client examples/demo-en` (or `--target agy`) and add the same MCP command to that agent's config.
 
 ### Start on your own company
 
@@ -114,7 +114,7 @@ offdesk calls no LLM API itself. The agent chat and the skills run on **your own
 
 | What | Provider and model | Where a judge enters a key |
 |---|---|---|
-| Live screen chat and analysis, terminal skills (default) | **Anthropic** through [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`). Tested with Claude Opus 5.5 (high and medium effort), Claude Sonnet 5.5 and Claude Fable 5.2. The chat uses Claude Code's default model; transcript analysis uses `sonnet`. Override in **Settings ⚙ → Model** or with `FDE_LIVE_MODEL` / `FDE_LIVE_ANALYSIS_MODEL`. | Any one of: `export ANTHROPIC_API_KEY=...`; paste it in the live screen **Settings ⚙ → Anthropic API key** (saved to `~/.claude/.env`, mode `0600`, passed only to the `claude` process); or sign in once with `claude`. |
+| Live screen chat and analysis, terminal skills (default) | **Anthropic** through [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`). Tested with Claude Opus 5.5 (high and medium effort), Claude Sonnet 5.5 and Claude Fable 5.2. The chat uses Claude Code's default model; transcript analysis uses `sonnet`. Override in **Settings ⚙ → Model** or with `FDE_LIVE_MODEL` / `FDE_LIVE_ANALYSIS_MODEL`. | Any one of: `export ANTHROPIC_API_KEY=...`; paste it in the live screen **Settings ⚙ → Anthropic API key** (saved locally to `~/.claude/.env`, mode `0600`, and used by the local server to start the agent CLI); or sign in once with `claude`. |
 | Live screen chat, alternative | **Google** through Antigravity (`agy`). Tested with Gemini 4 Neon (high). Pick it in **Settings ⚙ → Agent backend** or run `offdesk live CLIENT --agent agy`; model via `FDE_LIVE_AGY_MODEL`. | One-time Google account sign-in by running `agy`. It does **not** read `GEMINI_API_KEY`; without the sign-in the chat waits. |
 | Terminal skills and MCP only | **OpenAI** Codex (`codex`) can use the skills and the MCP server in the terminal. It is not a backend of the live screen chat. | Codex's own sign-in or `OPENAI_API_KEY`. |
 | Live transcription (optional) | **ElevenLabs** Scribe realtime. | `export ELEVENLABS_API_KEY=...` or **Settings ⚙ → ElevenLabs API key** (same local file). The browser only gets short-lived single-use tokens. |

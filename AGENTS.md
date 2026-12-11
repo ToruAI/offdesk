@@ -24,7 +24,7 @@ The live server keeps running: start it with `--background` (or in a background 
 
 **What needs a key or a login.** Only the live screen chat and transcript analysis (a logged-in `claude`, or `ANTHROPIC_API_KEY`, or a Google sign-in for `agy`) and live transcription (`ELEVENLABS_API_KEY`). Everything else above works offline.
 
-**Skills** (in `skills/`, linked in `.claude/skills/` and `.agents/skills/`): `/offdesk` (discovery: start, questions, after-visit, live), `/offdesk-poc` (pick the problem worth solving and build a POC from the graph), `/offdesk-eval` (audit a POC against the graph).
+**Skills** (in `skills/`; pre-linked for Claude Code in `.claude/skills/`; other agents: `uv run offdesk install-skills --target codex|agy`): `/offdesk` (discovery: start, questions, after-visit, live), `/offdesk-poc` (pick the problem worth solving and build a POC from the graph), `/offdesk-eval` (audit a POC against the graph).
 
 **Do not write to `examples/demo-en/graph/`** while exploring: it is the committed demo. Work on a copy (`uvx offdesk demo DIR --copy-only` or `cp -r examples/demo-en /tmp/demo`). Writes go through `Graph.add_node`, `add_value`, `link_node`, `update_node` or the MCP write tools, never by editing store files.
 

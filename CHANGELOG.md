@@ -7,9 +7,9 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 ### Added
 
 - `offdesk init <dir> [--name] [--lang]` (one-command fresh company workspace + empty Relate `graph/` store) and `offdesk install-skills [--target auto|claude|agy|codex|all] [--client <dir>]` (one-command install of the three skills + `.mcp.json`), plus `offdesk demo --copy-only` for pure zero-server CLI inspection.
-- `ANTHROPIC_API_KEY` support in Live UI Settings modal (`~/.claude/.env` mode `0600`, injected into `claude` subprocess env, never logged or returned to browser) and `tools/doctor.py` (English-first output, `relate-db` check, recognizes `ANTHROPIC_API_KEY` auth without blocking on subscription login).
+- `ANTHROPIC_API_KEY` support in Live UI Settings modal (`~/.claude/.env` mode `0600`, used by the local server to start the agent CLI, never logged or returned to the browser) and `tools/doctor.py` (English-first output, `relate-db` check, recognizes `ANTHROPIC_API_KEY` auth without blocking on subscription login).
 - `guidelines/start.md` and the discovery skill: batched 3–4 question intake instead of 1-question-per-turn, solo/self-FDE support without external-consultant assumptions, locale-aware optional registry lookup, and `offdesk path` resolution across all three skills .
-- Agent entry for a fresh clone: `AGENTS.md` opens with what offdesk is, how to run the demo and which commands need no keys; skills are also linked under `.agents/skills/` for Codex.
+- Agent entry for a fresh clone: `AGENTS.md` opens with what offdesk is, how to run the demo and which commands need no keys. Skills are also linked under `.agents/skills/`.
 
 ### Changed
 
