@@ -5,19 +5,49 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="https://pypi.org/project/offdesk/"><img alt="PyPI" src="https://img.shields.io/pypi/v/offdesk?style=flat-square&label=pypi"></a>
+  <a href="https://www.npmjs.com/package/offdesk"><img alt="npm" src="https://img.shields.io/npm/v/offdesk?style=flat-square&label=npm"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green?style=flat-square"></a>
+  <a href="https://relatedb.ai/"><img alt="Built on Relate" src="https://img.shields.io/badge/graph-Relate%20(embedded)-4a3fab?style=flat-square"></a>
+  <img alt="Relate by Neo4j Hackathon 2026" src="https://img.shields.io/badge/Relate%20by%20Neo4j-Hackathon%202026-8d6af8?style=flat-square">
+</p>
+
 # offdesk
 
 **Building is cheap now; a well-defined problem is not.** offdesk finds where a client loses money and why, in a [Relate](https://relatedb.ai/) graph with every number tied to the client's words, so you build one fix that pays.
 
 ```bash
-uvx offdesk demo     # or: npx -y offdesk demo   (needs uv: https://docs.astral.sh/uv/)
+# Python, with uv (https://docs.astral.sh/uv/)
+uvx offdesk demo
+
+# Node 18+ (runs uvx for you, so it needs uv too)
+npx -y offdesk demo
 ```
 
 That copies a real case to `./offdesk-demo` and opens the live screen (`http://127.0.0.1:8470`, or the next free port; the server prints the link): the company map, the process map, problems ranked by computed annual loss, and the open questions, all read straight from an embedded Relate graph. **No API key and no database server needed.** Only the agent chat needs a logged-in coding agent CLI ([details](#llm-provider-model-and-where-to-enter-your-key)).
 
+**Prefer to delegate?** Paste this into Claude Code, Codex or Antigravity:
+
+```text
+Clone https://github.com/ToruAI/offdesk, read its AGENTS.md and run the demo.
+Then show me the most expensive problem in the graph,
+with the quotes behind its numbers.
+```
+
+> [!NOTE]
+> **For AI coding agents.** Read [`AGENTS.md`](AGENTS.md) first: it opens with a section for a fresh clone. Run `uv sync`, then the keyless commands listed there, and explore the demo graph through the `offdesk` MCP server (`.mcp.json`). Start the live server with `--background`, never in the foreground. Do not write to `examples/demo-en/graph/`; copy the demo first.
+
 <p align="center"><img alt="offdesk live screen: agent chat answering from the Relate graph" src="assets/screenshots/agent-chat.png" width="900"></p>
 
-> Built for the **Relate by Neo4j Hackathon 2026**. Using a coding agent? It reads [`AGENTS.md`](AGENTS.md) first, which opens with a section for a fresh clone.
+## Get started
+
+| You are | Start with | Then |
+|---|---|---|
+| A judge with five minutes | `uvx offdesk demo` | Company map → Problems → To ask, then [How it uses Relate](#how-it-uses-relate) |
+| Someone who prefers to delegate | the prompt above, pasted into your coding agent | ask it to walk one problem from quote to computed loss |
+| An engineer starting on a real company | `uvx offdesk init ./my-company`, then `uvx offdesk install-skills --client ./my-company` | `/offdesk` in your coding agent |
+| A contributor | clone, `uv sync`, `uv run python -m unittest discover -s tests` | [`AGENTS.md`](AGENTS.md), [`guidelines/`](guidelines/) |
 
 ---
 
