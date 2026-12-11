@@ -53,7 +53,7 @@ LABELS = {
         'basis': {'stated': 'powiedziane', 'document': 'dokument', 'data': 'dane', 'estimate': 'szacunek agenta'},
         'verdict': {'confirmed': 'potwierdzone', 'unverified': 'niepotwierdzone', 'artifact': 'błędna liczba'},
         'ui': {
-            'none': 'brak wyceny', 'proposed': 'propozycja agenta', 'close': 'Zamknij', 'values': 'Liczby', 'links': 'Powiązania',
+            'none': 'brak wyceny', 'proposed': 'propozycja agenta', 'in_places': 'w {n} miejscach', 'close': 'Zamknij', 'values': 'Liczby', 'links': 'Powiązania',
             'data': 'Dane', 'said': 'Skąd to wiemy', 'loose': 'Bez powiązań:', 'gaps_label': 'Do zapytania',
             'links_count': 'powiązań', 'show_on_map': 'Pokaż na grafie', 'show_on_process': 'Pokaż na mapie procesu',
             'sections': {'problems': 'Problemy', 'processes': 'Procesy', 'people': 'Ludzie i działy',
@@ -105,7 +105,7 @@ LABELS = {
         'basis': {'stated': 'stated', 'document': 'document', 'data': 'data', 'estimate': 'agent estimate'},
         'verdict': {'confirmed': 'confirmed', 'unverified': 'unverified', 'artifact': 'wrong number'},
         'ui': {
-            'none': 'no value yet', 'proposed': 'agent proposal', 'close': 'Close', 'values': 'Numbers', 'links': 'Links',
+            'none': 'no value yet', 'proposed': 'agent proposal', 'in_places': 'in {n} places', 'close': 'Close', 'values': 'Numbers', 'links': 'Links',
             'data': 'Data', 'said': 'How we know', 'loose': 'Not linked:', 'gaps_label': 'To ask',
             'links_count': 'links', 'show_on_map': 'Show on graph', 'show_on_process': 'Show on process map',
             'sections': {'problems': 'Problems', 'processes': 'Processes', 'people': 'People & departments',

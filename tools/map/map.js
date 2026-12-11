@@ -713,7 +713,7 @@
     const values = D.edges.filter((e) => e.r === 'HAS_VALUE' && e.s === n.id).map((e) => byId.get(e.t)).filter(Boolean);
     const section = (title, body) => (body ? `<h3>${esc(title)}</h3>${body}` : '');
     const places = n.type === 'problem' ? (itemsById.get(n.id) || []).length : 0;
-    const type = [typeName(n), n.role, places > 1 ? `w ${places} miejscach` : '', n.review === 'proposed' && D.mode === 'work' ? U.proposed : ''].filter(Boolean).join(' · ');
+    const type = [typeName(n), n.role, places > 1 ? (U.in_places || 'in {n} places').replace('{n}', places) : '', n.review === 'proposed' && D.mode === 'work' ? U.proposed : ''].filter(Boolean).join(' · ');
     const gapsHtml = D.mode === 'work' && n.gaps && n.gaps.length
       ? section(U.gaps_label || 'Do zapytania', `<div class="q-box"><ul>${n.gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></div>`) : '';
     const jumpProcess = D.nodes.some((x) => x.category === 'process')
