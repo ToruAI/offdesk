@@ -15,10 +15,10 @@ uv sync                                                # first, before the MCP s
 uv run offdesk render examples/demo-en --stage         # where the work stands, as JSON + one sentence
 uv run offdesk render examples/demo-en --check         # the discovery gaps
 uv run python -m unittest discover -s tests            # 120 tests, about 20 s
-uv run offdesk live examples/demo-en --background      # live screen on http://127.0.0.1:8470 (next free port if taken)
+uv run offdesk live examples/demo-en --background      # live screen; its URL and pid go to raw/live/server.json
 ```
 
-The live server keeps running: start it with `--background` (or in a background shell), check it with `curl -s http://127.0.0.1:8470/api/state`, and stop it with the `pid` in `examples/demo-en/raw/live/server.json`. Add `--open` only when the user has a browser. Without a clone: `uvx offdesk demo` (copies the demo to `./offdesk-demo`; `--no-open` on headless machines).
+The live server keeps running: start it with `--background` (or in a background shell), read its `url` and `pid` from `examples/demo-en/raw/live/server.json` (the server takes the next free port when 8470 is busy), check it with `curl -s <url>/api/state`, and stop it with that `pid`. Add `--open` only when the user has a browser. Without a clone: `uvx offdesk demo` (copies the demo to `./offdesk-demo`; `--no-open` on headless machines).
 
 **Explore the graph.** `.mcp.json` connects the `offdesk` MCP server to `examples/demo-en` (tools appear as `mcp__offdesk__*`). Start with `get_context` for a connected overview, then `inspect` with `losses`, `gaps` or `poc`, and `get_sources` for full quotes. Without MCP, open the store read-only in Python: `Graph('examples/demo-en/graph', read_only=True)` from `tools.ontology.graph`, then `graph.query(cypher, params)`.
 

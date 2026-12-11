@@ -1786,7 +1786,7 @@ def background(client, args):
                        if (client / 'fde.json').exists() else 'en').get('sentence', ''), flush=True)
     bad = [r for r in doctor.run_checks(find_repo(client)) if not r['ok']]
     for r in bad:
-        print(('Do naprawy' if r['level'] == 'error' else 'Uwaga') + f": {r['label']} → {r['fix']}", flush=True)
+        print(('Fix before start' if r['level'] == 'error' else 'Warning') + f": {r['label']} → {r['fix']}", flush=True)
     if args.open:
         webbrowser.open(url)
 

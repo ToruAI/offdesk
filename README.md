@@ -10,10 +10,10 @@
 **Building is cheap now; a well-defined problem is not.** offdesk finds where a client loses money and why, in a [Relate](https://relatedb.ai/) graph with every number tied to the client's words, so you build one fix that pays.
 
 ```bash
-uvx offdesk demo     # or: npx offdesk demo   (needs uv: https://docs.astral.sh/uv/)
+uvx offdesk demo     # or: npx -y offdesk demo   (needs uv: https://docs.astral.sh/uv/)
 ```
 
-That copies a real case to `./offdesk-demo` and opens the live screen at `http://127.0.0.1:8470`: the company map, the process map, problems ranked by computed annual loss, and the open questions, all read straight from an embedded Relate graph. **No API key and no database server needed.** Only the agent chat needs a logged-in coding agent CLI ([details](#llm-provider-model-and-where-to-enter-your-key)).
+That copies a real case to `./offdesk-demo` and opens the live screen (`http://127.0.0.1:8470`, or the next free port; the server prints the link): the company map, the process map, problems ranked by computed annual loss, and the open questions, all read straight from an embedded Relate graph. **No API key and no database server needed.** Only the agent chat needs a logged-in coding agent CLI ([details](#llm-provider-model-and-where-to-enter-your-key)).
 
 <p align="center"><img alt="offdesk live screen: agent chat answering from the Relate graph" src="assets/screenshots/agent-chat.png" width="900"></p>
 
@@ -93,7 +93,7 @@ uvx offdesk doctor                   # check Python, relate-db, agent CLIs and o
 git clone https://github.com/ToruAI/offdesk.git && cd offdesk
 uv sync
 uv run offdesk render examples/demo-en --check
-uv run offdesk live examples/demo-en --open        # live screen on http://127.0.0.1:8470
+uv run offdesk live examples/demo-en --open        # live screen on http://127.0.0.1:8470 or the next free port
 uv run python -m unittest discover -s tests        # 120 tests, no keys needed
 ```
 

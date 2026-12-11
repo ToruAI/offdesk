@@ -11,7 +11,7 @@ On **February 9, 2023**, the U.S. Senate Committee on Commerce, Science, and Tra
 ### Scope of the model
 Like a real FDE engagement after initial discovery waves, this Relate graph models **only what the sources actually support**:
 - **Covered (operational core):** Schedule Planning & Point-to-Point Network → Winter Hub Ramp & De-icing Ops → Flight Dispatch & Irregular Ops Recovery (`The Baker`) → Crew Scheduling & Reassignment (`SkySolver`, phone system, hotel system) → Flight Execution & Crew Duty → Customer Rebooking, Baggage & Refunds.
-- **Explicitly flagged as open gaps (`22` gaps, `To ask`):** Departments nobody interviewed yet (e.g., `Technology / IT` flagged with a `WIDEN` gap), second-hand executive owners (`VP of Ground Operations`, `VP of Flight Operations`, `VP of Call Centers` marked `first_hand: false` / `review: proposed`), and per-flight dollar unit costs (`$45k–$50k`) kept honestly `stated / unverified` pending SEC 10-K / Finance audit.
+- **Explicitly flagged as open gaps (`22` gaps, `To ask`):** Departments nobody interviewed yet (e.g., `Technology / IT` flagged with a `WIDEN` gap), second-hand executive owners (`VP of Ground Operations`, `VP of Flight Operations`, `VP of Call Centers` marked `first_hand: false` / `review: proposed`), and per-flight dollar unit costs (`$45k–$50k`) kept as our own `estimate`, `unverified` pending SEC 10-K / Finance audit.
 
 ## Real Public Sources Inside `graph/`
 
