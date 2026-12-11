@@ -146,9 +146,9 @@ class WorkspaceLiveTests(unittest.TestCase):
             cmd = self.app.chat_cmd({'session_id': 'test-session', 'started': False})
             config = json.loads(cmd[cmd.index('--mcp-config') + 1])
             self.assertEqual(config, {'mcpServers': {'fde': {
-                'command': 'uv',
-                'args': ['run', '--directory', str(server.FRAMEWORK), 'python', '-m',
-                         'tools.mcp', str(client.resolve())],
+                'command': sys.executable,
+                'args': ['-m', 'tools.mcp', str(client.resolve())],
+                'env': {'PYTHONPATH': str(server.FRAMEWORK)},
             }}})
             allowed = cmd[cmd.index('--allowedTools') + 1:cmd.index('--disallowedTools')]
             self.assertEqual({tool for tool in allowed if tool.startswith('mcp__')}, expected_mcp)

@@ -1,8 +1,18 @@
 # Changelog
 
+All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
+
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
+First public release under the name **offdesk** (Apache-2.0). Version numbers restart at 0.1.0 for the public package; the sections below it describe internal versions of the FDE framework that offdesk grew from.
+
 ### Added
+
+- `offdesk` Python package with one command: `uvx offdesk demo` (copies the English demo client and opens the live screen), `live`, `render`, `export`, `mcp`, `search`, `doctor`, `path` and `--version`. The framework files (tools, guidelines, skills, templates, examples) ship inside the wheel.
+- `offdesk` npm package (`npm/`): a thin launcher that runs `uvx offdesk` pinned to the same version and explains how to install uv when it is missing.
+- LICENSE (Apache 2.0) and NOTICE.
 
 - offdesk wordmark logo (`assets/logo/offdesk-dark.*` for dark backgrounds, `offdesk-light.*` for light; SVG outlined, PNG transparent): "fde" stands on a small desk.
 - English demo case `examples/demo-en/` ("Southwest Airlines — Dec 2022 Operations Case") built organically by the FDE framework from verbatim public-domain U.S. Senate Hearing transcripts (`S. Hrg. 118-487` / `CHRG-118shrg57391`) and independently verified against real U.S. DOT BTS Dec 2022 flight datasets (`evidence/samples/bts_southwest_dec2022_daily_origin.csv`, `bts_dec2022_carrier_comparison.csv`), with 57 Relate `1.6.0` nodes, 211 edges, 6-step `FEEDS`-connected operational spine, 6 real systems (`The Baker`, `SkySolver`, etc.), 6 operational problems (2 POC-ready with BTS `data`-confirmed frequency), non-append-only evolution (`verdict: artifact` + `review: rejected`), 5 follow-up questions, `README.md`, `graph.yaml`, and rendered EN views.
@@ -14,6 +24,8 @@
 
 ### Changed
 
+- The live screen starts the MCP server and render commands with the current Python interpreter when offdesk is installed as a package, and through the uv project in a checkout.
+
 - Upgraded embedded `relate-db` from `1.1.0` to `1.6.0` (Ontology Graph Spec `1.2.0` canonical comparison in `tools/ontology/graph/graph.py`, `.relate.lock`/`.relate.writer` ignore rules across templates and examples, migrated `examples/demo-en` and `examples/sample-client` stores).
 - Live screen conversation management and transcript controls: replaced top rename form with inline sidebar title editing (`✎` or double-click), added conversation delete/clear (`DELETE /api/conversations/<cid>` and `POST /api/conversations/<cid>/delete`) and live transcript reset/clear (`POST /api/transcript/clear`), and cleaned up remaining Polish defaults/strings in skills (`skills/fde*`) and `tools/live/server.py` to English.
 - Live screen layout: removed desktop top bar, "+ New view" tab, stage badge, "ETAP PRACY" welcome widget, consent checkbox, and two-letter conversation initials; moved Agent/Company map navigation and large gear icon Settings into the left sidebar, recording controls with mic icon into the right transcript panel, and 3 Relate-grounded AI starter prompts onto the empty chat canvas.
@@ -22,13 +34,17 @@
 - `guidelines/after-visit.md` & `guidelines/evidence-and-value.md`: added explicit node granularity/hygiene rules (keep generic utilities, former staff, and passing artifacts out of standalone nodes; target ~40–75 high-signal nodes), stricter `add_value` extraction rules, and non-append-only model evolution rules (updating changed thresholds/rules in place, advancing `problem.stage` to `diagnosed`/`in_trial`/`solved`, and merging/retiring superseded nodes via `review: rejected` or `verdict: artifact`).
 - Company map (`tools/map/map.js`, `map.css`): switched graph layout to wide 16:9 landscape row packing (People in 1 row above Process spine; Systems/Money + DataSources in balanced wide rows below) with compact 1-line problem pills capped at 2 visible per anchor plus an interactive `+N` / `−` expand/collapse toggle chip that stays synchronized with problem highlighting.
 
+### Removed
+
+- Internal-only material (sales knowledge notes, internal skills) is not part of the public repository; the `krs` and `transcribe` skills are optional and used when installed.
+
 ### Fixed
 
 - Relate MCP `find_nodes` and `get_context` (`tools/ontology/context.py`): handled nodes whose `aliases` property is stored as a plain `STRING` alongside `LIST<STRING>` via Cypher type check, preventing `type error: quantifier needs a list`.
 - Live screen CSRF token rotation (`app.js`): automatically refreshes `X-FDE-Token` on `403` and SSE reconnect so open browser tabs survive server restarts without `forbidden` errors.
 - Live screen EN/PL consistency (`tools/live/server.py`, `app.js`): localized `kind`/`basis` in gap questions, `sttStatus`, model placeholder, confirmation prompts, and `LIVE_PROMPT`/`SCOPE_PROMPT`/`ANALYSIS_PROMPT`.
 
-## [0.3.0] - 2026-12-10
+## [fde-framework 0.3.0] - 2026-12-10 (internal)
 
 ### Added
 
@@ -84,7 +100,7 @@
 - The FDE approves `review`, never `verdict`; a finished request gets review before its result is used. Values marked `artifact` do not rank; computed loss takes the basis of its weakest part. Use `CAUSED_BY` only for causes the client named. Unanswered proposals stay proposed; POC trials start only after the client accepts the metric and threshold, with an honest control group.
 - Start: identity check (NIP, KRS, name, address vs. website). New `guidelines/poc.md` and the `fde poc` command.
 
-## [0.2.0] — 2026-11-07
+## [fde-framework 0.2.0] - 2026-11-07 (internal)
 
 - Rebuilt as folders of Markdown files plus agent instructions: `AGENTS.md`, seven guidelines (start, ontology, evidence and value, questions, after the visit, requests, verification), client folder template and one example file per node type.
 - `tools/render.py`: one script, no dependencies, builds the branded map with the problem ranking and gaps; work view (with proposals and statuses) and client view (approved nodes, confirmed numbers only); `--check` prints errors, warnings and gaps.
@@ -94,6 +110,6 @@
 - `internal/`: sales method notes, transcription skill, FDE model summary. Removed before any public release.
 - Removed the 0.1.0 engine (fde.py, ontology enforcement, question rules); it stays in history under tag v0.1.0.
 
-## [0.1.0] — 2026-11-04
+## [fde-framework 0.1.0] - 2026-11-04 (internal)
 
 - First snapshot built by Hermes: card schema, ontology, question rules, offline view.

@@ -1,7 +1,19 @@
 [project]
-name = "framework"
-version = "0.1.0"
+name = "offdesk"
+dynamic = ["version"]
+description = "Evidence-backed company graphs for forward deployed engineers, on an embedded Relate graph."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "ToruAI" }]
 requires-python = ">=3.13"
+keywords = ["relate", "neo4j", "graph", "mcp", "forward-deployed-engineer", "claude-code", "agents"]
+classifiers = [
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+]
 dependencies = [
     "certifi>=2026.10.23",
     "mcp>=1.0,<2",
@@ -13,3 +25,57 @@ dependencies = [
 search = [
     "sentence-transformers>=6.3.0",
 ]
+
+[project.scripts]
+offdesk = "offdesk.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ToruAI/offdesk"
+Changelog = "https://github.com/ToruAI/offdesk/blob/main/CHANGELOG.md"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "VERSION"
+pattern = "(?P<version>[^\\s]+)"
+
+[tool.hatch.build]
+exclude = ["**/__pycache__", "**/*.pyc", "**/raw/**", "**/.relate.writer", "**/.cypherlite.writer"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/.claude"]
+skip-excluded-dirs = true
+include = [
+    "/offdesk",
+    "/tools",
+    "/guidelines",
+    "/skills",
+    "/templates",
+    "/assets",
+    "/examples",
+    "/tests",
+    "/AGENTS.md",
+    "/CLAUDE.md",
+    "/README.md",
+    "/VISION.md",
+    "/CHANGELOG.md",
+    "/VERSION",
+    "/LICENSE",
+    "/NOTICE",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["offdesk"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"tools" = "offdesk/framework/tools"
+"guidelines" = "offdesk/framework/guidelines"
+"skills" = "offdesk/framework/skills"
+"templates" = "offdesk/framework/templates"
+"assets" = "offdesk/framework/assets"
+"examples/demo-en" = "offdesk/framework/examples/demo-en"
+"examples/sample-client" = "offdesk/framework/examples/sample-client"
+"AGENTS.md" = "offdesk/framework/AGENTS.md"
+"CLAUDE.md" = "offdesk/framework/CLAUDE.md"

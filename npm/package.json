@@ -1,0 +1,12 @@
+{
+  "name": "offdesk",
+  "version": "0.1.0",
+  "description": "Evidence-backed company graphs for forward deployed engineers, on Relate. Thin wrapper that runs the offdesk Python package through uvx.",
+  "bin": { "offdesk": "bin/offdesk.js" },
+  "files": ["bin/", "README.md"],
+  "engines": { "node": ">=18" },
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/ToruAI/offdesk.git", "directory": "npm" },
+  "homepage": "https://github.com/ToruAI/offdesk",
+  "keywords": ["relate", "neo4j", "graph", "mcp", "agents", "claude-code", "forward-deployed-engineer"]
+}

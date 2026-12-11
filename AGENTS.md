@@ -58,3 +58,7 @@ Use Python 3.13+ and the project environment: `uv sync`, then `uv run python …
 - Prefer `add_node`, `link_node`, `add_value`, and `update_node` for writes: raw Cypher bypasses application validation.
 - Close writers before Git operations. Commit the entire durable directory, including metadata and the `.relate.lock` role markers, but not the transient writer lease `.relate.writer`. Do not use `.rl` stores or selectively copy graph records.
 - Checks: `uv run python -m unittest tests.test_graph tests.test_workflow`.
+
+## Versioning
+
+This repo follows the ToruAI versioning standard. A change adds a line under `## [Unreleased]` in `CHANGELOG.md` and does not touch the version number; the number is stamped on `main` at release. The number lives in `VERSION` (read by `pyproject.toml`) and must match `npm/package.json`; `tests/test_release.py` checks that. The running version: `offdesk --version`.

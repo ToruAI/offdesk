@@ -27,7 +27,18 @@ Flat notes and vanilla RAG break down during technical discovery and POC enginee
 
 ---
 
-## Quickstart (Zero-Server, 2 Commands)
+## Install and try it (one command)
+
+```bash
+uvx offdesk demo     # Python package, needs uv: https://docs.astral.sh/uv/
+npx offdesk demo     # the same through npm (runs uvx offdesk for you)
+```
+
+`offdesk demo` copies the English demo company to `./offdesk-demo` and opens the live screen. Other commands: `offdesk live CLIENT`, `offdesk render CLIENT [--check|--stage]`, `offdesk export CLIENT`, `offdesk mcp CLIENT`, `offdesk doctor`, `offdesk --help`.
+
+---
+
+## Quickstart from a clone (Zero-Server, 2 Commands)
 
 Requires **Python 3.13+** and [`uv`](https://docs.astral.sh/uv/). No Docker, no database server, no build step.
 
@@ -226,6 +237,8 @@ with Graph(database=':memory:', read_only=False) as graph:
 - `skills/` — Agent-agnostic skills: `fde/`, `fde-poc/`, `fde-eval/`.
 - `guidelines/` — Operating handbook for discovery, evidence/valuation, verification, and POCs.
 - `templates/client/` — Clean starter workspace for a new client engagement.
+- `offdesk/` — The `offdesk` command (`uvx offdesk`); the wheel bundles the framework files under `offdesk/framework/`.
+- `npm/` — Thin npm launcher (`npx offdesk`) that runs `uvx offdesk`.
 - `tests/` — Full unit & MCP protocol test suite (`uv run python -m unittest discover -s tests`).
 
 ---

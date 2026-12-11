@@ -31,6 +31,10 @@ from urllib.parse import urlparse
 
 HERE = Path(__file__).resolve().parent
 FRAMEWORK = HERE.parent.parent
+# How framework Python is run: through the uv project in a checkout, or with this interpreter
+# when the framework is installed as a package (`uvx offdesk`).
+PYTHON = (f'uv run --project {FRAMEWORK} python' if (FRAMEWORK / 'pyproject.toml').exists()
+          else sys.executable)
 STATIC = HERE / 'static'
 sys.path.insert(0, str(FRAMEWORK))
 from tools import workspace  # noqa: E402  (read-only graph access and visit artifacts)
@@ -60,7 +64,7 @@ ALLOWED_TOOLS = [
     'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__get_sc_ontology',
     'mcp__fde__add_node', 'mcp__fde__add_value', 'mcp__fde__link_node',
     'mcp__fde__update_node',
-    'Bash(uv run python *)', f'Bash(uv run --project {FRAMEWORK} python *)',
+    'Bash(uv run python *)', f'Bash({PYTHON} *)',
     'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
     'Bash(python3 .claude/skills/krs/scripts/*)', 'Bash(python3 */krs/scripts/*)',
     'Bash(curl -s https://wl-api.mf.gov.pl/*)', 'Bash(curl -s https://api-krs.ms.gov.pl/*)',
@@ -84,7 +88,7 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
   The card appears exactly where you put the block. When asked for questions, output the cards directly in order of importance — no preamble ("I checked...") and no postscript explaining rewordings or edits.
 - When the FDE asks to visualize something, write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab automatically. Numbers ONLY from the client graph/, each with its quote, source and basis shown (stated / document / data / agent estimate); show unknowns clearly as unknown, never guessed.
 - Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc, stage or losses. Annual loss comes only from inspect losses: never multiply frequency by cost yourself and never store the product. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
-- MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `uv run --project {framework} python {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
+- MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `{python} {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
 - Whenever the FDE shares new information in chat (or submits an answer to an open question) that answers any open question in `{client}/questions/*.md` or closes a Relate graph gap:
   1. Immediately record the answer as a graph-native `source` (`kind: "note"` or `"interview"`, `review: "proposed"`) and propose the matching node/value/link update via the fde MCP tools, and update `- status: answered` in `{client}/questions/*.md` if present.
@@ -956,8 +960,8 @@ class Live:
         c = self.client_rel()
         # exact render commands only: a wildcard would let `--out <any path>` write outside the tab
         read = ['Read', 'Glob', 'Grep', 'Bash(ls *)', *READ_MCP_TOOLS,
-                f'Bash(uv run --project {FRAMEWORK} python {FRAMEWORK}/tools/render.py {c})',
-                f'Bash(uv run --project {FRAMEWORK} python {FRAMEWORK}/tools/render.py {c} --check)']
+                f'Bash({PYTHON} {FRAMEWORK}/tools/render.py {c})',
+                f'Bash({PYTHON} {FRAMEWORK}/tools/render.py {c} --check)']
         if scope == 'map':
             return read + ['mcp__fde__link_node'], 'default', ['Edit', 'Write', 'NotebookEdit']
         if scope.startswith('tab-'):
@@ -974,7 +978,7 @@ class Live:
             return SCOPE_PROMPT['map'].format(client=self.client_rel(), language=language)
         if scope.startswith('tab-'):
             return SCOPE_PROMPT['tab'].format(client=self.client_rel(), tab=f'{scope[4:]}.html', language=language)
-        return LIVE_PROMPT.format(client=self.client_rel(), framework=FRAMEWORK, language=language, rule_examples=rule_examples)
+        return LIVE_PROMPT.format(client=self.client_rel(), framework=FRAMEWORK, python=PYTHON, language=language, rule_examples=rule_examples)
 
     def chat_cmd(self, sess, scope='main'):
         tools, mode, deny = self.scope_tools(scope)
@@ -982,9 +986,9 @@ class Live:
         if not is_chat_scope(scope):  # side agents never touch git or the web
             deny = deny + ['Bash(git *)', 'WebFetch', 'WebSearch', 'Bash(*render.py * --out*)']
         mcp_config = {'mcpServers': {'fde': {
-            'command': 'uv',
-            'args': ['run', '--directory', str(FRAMEWORK), 'python', '-m',
-                     'tools.mcp', str(self.client.resolve())],
+            'command': sys.executable,
+            'args': ['-m', 'tools.mcp', str(self.client.resolve())],
+            'env': {'PYTHONPATH': str(FRAMEWORK)},
         }}}
         cmd = [self.claude, '-p', '--output-format', 'stream-json', '--verbose',
                '--permission-mode', mode, '--allowedTools', *tools, '--disallowedTools', *DENIED_TOOLS, *deny,
