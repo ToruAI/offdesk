@@ -15,7 +15,7 @@
 
 # offdesk
 
-**Building is cheap now; a well-defined problem is not.** offdesk finds where a client loses money and why, in a [Relate](https://relatedb.ai/) graph with every number tied to the client's words, so you build one fix that pays.
+**Building is cheap now; a well-defined problem is not.** offdesk finds where a client loses money and why, in a [Relate](https://relatedb.ai/) graph with every number tied to its source, so you build one fix that pays.
 
 ```bash
 # Python, with uv (https://docs.astral.sh/uv/)
@@ -64,6 +64,8 @@ So an agent can answer "which costly problem touches which step, in which system
 - **No claim without a quote.** A write is rejected unless its `SOURCED_FROM` quote exists verbatim in the source node's body.
 - **Losses are computed, never typed in.** Annual loss = frequency per year × cost per occurrence, calculated in code (when a frequency counts one event instead of a year, the screen says the loss is not annualized), and it inherits the weakest evidence basis of its parts (`estimate` < `stated` < `document`/`data`).
 - **The model evolves instead of only growing.** Disproven assumptions keep `verdict: artifact`; retired workarounds keep `review: rejected`.
+
+**Not only interviews.** Anything your coding agent can read is evidence: interview transcripts and notes, documents, spreadsheets (Excel, Google Sheets), database or CRM exports, data from any MCP connector the agent has. Each lands in the graph as a `source` node (`interview`, `fde_note`, `document` or `data`), and where the data lives is modelled as `DataSource` nodes (tables, columns, documents) linked to the problems they can prove. A spoken number is only a lead; it becomes `confirmed` once checked against a document or data. The demo does exactly that: the hearing testimony points at crew scheduling, and the BTS flight-data CSVs confirm 14,424 carrier-caused cancellations.
 
 <p align="center"><img alt="offdesk company map of the Southwest demo graph" src="assets/screenshots/company-map.png" width="900"></p>
 
