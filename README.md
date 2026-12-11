@@ -115,7 +115,7 @@ Then choose your workflow:
 ### 3. Connect coding agents, skills & API keys (for Judges)
 
 #### What works with ZERO API keys
-- Inspecting the embedded Relate `1.6.0` store (`examples/demo-en/graph/`), running Cypher/Python queries, checking discovery gaps (`--check`), stage & POC readiness (`--stage`), exporting `graph.yaml`, starting the stdio MCP server (`offdesk mcp`), building the local BGE-M3 vector index (`offdesk search`), opening the offline interactive HTML map (`view/index.html`), browsing the Company Map / Process Map / Problems / To Ask tabs in the Live UI, and running the full 118-test suite.
+- Inspecting the embedded Relate `1.6.0` store (`examples/demo-en/graph/`), running Cypher/Python queries, checking discovery gaps (`--check`), stage & POC readiness (`--stage`), exporting `graph.yaml`, starting the stdio MCP server (`offdesk mcp`), building the local BGE-M3 vector index (`offdesk search`), opening the offline interactive HTML map (`view/index.html`), browsing the Company Map / Process Map / Problems / To Ask tabs in the Live UI, and running the full 120-test suite.
 
 #### LLM Provider, Model & Where to Enter Your API Key
 Interactive AI chat (in the Live UI) and terminal agent skills (`/fde`, `/fde-poc`, `/fde-eval`) run through your local coding agent CLI:
@@ -264,7 +264,7 @@ uv run python -m unittest discover -s tests
 ## Prior Work, Third-Party Data & AI Use (Contest Disclosure)
 
 - **Prior work:** `offdesk` grew out of our internal FDE framework. Before the contest period (Nov 4–11, 2026) it was a Markdown-based workspace with agent guidelines, a map renderer, and an early live screen; those commits remain in Git history with their original dates. Everything built on Relate was created during the contest period (Nov 13 – Dec 11, 2026): the embedded Relate directory store and ontology, write-time provenance checks, stdio MCP server, hybrid vector search, graph-backed Company Map / Process Map & Live UI, `/fde-poc` and `/fde-eval` skills, the public-domain Southwest Airlines demo, and the `offdesk` PyPI/npm packages.
-- **AI use:** We used AI coding agents (Claude Code, Codex, Antigravity) throughout development. Humans designed, tested, and reviewed every change and remain responsible for the result.
+- **AI use:** Practically all of the code in this repository was written with AI coding agents (Claude Code, Codex, and Antigravity), directed, reviewed, and tested by us; the guidelines and skills were written the same way and refined through test visits. At runtime the framework uses AI in three places: interactive agent chat runs on the user's/judge's own coding agent CLI (`Claude Code` or `Antigravity`), optional live transcription uses ElevenLabs Scribe, and optional semantic search uses the open `BAAI/bge-m3` embedding model running locally. The voice-over in our demo video was generated with ElevenLabs.
 - **Third-party data:** `examples/demo-en/` uses U.S. Senate Hearing `S. Hrg. 118-487` (`govinfo.gov`) and U.S. DOT BTS On-Time Reporting Carrier Performance data (`transtats.bts.gov`), both U.S. government works in the public domain.
 
 ## Tech Stack & Security Notes
