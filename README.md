@@ -30,7 +30,9 @@ That copies a real case to `./offdesk-demo` and opens the live screen (`http://1
 **Prefer to delegate?** Paste this into Claude Code, Codex or Antigravity:
 
 ```text
-Clone https://github.com/ToruAI/offdesk, read its AGENTS.md, run the demo, and show me the most expensive problem in the graph with the quotes behind its numbers.
+Clone https://github.com/ToruAI/offdesk, read its AGENTS.md and run the demo.
+Then show me the most expensive problem in the graph,
+with the quotes behind its numbers.
 ```
 
 > [!NOTE]
