@@ -17,7 +17,9 @@
 
 **Building is cheap now; a well-defined problem is not.** offdesk finds where a client loses money and why, in a [Relate](https://relatedb.ai/) graph with every number tied to its source, so you build one fix that pays.
 
-[![Watch the offdesk demo (1:50)](assets/screenshots/video.jpg)](https://www.youtube.com/watch?v=-GcO0KH9kS8)
+[![offdesk demo: the Southwest case on the live screen](assets/screenshots/demo.gif)](https://www.youtube.com/watch?v=-GcO0KH9kS8)
+
+<p align="center"><a href="https://www.youtube.com/watch?v=-GcO0KH9kS8"><b>▶ Watch the full demo with sound (1:50)</b></a></p>
 
 ```bash
 # Python, with uv (https://docs.astral.sh/uv/)
