@@ -197,7 +197,11 @@
           </div>
         </div>
         <div class="set-row">
-          <label for="setElevenKey" id="setKeyLbl">ElevenLabs API key <span class="key-pill" id="keyStatus"></span></label>
+          <label for="setAnthropicKey" id="setAnthropicLbl">Anthropic API key (Claude Code) <span class="key-pill" id="anthropicKeyStatus"></span></label>
+          <input id="setAnthropicKey" type="password" autocomplete="new-password" placeholder="sk-ant-… (optional if signed into claude)">
+        </div>
+        <div class="set-row">
+          <label for="setElevenKey" id="setKeyLbl">ElevenLabs API key (optional STT) <span class="key-pill" id="keyStatus"></span></label>
           <input id="setElevenKey" type="password" autocomplete="new-password" placeholder="sk_… (leave blank to keep current)">
           <small class="muted" id="setKeyHint">Saved locally in ~/.claude/.env (chmod 600). Never printed or sent to the browser.</small>
         </div>

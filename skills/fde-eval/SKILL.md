@@ -11,7 +11,7 @@ Be skeptical and evidence-driven: verify claims against (1) verbatim quotes, val
 
 ## Inputs to locate
 
-1. **Client Relate graph:** `<client>/graph/` (read-only via `fde` MCP tools or `uv run --project <FRAMEWORK> python` — see `../fde-poc/references/relate-queries.md`).
+1. **Client Relate graph:** `<client>/graph/` (read-only via `fde` MCP tools or `PYTHONPATH=$(offdesk path) python` / `uv run --project <FRAMEWORK> python` — see `../fde-poc/references/relate-queries.md`).
 2. **POC target:** the POC folder/files/repo and `POC_SPEC.md` (if present), plus the target problem UUID (ask if multiple problems exist and none is specified).
 
 ## Evaluation procedure

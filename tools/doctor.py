@@ -37,19 +37,24 @@ def ssl_context():
         return ssl.create_default_context()
 
 
-def load_key():
-    key = os.environ.get('ELEVENLABS_API_KEY', '').strip()
+def load_env_key(name):
+    key = os.environ.get(name, '').strip()
     if key:
         return key
     env = Path.home() / '.claude' / '.env'
     try:
+        pat = re.compile(rf'\s*(?:export\s+)?{re.escape(name)}\s*=\s*(.+)\s*$')
         for line in env.read_text(encoding='utf-8').splitlines():
-            m = re.match(r'\s*(?:export\s+)?ELEVENLABS_API_KEY\s*=\s*(.+)\s*$', line)
+            m = pat.match(line)
             if m:
                 return m.group(1).strip().strip('"').strip("'")
     except OSError:
         pass
     return ''
+
+
+def load_key():
+    return load_env_key('ELEVENLABS_API_KEY')
 
 
 def run(cmd, timeout=20):
@@ -76,30 +81,42 @@ def chrome_found():
     return any(shutil.which(n) for n in ('google-chrome', 'google-chrome-stable', 'chrome'))
 
 
-def elevenlabs(key):
+def elevenlabs(key, lang='en'):
+    en = lang == 'en'
     req = urllib.request.Request('https://api.elevenlabs.io/v1/single-use-token/realtime_scribe', method='POST',
                                  headers={'xi-api-key': key, 'User-Agent': UA})
     try:
         with urllib.request.urlopen(req, timeout=15, context=ssl_context()) as r:
             return bool(json.loads(r.read()).get('token')), ''
     except urllib.error.HTTPError as e:
-        return False, f'ElevenLabs odrzucił klucz (HTTP {e.code}). Sprawdź, czy klucz jest cały i aktywny.'
+        return False, (f'ElevenLabs rejected the key (HTTP {e.code}). Check that the key is complete and active.' if en
+                       else f'ElevenLabs odrzucił klucz (HTTP {e.code}). Sprawdź, czy klucz jest cały i aktywny.')
     except urllib.error.URLError as e:
         reason = str(getattr(e, 'reason', e))
         if 'CERTIFICATE' in reason.upper() or 'SSL' in reason.upper():
-            return False, ('Python nie ufa certyfikatom HTTPS (' + reason + '). Uruchamiaj przez `uv run --script`, '
-                           'a jeśli to Python z python.org: otwórz „Install Certificates.command” w folderze Pythona w Aplikacjach.')
-        return False, f'Brak połączenia z ElevenLabs: {reason}'
+            return False, (f'Python does not trust HTTPS certificates ({reason}). Run via `uv` or install system CA certificates.' if en
+                           else ('Python nie ufa certyfikatom HTTPS (' + reason + '). Uruchamiaj przez `uv run --script`, '
+                                 'a jeśli to Python z python.org: otwórz „Install Certificates.command” w folderze Pythona w Aplikacjach.'))
+        return False, (f'Cannot reach ElevenLabs: {reason}' if en else f'Brak połączenia z ElevenLabs: {reason}')
     except OSError as e:
-        return False, f'Brak połączenia z ElevenLabs: {e}'
+        return False, (f'Cannot reach ElevenLabs: {e}' if en else f'Brak połączenia z ElevenLabs: {e}')
 
 
-def run_checks(repo=None, network=True, lang='pl'):
+def run_checks(repo=None, network=True, lang='en'):
     en = lang == 'en'
     out = []
     v = sys.version_info
-    out.append(check('python', v >= (3, 10), f'Python {v.major}.{v.minor}',
-                     'Python 3.10+ required.' if en else 'Potrzebny Python 3.10 lub nowszy.'))
+    out.append(check('python', v >= (3, 13), f'Python {v.major}.{v.minor}',
+                     'Python 3.13+ required (install via `uv python install 3.13`).' if en else 'Potrzebny Python 3.13 lub nowszy.'))
+
+    try:
+        import relate  # noqa: F401
+        relate_ok, relate_ver = True, getattr(relate, '__version__', '')
+    except Exception:
+        relate_ok, relate_ver = False, ''
+    out.append(check('relate-db', relate_ok,
+                     f'Relate embedded database{(" " + relate_ver) if relate_ver else ""}',
+                     'Run `uv sync` or `uvx offdesk` to install relate-db.' if en else 'Uruchom `uv sync` albo `uvx offdesk`, aby zainstalować relate-db.'))
 
     claude = shutil.which('claude')
     agy = shutil.which('agy')
@@ -107,9 +124,11 @@ def run_checks(repo=None, network=True, lang='pl'):
     out.append(check(
         'agent-cli', has_cli,
         ('Coding agent CLI (claude / agy)' if en else 'Agent CLI (claude / agy)'),
-        ('Install Claude Code (`claude`) or Antigravity CLI (`agy`) so chat and live analysis can run.' if en
-         else 'Zainstaluj Claude Code (`claude`) albo Antigravity CLI (`agy`), aby czat i analiza działały.'),
+        ('Optional for graph/map inspection; install Claude Code (`claude`) or Antigravity (`agy`) to enable interactive AI chat.' if en
+         else 'Opcjonalne dla samej mapy/grafu; zainstaluj Claude Code (`claude`) albo Antigravity (`agy`), aby włączyć czat AI.'),
+        'warn',
     ))
+    anthropic_key = load_env_key('ANTHROPIC_API_KEY')
     if claude:
         _, ver = run([claude, '--version'])
         m = re.search(r'(\d+)\.(\d+)\.(\d+)', ver)
@@ -117,39 +136,42 @@ def run_checks(repo=None, network=True, lang='pl'):
         out.append(check('claude-version', got >= MIN_CLAUDE, f'Claude Code {".".join(map(str, got))}',
                          (f'Recommended >= {".".join(map(str, MIN_CLAUDE))}: run `claude update`.' if en
                           else f'Ekran potrzebuje co najmniej {".".join(map(str, MIN_CLAUDE))}: wpisz `claude update`.'), 'warn'))
-        code, txt = run([claude, 'auth', 'status'])
-        logged = False
-        try:
-            logged = bool(json.loads(txt[txt.find('{'):]).get('loggedIn'))
-        except Exception:
-            logged = code == 0 and 'loggedIn' in txt and 'false' not in txt.lower()
+        logged = bool(anthropic_key)
+        auth_label = ('Claude Code authenticated (ANTHROPIC_API_KEY)' if en else 'Claude Code uwierzytelniony (ANTHROPIC_API_KEY)') if logged else ''
+        if not logged:
+            code, txt = run([claude, 'auth', 'status'])
+            try:
+                logged = bool(json.loads(txt[txt.find('{'):]).get('loggedIn'))
+            except Exception:
+                logged = code == 0 and 'loggedIn' in txt and 'false' not in txt.lower()
+            auth_label = 'Claude Code logged in' if en else 'Claude Code zalogowany w terminalu'
         out.append(check('claude-login', logged,
-                         'Claude Code logged in' if en else 'Claude Code zalogowany w terminalu',
-                         ('Run `claude` in a terminal and sign in.' if en
-                          else 'Wpisz w terminalu `claude`, wybierz logowanie kontem Claude i kliknij w przeglądarce.'),
-                         'warn' if agy else 'error'))
+                         auth_label,
+                         ('Export ANTHROPIC_API_KEY, enter it in Live UI Settings (⚙), or run `claude` to sign in.' if en
+                          else 'Ustaw ANTHROPIC_API_KEY, wpisz go w Ustawieniach (⚙) albo zaloguj się przez `claude`.'),
+                         'warn'))
 
     key = load_key()
     out.append(check('elevenlabs-key', key,
-                     'ElevenLabs key (live transcription)' if en else 'Klucz ElevenLabs (transkrypcja na żywo)',
-                     ('Optional: add ELEVENLABS_API_KEY in Settings (⚙) or ~/.claude/.env to enable live transcription.' if en
+                     'ElevenLabs key (optional live transcription)' if en else 'Klucz ElevenLabs (opcjonalna transkrypcja na żywo)',
+                     ('Optional: add ELEVENLABS_API_KEY in Settings (⚙) or export it in your shell to enable live voice transcription.' if en
                       else 'Opcjonalnie: dodaj klucz ELEVENLABS_API_KEY w Ustawieniach (⚙) albo w ~/.claude/.env, aby włączyć transkrypcję na żywo.'),
                      'warn'))
     if key and network:
-        ok, why = elevenlabs(key)
+        ok, why = elevenlabs(key, lang=lang)
         out.append(check('elevenlabs-api', ok,
                          'ElevenLabs API reachable' if en else 'ElevenLabs przyjmuje klucz (HTTPS działa)', why, 'warn'))
 
     out.append(check('uv', shutil.which('uv'), 'uv',
-                     'Install uv: https://docs.astral.sh/uv/' if en else 'Zainstaluj uv: `brew install uv` (Mac) albo https://docs.astral.sh/uv/.'))
+                     'Install uv: https://docs.astral.sh/uv/' if en else 'Zainstaluj uv: `brew install uv` (Mac) albo https://docs.astral.sh/uv/.', 'warn'))
     out.append(check('ffmpeg', shutil.which('ffmpeg'),
-                     'ffmpeg (long recordings)' if en else 'ffmpeg (długie nagrania)',
+                     'ffmpeg (optional long recordings)' if en else 'ffmpeg (długie nagrania)',
                      'Install ffmpeg: `brew install ffmpeg`.' if en else 'Zainstaluj ffmpeg: `brew install ffmpeg`.', 'warn'))
     out.append(check('chrome', chrome_found(),
-                     'Google Chrome (live screen)' if en else 'Google Chrome (ekran na żywo)',
+                     'Google Chrome (optional live recording)' if en else 'Google Chrome (ekran na żywo)',
                      'Install Google Chrome for the best live recording experience.' if en else 'Zainstaluj Google Chrome dla najlepszego działania nagrywania.', 'warn'))
 
-    if repo:
+    if repo and (Path(repo) / '.git').exists():
         code, url = run(['git', '-C', str(repo), 'remote', 'get-url', 'origin'])
         has = code == 0 and url.strip()
         out.append(check('git-remote', has,
@@ -165,16 +187,21 @@ def run_checks(repo=None, network=True, lang='pl'):
 
 def main():
     as_json = '--json' in sys.argv
+    lang = 'pl' if '--pl' in sys.argv or ('--lang' in sys.argv and sys.argv[sys.argv.index('--lang') + 1:sys.argv.index('--lang') + 2] == ['pl']) else 'en'
+    en = lang == 'en'
     repo = Path(__file__).resolve().parent.parent
-    res = run_checks(repo)
+    res = run_checks(repo if (repo / '.git').exists() else None, lang=lang)
     if as_json:
         print(json.dumps(res, ensure_ascii=False))
     else:
         for r in res:
-            mark = 'OK ' if r['ok'] else ('BŁĄD' if r['level'] == 'error' else 'UWAGA')
-            print(f"{mark:5} {r['label']}" + (f"\n      → {r['fix']}" if r['fix'] else ''))
+            mark = 'OK' if r['ok'] else (('ERROR' if en else 'BŁĄD') if r['level'] == 'error' else ('WARN' if en else 'UWAGA'))
+            print(f"{mark:5} {r['label']}" + (f"\n      -> {r['fix']}" if r['fix'] else ''))
         bad = [r for r in res if not r['ok'] and r['level'] == 'error']
-        print('\nWszystko gotowe.' if not bad else f'\nDo naprawy przed startem: {len(bad)}.')
+        if en:
+            print('\nReady.' if not bad else f'\nFix before starting: {len(bad)}.')
+        else:
+            print('\nWszystko gotowe.' if not bad else f'\nDo naprawy przed startem: {len(bad)}.')
     sys.exit(1 if any(not r['ok'] and r['level'] == 'error' for r in res) else 0)
 
 

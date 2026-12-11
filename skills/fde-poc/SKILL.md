@@ -12,7 +12,7 @@ This skill is **agent-agnostic** (works in Claude Code, Codex, and Antigravity `
 ## Locate the client graph
 
 1. Find `<client>/graph/` (current directory if it contains `fde.json` and `graph/`, otherwise ask which client folder).
-2. Find `<framework>` (two directories above this `SKILL.md` file: `readlink -f` on this directory, then `../..`).
+2. Find `<framework>` via `offdesk path` (or `uvx offdesk path`), falling back to two directories above this `SKILL.md` file (`readlink -f` → `../..`) in a git checkout.
 3. Never read or edit internal files inside `graph/` directly, and never rely on `graph.yaml` if `graph/` is present — always query `graph/` via MCP or `Graph(path, read_only=True)`.
 
 ## Workflow

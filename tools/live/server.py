@@ -77,7 +77,7 @@ LIVE_PROMPT = """You are the FDE's agent behind the local live screen (tools/liv
 
 Client folder: {client} (relative to the working directory). Follow AGENTS.md and the fde skill.
 
-- Each message starts with a line [ekran: ...] with the current stage (render.py --stage), whether recording is on, and the live transcript file. Use the stage: start -> the interview from guidelines/start.md, one short question per message; before-visit or a visit in progress -> questions per guidelines/first-visit.md (visit 1: walk one order from inquiry to payment) or guidelines/questions.md (later visits: missing numbers, documents, widen); after-visit -> guidelines/after-visit.md.
+- Each message starts with a line [screen: ...] with the current stage (render.py --stage), whether recording is on, and the live transcript file. Use the stage: start -> a compact batch of 3-4 short intake questions per guidelines/start.md; before-visit or a visit in progress -> questions per guidelines/first-visit.md (visit 1: walk one order from inquiry to payment) or guidelines/questions.md (later visits: missing numbers, documents, widen); after-visit -> guidelines/after-visit.md.
 - Answer directly and concisely in {language} — the FDE may be in the middle of a conversation.
 - NEVER narrate your internal process, tool calls, or edits in the reply (do not say "I checked the graph", "I read the question file", "I changed the wording of question 1 because...", or list what you did). The UI already exposes tool steps in a collapsible drawer; the reply itself must contain ONLY the direct answer. Only note an action briefly if the user explicitly asked you to modify data.
 - A question the FDE should ask the client now goes in its own fenced block, one per question:
@@ -155,35 +155,38 @@ def find_client(arg):
     sys.exit('Give the client folder: uv run python tools/live/server.py clients/<slug>')
 
 
-def load_key():
-    """ELEVENLABS_API_KEY from the environment or ~/.claude/.env. Never printed or logged."""
-    key = os.environ.get('ELEVENLABS_API_KEY', '').strip()
+def load_env_key(name):
+    """Read an API key from the environment or ~/.claude/.env. Never printed or logged."""
+    key = os.environ.get(name, '').strip()
     if key:
         return key
     env = Path.home() / '.claude' / '.env'
     try:
+        pat = re.compile(rf'\s*(?:export\s+)?{re.escape(name)}\s*=\s*(.+)\s*$')
         for line in env.read_text(encoding='utf-8').splitlines():
-            if line.strip().startswith('ELEVENLABS_API_KEY='):
-                return line.split('=', 1)[1].strip().strip('"\'') or None
+            m = pat.match(line)
+            if m:
+                return m.group(1).strip().strip('"\'') or None
     except OSError:
         pass
     return None
 
 
-def save_elevenlabs_key(key):
-    """Persist ELEVENLABS_API_KEY in ~/.claude/.env (mode 0600) and current process env. Never logs the key."""
+def save_env_key(name, key):
+    """Persist an API key in ~/.claude/.env (mode 0600) and current process env. Never logs the key."""
     key = str(key or '').strip()
     if any(ch in key for ch in ('\n', '\r', '"', "'")):
         raise ValueError('Invalid API key format.')
     env_path = Path.home() / '.claude' / '.env'
     env_path.parent.mkdir(parents=True, exist_ok=True)
     lines = env_path.read_text(encoding='utf-8').splitlines() if env_path.exists() else []
-    kept = [ln for ln in lines if not re.match(r'\s*(?:export\s+)?ELEVENLABS_API_KEY\s*=', ln)]
+    pat = re.compile(rf'\s*(?:export\s+)?{re.escape(name)}\s*=')
+    kept = [ln for ln in lines if not pat.match(ln)]
     if key:
-        kept.append(f'ELEVENLABS_API_KEY={key}')
-        os.environ['ELEVENLABS_API_KEY'] = key
+        kept.append(f'{name}={key}')
+        os.environ[name] = key
     else:
-        os.environ.pop('ELEVENLABS_API_KEY', None)
+        os.environ.pop(name, None)
     env_path.write_text(('\n'.join(kept) + '\n') if kept else '', encoding='utf-8')
     try:
         os.chmod(env_path, 0o600)
@@ -192,9 +195,23 @@ def save_elevenlabs_key(key):
     return bool(key)
 
 
+def load_key():
+    """ELEVENLABS_API_KEY from the environment or ~/.claude/.env. Never printed or logged."""
+    return load_env_key('ELEVENLABS_API_KEY')
+
+
+def save_elevenlabs_key(key):
+    return save_env_key('ELEVENLABS_API_KEY', key)
+
+
 def child_env():
-    """Environment for claude children: without the variables of a parent Claude Code session."""
-    return {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE')}
+    """Environment for agent CLI children: without parent Claude Code vars, with saved ANTHROPIC_API_KEY if present."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE')}
+    if not env.get('ANTHROPIC_API_KEY'):
+        key = load_env_key('ANTHROPIC_API_KEY')
+        if key:
+            env['ANTHROPIC_API_KEY'] = key
+    return env
 
 
 class Hub:
@@ -232,7 +249,7 @@ class Live:
         self.live.mkdir(parents=True, exist_ok=True)
         self.tabs_dir = client / 'view' / 'tabs'
         self.cfg = json.loads((client / 'fde.json').read_text(encoding='utf-8')) if (client / 'fde.json').exists() else {}
-        self.lang = self.cfg.get('language', 'pl')
+        self.lang = self.cfg.get('language', 'en')
         self.secret = secrets.token_urlsafe(18)
         self.hub = Hub()
         self.lock = threading.RLock()
@@ -289,6 +306,7 @@ class Live:
             'agent_backend': self.active_backend(),
             'agent_backends': self.available_backends(),
             'model': getattr(self, 'model_override', ''),
+            'has_anthropic_key': bool(load_env_key('ANTHROPIC_API_KEY')),
             'has_elevenlabs_key': bool(load_key()),
             'client_folder': str(self.client),
             'client_rel': self.client_rel(),
@@ -324,6 +342,9 @@ class Live:
                 if not getattr(self, b, None):
                     raise RuntimeError(f'Command {b} not found in PATH.')
                 self.agent_backend = b
+            if 'anthropic_key' in patch and patch['anthropic_key'] is not None:
+                save_env_key('ANTHROPIC_API_KEY', patch['anthropic_key'])
+                key_changed = True
             if 'elevenlabs_key' in patch and patch['elevenlabs_key'] is not None:
                 save_elevenlabs_key(patch['elevenlabs_key'])
                 key_changed = True
@@ -372,9 +393,9 @@ class Live:
 
     def set_backend(self, name):
         if name not in ('claude', 'agy'):
-            raise ValueError('Nieznany backend agenta (dozwolone: claude, agy).')
+            raise ValueError('Unknown agent backend (allowed: claude, agy).')
         if not getattr(self, name, None):
-            raise RuntimeError(f'Nie znaleziono polecenia {name} w PATH.')
+            raise RuntimeError(f'Command {name} not found in PATH.')
         with self.lock:
             self.agent_backend = name
         self.hub.send('agent', {'backend': name, 'available': self.available_backends()})
@@ -1023,20 +1044,20 @@ class Live:
     def context_line(self, scope='main'):
         st = self.stage()
         tf = self.transcript_file()
-        rec = f'nagrywanie trwa od {self.recording["started"][11:16]}' if self.recording else 'nagrywanie wyłączone'
-        tr = f'transkrypt na żywo: {self.rel(tf.with_suffix(".md"))}' if tf else 'brak transkryptu na żywo'
+        rec = f'recording since {self.recording["started"][11:16]}' if self.recording else 'recording off'
+        tr = f'live transcript: {self.rel(tf.with_suffix(".md"))}' if tf else 'no live transcript'
         if scope == 'map':
-            where = 'zakładka Mapa firmy'
+            where = 'Company map tab'
         elif scope.startswith('tab-'):
-            where = f'zakładka {scope[4:]}.html'
+            where = f'tab {scope[4:]}.html'
         else:
             conv = self.conversation(scope) if hasattr(self, 'live') else None
             if conv and (scope != 'main' or conv.get('description')):
                 desc = f' ({conv["description"]})' if conv.get('description') else ''
-                where = f'rozmowa: {conv["title"]}{desc}'
+                where = f'conversation: {conv["title"]}{desc}'
             else:
-                where = 'czat główny'
-        return f'[ekran: {where} · {st.get("sentence", "")} · {rec} · {tr}]'
+                where = 'main chat'
+        return f'[screen: {where} · {st.get("sentence", "")} · {rec} · {tr}]'
 
     def busy_scopes(self):
         with self.lock:
@@ -1045,11 +1066,14 @@ class Live:
     def start_chat(self, text, auto=False, scope='main'):
         backend = self.active_backend()
         if not getattr(self, backend, None):
-            raise RuntimeError(f'Nie znaleziono polecenia {backend} w PATH.')
+            raise RuntimeError(
+                f'Coding agent CLI "{backend}" not found in PATH. Install Claude Code (`claude`) or Antigravity (`agy`), '
+                'or inspect the Company Map & Process Map tabs (which need no CLI or API key).'
+            )
         self.check_scope(scope)
         with self.lock:
             if self.chat_procs.get(scope):
-                raise BlockingIOError('Agent jeszcze odpowiada. Poczekaj albo zatrzymaj odpowiedź.')
+                raise BlockingIOError('Agent is still responding. Wait or click Stop.')
             if auto and self.chat_log(scope):
                 return False
             self.chat_procs[scope] = 'starting'
