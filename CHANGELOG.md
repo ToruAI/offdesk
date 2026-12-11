@@ -4,6 +4,7 @@
 
 ### Added
 
+- offdesk wordmark logo (`assets/logo/offdesk-dark.*` for dark backgrounds, `offdesk-light.*` for light; SVG outlined, PNG transparent): "fde" stands on a small desk.
 - English demo client `examples/demo-en/` ("Northstar Fabrication Inc.") with a 6-step `FEEDS`-connected process path, 4 grounded problems (including 1 confirmed POC-ready problem valued at `$43,200–$76,800/yr`), prepared visit questions, 20 discovery gaps, durable Relate store, `graph.yaml`, and rendered EN views.
 - Live screen Settings modal (`GET/POST /api/settings`, persisted in `raw/live/settings.json`): EN/PL UI language toggle with live map re-render, agent CLI backend (`claude`/`agy`), model override, live analysis interval, and local ElevenLabs API key storage (`~/.claude/.env`, `0600`).
 - Permanent 3-card Open Questions carousel pinned at the top of chat with side-arrow pagination, typed or microphone-dictated Answer popup (`POST /api/questions/answer`), and automatic closing of open questions from live transcript analysis or chat (`fde-answered` blocks, documented in `skills/fde/SKILL.md`).
