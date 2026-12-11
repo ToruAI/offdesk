@@ -908,7 +908,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2026.10.23" },
     { name = "mcp", specifier = ">=1.0,<2" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "relate-db", specifier = ">=1.6.0" },
+    { name = "relate-db", specifier = ">=1.6.0,<1.7" },
     { name = "sentence-transformers", marker = "extra == 'search'", specifier = ">=6.3.0" },
 ]
 provides-extras = ["search"]

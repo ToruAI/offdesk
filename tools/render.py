@@ -359,7 +359,7 @@ def main():
         cfg = json.loads((client / 'fde.json').read_text(encoding='utf-8')) if (client / 'fde.json').exists() else {}
         if not client.is_dir() or (not (client / 'fde.json').is_file() and not workspace.exists(client)):
             raise ValueError(f'{client} is not an FDE client; create it from templates/client first')
-        lang = args.lang or cfg.get('language', 'pl')
+        lang = args.lang or cfg.get('language', 'en')
         with workspace.open_graph(client) as graph:
             if args.stage:
                 stage = EngagementWorkflow(graph).stage(lang=lang, **workspace.visit_files(client))

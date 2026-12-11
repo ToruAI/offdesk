@@ -4,6 +4,25 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- `offdesk init <dir> [--name] [--lang]` (one-command fresh company workspace + empty Relate `graph/` store) and `offdesk install-skills [--target auto|claude|agy|codex|all] [--client <dir>]` (one-command install of the three skills + `.mcp.json`), plus `offdesk demo --copy-only` for pure zero-server CLI inspection.
+- `ANTHROPIC_API_KEY` support in Live UI Settings modal (`~/.claude/.env` mode `0600`, injected into `claude` subprocess env, never logged or returned to browser) and `tools/doctor.py` (English-first output, `relate-db` check, recognizes `ANTHROPIC_API_KEY` auth without blocking on subscription login).
+- `guidelines/start.md` and the discovery skill: batched 3–4 question intake instead of 1-question-per-turn, solo/self-FDE support without external-consultant assumptions, locale-aware optional registry lookup, and `offdesk path` resolution across all three skills .
+- Agent entry for a fresh clone: `AGENTS.md` opens with what offdesk is, how to run the demo and which commands need no keys; skills are also linked under `.agents/skills/` for Codex.
+
+### Changed
+
+- Skills renamed to `/offdesk`, `/offdesk-poc` and `/offdesk-eval`, and the MCP server to `offdesk` (tools appear as `mcp__offdesk__*`).
+- Everything a user sees defaults to English: live-screen errors and startup notes, stage sentences, map labels; Polish stays available through the language switch.
+- `relate-db` pinned below 1.7, so a new Relate release cannot break the published package.
+- Demo: the $45k–$50k cost per cancelled flight is marked `estimate` (our own $820M ÷ 16,701 derivation), not `stated`.
+- README follows the hackathon template and states the LLM providers, tested models and where a judge enters a key; Codex is listed for terminal skills and MCP only.
+
+### Removed
+
+- Pre-approved `git commit`/`git push` permissions from the repo's `.claude/settings.json`.
+
 ## [0.1.0] - 2026-12-11
 
 First public release under the name **offdesk** (Apache-2.0). Version numbers restart at 0.1.0 for the public package; the sections below it describe internal versions of the FDE framework that offdesk grew from.
@@ -15,9 +34,6 @@ First public release under the name **offdesk** (Apache-2.0). Version numbers re
 - LICENSE (Apache 2.0) and NOTICE.
 - README section on prior work, AI use and third-party data (contest disclosure).
 
-- `offdesk init <dir> [--name] [--lang]` (one-command fresh company workspace + empty Relate `graph/` store) and `offdesk install-skills [--target auto|claude|agy|codex|all] [--client <dir>]` (one-command install of `/fde`, `/fde-poc`, `/fde-eval` + `.mcp.json`), plus `offdesk demo --copy-only` for pure zero-server CLI inspection.
-- `ANTHROPIC_API_KEY` support in Live UI Settings modal (`~/.claude/.env` mode `0600`, injected into `claude` subprocess env, never logged or returned to browser) and `tools/doctor.py` (English-first output, `relate-db` check, recognizes `ANTHROPIC_API_KEY` auth without blocking on subscription login).
-- `guidelines/start.md` and `skills/fde/SKILL.md`: batched 3–4 question intake instead of 1-question-per-turn, solo/self-FDE support without external-consultant assumptions, locale-aware optional registry lookup, and `offdesk path` resolution across all three skills (`fde`, `fde-poc`, `fde-eval`).
 - offdesk wordmark logo (`assets/logo/offdesk-dark.*` for dark backgrounds, `offdesk-light.*` for light; SVG outlined, PNG transparent): "fde" stands on a small desk.
 - English demo case `examples/demo-en/` ("Southwest Airlines — Dec 2022 Operations Case") built organically by the FDE framework from verbatim public-domain U.S. Senate Hearing transcripts (`S. Hrg. 118-487` / `CHRG-118shrg57391`) and independently verified against real U.S. DOT BTS Dec 2022 flight datasets (`evidence/samples/bts_southwest_dec2022_daily_origin.csv`, `bts_dec2022_carrier_comparison.csv`), with 57 Relate `1.6.0` nodes, 211 edges, 6-step `FEEDS`-connected operational spine, 6 real systems (`The Baker`, `SkySolver`, etc.), 6 operational problems (2 POC-ready with BTS `data`-confirmed frequency), non-append-only evolution (`verdict: artifact` + `review: rejected`), 5 follow-up questions, `README.md`, `graph.yaml`, and rendered EN views.
 - Root `.mcp.json` auto-connecting the `fde` Relate MCP server to `examples/demo-en` for zero-config terminal use in Claude Code, plus terminal-first/zero-server default workflow in `AGENTS.md` and `skills/fde/SKILL.md`, and `EngagementWorkflow.annual_losses()` fix in `skills/fde-poc`.

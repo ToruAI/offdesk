@@ -59,7 +59,7 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
         async with reads.lifespan():
             yield reads
 
-    server = FastMCP('fde', lifespan=lifespan, instructions=(
+    server = FastMCP('offdesk', lifespan=lifespan, instructions=(
         'Start with get_context() for a connected workspace overview, or select query/nodes. '
         'Reuse UUIDs; names are non-unique. Follow next_cursor until null. '
         'A query matches literal text in names, aliases and sources; with a search index it also adds '

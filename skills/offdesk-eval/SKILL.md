@@ -1,6 +1,6 @@
 ---
-name: fde-eval
-description: Evaluate a built Proof of Concept (POC) or prototype against the client's FDE Relate graph (`<client>/graph/`) — verifying problem-solution fit, operational workflow fit, real data/system grounding, measurable KPI/DoD, and runnable behavior. Use when the user says "/fde-eval", "fde-eval", "evaluate POC", "audit POC", "check if POC solves the problem", or wants an evidence-backed evaluation loop before showing a POC to a client.
+name: offdesk-eval
+description: Evaluate a built Proof of Concept (POC) or prototype against the client's FDE Relate graph (`<client>/graph/`) — verifying problem-solution fit, operational workflow fit, real data/system grounding, measurable KPI/DoD, and runnable behavior. Use when the user says "/offdesk-eval", "offdesk-eval", "evaluate POC", "audit POC", "check if POC solves the problem", or wants an evidence-backed evaluation loop before showing a POC to a client.
 ---
 
 # FDE Eval — Verifying a POC Against the Relate Graph
@@ -11,7 +11,7 @@ Be skeptical and evidence-driven: verify claims against (1) verbatim quotes, val
 
 ## Inputs to locate
 
-1. **Client Relate graph:** `<client>/graph/` (read-only via `fde` MCP tools or `PYTHONPATH=$(offdesk path) python` / `uv run --project <FRAMEWORK> python` — see `../fde-poc/references/relate-queries.md`).
+1. **Client Relate graph:** `<client>/graph/` (read-only via `offdesk` MCP tools or `PYTHONPATH=$(offdesk path) python` / `uv run --project <FRAMEWORK> python` — see `../offdesk-poc/references/relate-queries.md`).
 2. **POC target:** the POC folder/files/repo and `POC_SPEC.md` (if present), plus the target problem UUID (ask if multiple problems exist and none is specified).
 
 ## Evaluation procedure
@@ -46,7 +46,7 @@ Output a structured evaluation report (in the user's language, concise and concr
   - `NEEDS_ITERATION` — right direction, specific fixable gaps (list exact fixes for the next build loop).
   - `MISALIGNED` — solves a different problem, assumes unavailable data/access, or fails the core symptom.
 - **Scorecard table:** 6 dimensions × Status (`PASS`/`PARTIAL`/`FAIL`/`UNKNOWN`) × Evidence (citing exact node UUIDs, quotes from Relate, and observed command/test results).
-- **Blocking issues (ranked by impact):** Exact gaps to fix before re-running `/fde-eval`.
+- **Blocking issues (ranked by impact):** Exact gaps to fix before re-running `/offdesk-eval`.
 - **Unverified client assumptions:** Numbers/ownership/access still `unverified` or `first_hand: false` in Relate that the FDE must verify with the client rather than guess in code.
 
 ## Rules that do not bend

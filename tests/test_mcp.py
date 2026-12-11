@@ -399,7 +399,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         async with stdio_client(parameters) as (reader, writer):
             async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=30)) as session:
                 initialized = await session.initialize()
-                self.assertEqual(initialized.serverInfo.name, 'fde')
+                self.assertEqual(initialized.serverInfo.name, 'offdesk')
                 self.assertEqual({tool.name for tool in (await session.list_tools()).tools}, TOOLS)
                 source = await self.source(session)
                 company = await self.entity(session, source, 'Acme', 'Entity', category='company')

@@ -52,18 +52,18 @@ AGENT_BACKENDS = ('auto', 'claude', 'agy')
 def is_chat_scope(scope):
     return scope == 'main' or (isinstance(scope, str) and scope.startswith('conv-'))
 READ_MCP_TOOLS = [
-    'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_context',
-    'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__get_sc_ontology',
+    'mcp__offdesk__get_schema', 'mcp__offdesk__find_nodes', 'mcp__offdesk__get_context',
+    'mcp__offdesk__get_sources', 'mcp__offdesk__inspect', 'mcp__offdesk__get_sc_ontology',
 ]
 
 # Tools the headless chat may use without asking. acceptEdits auto-accepts file edits inside
 # the repository (cwd); Bash runs only what is listed; anything else is denied, never prompted.
 ALLOWED_TOOLS = [
     'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebFetch',
-    'mcp__fde__get_schema', 'mcp__fde__find_nodes', 'mcp__fde__get_context',
-    'mcp__fde__get_sources', 'mcp__fde__inspect', 'mcp__fde__get_sc_ontology',
-    'mcp__fde__add_node', 'mcp__fde__add_value', 'mcp__fde__link_node',
-    'mcp__fde__update_node',
+    'mcp__offdesk__get_schema', 'mcp__offdesk__find_nodes', 'mcp__offdesk__get_context',
+    'mcp__offdesk__get_sources', 'mcp__offdesk__inspect', 'mcp__offdesk__get_sc_ontology',
+    'mcp__offdesk__add_node', 'mcp__offdesk__add_value', 'mcp__offdesk__link_node',
+    'mcp__offdesk__update_node',
     'Bash(uv run python *)', f'Bash({PYTHON} *)',
     'Bash(uv run --script .claude/skills/transcribe/transcribe.py *)', 'Bash(uv run --script */transcribe.py *)',
     'Bash(python3 .claude/skills/krs/scripts/*)', 'Bash(python3 */krs/scripts/*)',
@@ -75,7 +75,7 @@ DENIED_TOOLS = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(rm -rf*)'
 
 LIVE_PROMPT = """You are the FDE's agent behind the local live screen (tools/live in the FDE framework). The FDE types here before, during and after client visits; the same client folder is also used from the terminal, so always read the files, never assume.
 
-Client folder: {client} (relative to the working directory). Follow AGENTS.md and the fde skill.
+Client folder: {client} (relative to the working directory). Follow AGENTS.md and the offdesk skill.
 
 - Each message starts with a line [screen: ...] with the current stage (render.py --stage), whether recording is on, and the live transcript file. Use the stage: start -> a compact batch of 3-4 short intake questions per guidelines/start.md; before-visit or a visit in progress -> questions per guidelines/first-visit.md (visit 1: walk one order from inquiry to payment) or guidelines/questions.md (later visits: missing numbers, documents, widen); after-visit -> guidelines/after-visit.md.
 - Answer directly and concisely in {language} — the FDE may be in the middle of a conversation.
@@ -87,11 +87,11 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
   The screen renders it as an interactive card. Never suggest the answer inside a question (guidelines/questions.md).
   The card appears exactly where you put the block. When asked for questions, output the cards directly in order of importance — no preamble ("I checked...") and no postscript explaining rewordings or edits.
 - When the FDE asks to visualize something, write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab automatically. Numbers ONLY from the client graph/, each with its quote, source and basis shown (stated / document / data / agent estimate); show unknowns clearly as unknown, never guessed.
-- Read and author the graph through the fde MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc, stage or losses. Annual loss comes only from inspect losses: never multiply frequency by cost yourself and never store the product. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
+- Read and author the graph through the offdesk MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc, stage or losses. Annual loss comes only from inspect losses: never multiply frequency by cost yourself and never store the product. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
 - MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `{python} {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
 - Whenever the FDE shares new information in chat (or submits an answer to an open question) that answers any open question in `{client}/questions/*.md` or closes a Relate graph gap:
-  1. Immediately record the answer as a graph-native `source` (`kind: "note"` or `"interview"`, `review: "proposed"`) and propose the matching node/value/link update via the fde MCP tools, and update `- status: answered` in `{client}/questions/*.md` if present.
+  1. Immediately record the answer as a graph-native `source` (`kind: "note"` or `"interview"`, `review: "proposed"`) and propose the matching node/value/link update via the offdesk MCP tools, and update `- status: answered` in `{client}/questions/*.md` if present.
   2. Emit a fenced block at the end of your reply so the live screen automatically checks the question off the carousel:
 ```fde-answered
 [{{"question": "exact open question text", "evidence": "short summary of the answer"}}]
@@ -100,8 +100,8 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 """
 
 SCOPE_PROMPT = {
-    'map': """You are the agent of the MAP tab on the FDE live screen. You work only on the company map: linking existing nodes in the client Relate graph via the fde MCP tools (get_schema, find_nodes, get_context, get_sources, inspect, link_node). Every link you add requires an existing source UUID and exact quote from that source; new nodes or numbers are not yours to add here (send the FDE to the main chat). The screen refreshes the map after your answer. Answer in {language}, short.""",
-    'tab': """You are the agent of ONE tab on the FDE live screen: {client}/view/tabs/{tab}. You change only that file (layout, wording, what it shows). Read the client graph freely via the fde MCP tools (get_context, find_nodes, get_sources, inspect), but you cannot edit anything else: the main chat does that. Same rules as every tab: numbers only from the client graph/, each with quote, source and basis; unknown shown clearly as unknown. Keep the file self-contained (inline CSS/JS, no external requests, <title> = tab name, CSS `color-scheme: light dark`). Use the screen palette (ToruAI): violet #4a3fab, light violet #8d6af8, text #191919, background #f7f7fb, fonts Inter/Poppins with system fallbacks. After editing say in one sentence what changed. Answer in {language}, short.""",
+    'map': """You are the agent of the MAP tab on the FDE live screen. You work only on the company map: linking existing nodes in the client Relate graph via the offdesk MCP tools (get_schema, find_nodes, get_context, get_sources, inspect, link_node). Every link you add requires an existing source UUID and exact quote from that source; new nodes or numbers are not yours to add here (send the FDE to the main chat). The screen refreshes the map after your answer. Answer in {language}, short.""",
+    'tab': """You are the agent of ONE tab on the FDE live screen: {client}/view/tabs/{tab}. You change only that file (layout, wording, what it shows). Read the client graph freely via the offdesk MCP tools (get_context, find_nodes, get_sources, inspect), but you cannot edit anything else: the main chat does that. Same rules as every tab: numbers only from the client graph/, each with quote, source and basis; unknown shown clearly as unknown. Keep the file self-contained (inline CSS/JS, no external requests, <title> = tab name, CSS `color-scheme: light dark`). Use the screen palette (ToruAI): violet #4a3fab, light violet #8d6af8, text #191919, background #f7f7fb, fonts Inter/Poppins with system fallbacks. After editing say in one sentence what changed. Answer in {language}, short.""",
 }
 
 ANALYSIS_PROMPT = """You assist a forward deployed engineer (FDE) during a live conversation at a client company. You get the stage of the work, open questions, gaps of the company model, the rules for asking, and the NEW part of the live transcript since the last analysis (no speaker labels; the FDE asks, the client answers).
@@ -149,7 +149,7 @@ def find_client(arg):
     cwd = Path.cwd()
     if (cwd / 'fde.json').exists():
         return cwd
-    found = [p.parent for p in (cwd / 'clients').glob('*/fde.json')]
+    found = [p.parent for p in (cwd / 'clients').glob('*/offdesk.json')]
     if len(found) == 1:
         return found[0].resolve()
     sys.exit('Give the client folder: uv run python tools/live/server.py clients/<slug>')
@@ -300,7 +300,7 @@ class Live:
 
     def get_settings(self):
         return {
-            'language': self.lang if getattr(self, 'lang', None) in ('pl', 'en') else 'pl',
+            'language': self.lang if getattr(self, 'lang', None) in ('pl', 'en') else 'en',
             'analysis_auto': bool(getattr(self, 'analysis_auto', True)),
             'analysis_interval': int(getattr(self, 'analysis_interval', 3)),
             'agent_backend': self.active_backend(),
@@ -495,7 +495,7 @@ class Live:
         try:
             return workspace.stage(self.client, self.lang)
         except Exception as exc:  # a broken graph must not stop the screen
-            return {'stage': 'unknown', 'sentence': f'Nie udało się ustalić etapu: {exc}', 'visit': None, 'error': str(exc)}
+            return {'stage': 'unknown', 'sentence': f'Could not determine the stage: {exc}', 'visit': None, 'error': str(exc)}
 
     def answered_questions_path(self):
         return self.live / 'answered_questions.json'
@@ -968,9 +968,9 @@ class Live:
 
     def check_scope(self, scope):
         if not SCOPE_RE.match(scope or ''):
-            raise ValueError('nieznana zakładka')
+            raise ValueError('unknown tab')
         if scope.startswith('tab-') and not (self.tabs_dir / f'{scope[4:]}.html').is_file():
-            raise ValueError('ta zakładka nie istnieje')
+            raise ValueError('this tab does not exist')
         if scope.startswith('conv-') and not self.conversation(scope):
             raise ValueError('ta rozmowa nie istnieje')
         return scope
@@ -984,14 +984,14 @@ class Live:
                 f'Bash({PYTHON} {FRAMEWORK}/tools/render.py {c})',
                 f'Bash({PYTHON} {FRAMEWORK}/tools/render.py {c} --check)']
         if scope == 'map':
-            return read + ['mcp__fde__link_node'], 'default', ['Edit', 'Write', 'NotebookEdit']
+            return read + ['mcp__offdesk__link_node'], 'default', ['Edit', 'Write', 'NotebookEdit']
         if scope.startswith('tab-'):
             f = f'{c}/view/tabs/{scope[4:]}.html'
             return read + [f'Edit({f})', f'Write({f})'], 'default', ['NotebookEdit']
         return ALLOWED_TOOLS, 'acceptEdits', []
 
     def scope_prompt(self, scope='main'):
-        is_en = getattr(self, 'lang', 'pl') == 'en'
+        is_en = getattr(self, 'lang', 'en') == 'en'
         language = 'English' if is_en else 'Polish'
         rule_examples = ('number without source | brushed-off topic | missing order step | widen scope | document'
                          if is_en else 'liczba bez źródła | zbyty temat | brakujący krok ścieżki | poszerzenie | dokument')
@@ -1006,7 +1006,7 @@ class Live:
         prompt = self.scope_prompt(scope)
         if not is_chat_scope(scope):  # side agents never touch git or the web
             deny = deny + ['Bash(git *)', 'WebFetch', 'WebSearch', 'Bash(*render.py * --out*)']
-        mcp_config = {'mcpServers': {'fde': {
+        mcp_config = {'mcpServers': {'offdesk': {
             'command': sys.executable,
             'args': ['-m', 'tools.mcp', str(self.client.resolve())],
             'env': {'PYTHONPATH': str(FRAMEWORK)},
@@ -1144,7 +1144,7 @@ class Live:
                                 sess['agy_conversation_id'] = res['conversation_id']
                                 self.save_session(sess, scope)
                             if res.get('status') == 'ERROR':
-                                error = str(res.get('error') or 'błąd agy')[:300]
+                                error = str(res.get('error') or 'agy error')[:300]
                             elif not reply.strip():
                                 reply = res.get('response') or ''
                         continue
@@ -1186,13 +1186,13 @@ class Live:
                     elif t == 'result':
                         cost = m.get('total_cost_usd')
                         if m.get('is_error'):
-                            error = str(m.get('result') or m.get('subtype') or 'błąd')[:300]
+                            error = str(m.get('result') or m.get('subtype') or 'error')[:300]
                         elif not reply.strip():
                             reply = m.get('result') or ''
                 err = proc.stderr.read()
                 proc.wait()
                 if proc.returncode != 0 and not error:
-                    error = (err.strip().splitlines() or [f'{backend} zakończył się kodem {proc.returncode}'])[-1][:300]
+                    error = (err.strip().splitlines() or [f'{backend} exited with code {proc.returncode}'])[-1][:300]
                 # a session id that already exists (state file lost) or a resume of a session that is gone
                 if error and attempt == 0 and not reply.strip():
                     low = (error + err).lower()
@@ -1244,7 +1244,7 @@ class Live:
     def analyse(self, manual):
         with self.lock:
             if self.analysing:
-                return {'ok': False, 'message': 'Analiza już trwa.'}
+                return {'ok': False, 'message': 'Analysis is already running.'}
             self.analysing = True
         self.hub.send('analysis', {'running': True})
         try:
@@ -1278,13 +1278,13 @@ class Live:
         try:
             gap_list = workspace.gaps(self.client)[:12]
         except Exception as exc:
-            return {'ok': False, 'message': f'Nie udało się odczytać luk grafu: {exc}'}
+            return {'ok': False, 'message': f'Could not read graph gaps: {exc}'}
         rules = guideline_excerpt(st.get('visit') == 1)
         prompt = (f'STAGE: {st.get("sentence")}\n\nOPEN QUESTIONS (do not repeat):\n' + ('\n'.join(f'- {q}' for q in open_q) or '- none') +
                   '\n\nGAPS OF THE MODEL:\n' + ('\n'.join(f'- {g}' for g in gap_list) or '- none') +
                   f'\n\nRULES FOR ASKING (framework):\n{rules}\n\nCONTEXT (already analysed):\n{before or "-"}\n\nNEW TRANSCRIPT:\n{text}\n')
         t0 = time.time()
-        is_en = getattr(self, 'lang', 'pl') == 'en'
+        is_en = getattr(self, 'lang', 'en') == 'en'
         analysis_sys = ANALYSIS_PROMPT.format(
             max_cards=3,
             language='English' if is_en else 'Polish',
@@ -1496,9 +1496,9 @@ def token_from_elevenlabs(key):
         body = e.read()[:200].decode('utf-8', 'replace')
         raise RuntimeError(f'ElevenLabs HTTP {e.code}: {re.sub(r"sk_[A-Za-z0-9]+", "sk_…", body)}') from None
     except (urllib.error.URLError, OSError) as e:
-        raise RuntimeError(f'ElevenLabs niedostępny: {e}') from None
+        raise RuntimeError(f'ElevenLabs unavailable: {e}') from None
     if not tok:
-        raise RuntimeError('ElevenLabs: pusta odpowiedź')
+        raise RuntimeError('ElevenLabs: empty response')
     return tok
 
 
@@ -1584,7 +1584,7 @@ def make_handler(app):
             if path == '/view/index.html':
                 f = app.client / 'view' / 'index.html'
                 if not f.exists() and not app.render_map():
-                    return self.send(500, '<p>Nie udało się odświeżyć mapy.</p>', 'text/html; charset=utf-8')
+                    return self.send(500, '<p>Could not refresh the map.</p>', 'text/html; charset=utf-8')
                 if f.exists():
                     return self.send(200, f.read_bytes(), 'text/html; charset=utf-8', {'Content-Security-Policy': 'sandbox allow-scripts'})
                 return self.send(500, '<p>Brak wyniku renderowania mapy.</p>', 'text/html; charset=utf-8')
@@ -1593,7 +1593,7 @@ def make_handler(app):
                 f = app.tabs_dir / name
                 if TAB_RE.match(name) and f.is_file():
                     return self.send(200, f.read_bytes(), 'text/html; charset=utf-8', {'Content-Security-Policy': 'sandbox allow-scripts'})
-                return self.send(404, {'error': 'brak zakładki'})
+                return self.send(404, {'error': 'tab not found'})
             return self.send(404, {'error': 'not found'})
 
         def events(self):
@@ -1643,7 +1643,7 @@ def make_handler(app):
 
         def do_POST(self):
             if not self.read_body():
-                return self.send(413, {'error': 'za duże'})
+                return self.send(413, {'error': 'request too large'})
             if not self.authorised():
                 return self.send(403, {'error': 'forbidden'})
             u = urlparse(self.path)
@@ -1705,11 +1705,11 @@ def make_handler(app):
                     c = app.set_card(path.rsplit('/', 1)[-1], state)
                     return self.send(200 if c else 404, c or {'error': 'brak karty'})
                 if path == '/api/links':
-                    return self.send(400, {'error': 'W Relate każde połączenie wymaga źródła i cytatu — użyj czatu zakładki Mapa, żeby dodać połączenie z cytatem.'})
+                    return self.send(400, {'error': 'In Relate every link needs a source and a quote: use the Map tab chat to add a link with its quote.'})
                 if path == '/api/stt-token':
                     key = load_key()
                     if not key:
-                        return self.send(503, {'error': 'Brak ELEVENLABS_API_KEY w środowisku ani w ~/.claude/.env.'})
+                        return self.send(503, {'error': 'ELEVENLABS_API_KEY is not set (environment or ~/.claude/.env). Add it in Settings to enable live transcription.'})
                     return self.send(200, {'token': token_from_elevenlabs(key)})
                 if path == '/api/recording/start':
                     b = self.json_body()
@@ -1782,8 +1782,8 @@ def background(client, args):
         if not url:
             sys.exit(f'The live screen did not start; see {live / "server.log"}')
     print(f'FDE Live: {url}', flush=True)
-    print(workspace.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'pl')
-                       if (client / 'fde.json').exists() else 'pl').get('sentence', ''), flush=True)
+    print(workspace.stage(client, json.loads((client / 'fde.json').read_text(encoding='utf-8')).get('language', 'en')
+                       if (client / 'fde.json').exists() else 'en').get('sentence', ''), flush=True)
     bad = [r for r in doctor.run_checks(find_repo(client)) if not r['ok']]
     for r in bad:
         print(('Do naprawy' if r['level'] == 'error' else 'Uwaga') + f": {r['label']} → {r['fix']}", flush=True)
@@ -1833,9 +1833,9 @@ def main():
     print(f'FDE Live: {url}  (client: {app.client_rel()}, agent: {app.active_backend()})', flush=True)
     print(st.get('sentence', ''), flush=True)
     if not app.available_backends():
-        print('Uwaga: brak polecenia claude ani agy w PATH — czat i analiza nie zadziałają.', flush=True)
+        print('Note: neither claude nor agy is on PATH, so agent chat and analysis are off. The map, problems and gaps work without them.', flush=True)
     if not load_key():
-        print('Uwaga: brak ELEVENLABS_API_KEY (env albo ~/.claude/.env) — transkrypcja na żywo nie zadziała.', flush=True)
+        print('Note: no ELEVENLABS_API_KEY (environment or ~/.claude/.env), so live transcription is off (optional).', flush=True)
     if args.open:
         webbrowser.open(url)
     srv.serve_forever()

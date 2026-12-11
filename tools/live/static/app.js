@@ -924,7 +924,7 @@ function el(cls, html) { const d = document.createElement('div'); d.className = 
 
 function prettyToolName(name) {
   const s = String(name || '');
-  if (s.startsWith('mcp__fde__')) return `Relate · ${s.slice(10)}`;
+  if (s.startsWith('mcp__offdesk__')) return `Relate · ${s.slice(14)}`;
   return s;
 }
 function buildThinkEl({ live = false, steps = [], thinking = '', seconds = null, open = false } = {}) {

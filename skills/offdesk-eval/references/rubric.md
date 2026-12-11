@@ -1,6 +1,6 @@
 # FDE POC Evaluation Rubric
 
-Use this rubric when running `/fde-eval`. Score each dimension strictly on evidence from `<client>/graph/` and observed POC behavior.
+Use this rubric when running `/offdesk-eval`. Score each dimension strictly on evidence from `<client>/graph/` and observed POC behavior.
 
 | Dimension | PASS | PARTIAL | FAIL | UNKNOWN |
 |---|---|---|---|---|

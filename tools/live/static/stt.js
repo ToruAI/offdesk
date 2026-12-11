@@ -130,7 +130,7 @@ export function startStt(o) {
       c.ready = false;
       if (c.waiter) { c.waiter(); c.waiter = null; }
       if (!stopped) {
-        lastError = lastError || 'połączenie z transkrypcją przerwane';
+        lastError = lastError || 'transcription connection lost';
         retry();
       }
     };

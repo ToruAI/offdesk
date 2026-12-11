@@ -241,7 +241,7 @@
   host.innerHTML = `<div class="p-wrap">
     <div class="p-head"><div><h2>${esc(P.path_label || 'Process map')}</h2><p>${esc(P.path_sub || '')}</p></div>
     <div class="p-legend"><span><i></i>${esc(U.types.process || 'element')}</span>${WORK ? `<span><i class="prop"></i>${esc(U.proposed)}</span><span><i class="gap"></i>${esc(U.gaps_label || 'gap')}</span>` : ''}</div></div>
-    ${S > 4 ? `<div class="p-nav"><button type="button" class="p-nav-btn" id="pLeft" aria-label="Przewiń w lewo">‹</button><div class="p-pills">${stepPills}</div><button type="button" class="p-nav-btn" id="pRight" aria-label="Przewiń w prawo">›</button></div>` : ''}
+    ${S > 4 ? `<div class="p-nav"><button type="button" class="p-nav-btn" id="pLeft" aria-label="Scroll left">‹</button><div class="p-pills">${stepPills}</div><button type="button" class="p-nav-btn" id="pRight" aria-label="Scroll right">›</button></div>` : ''}
     <div class="p-board-wrap" id="pWrap"><div class="p-board" id="pBoard" style="grid-template-columns:144px repeat(${COLS},${colWidth});min-width:${144 + COLS * 172}px">${parts.join('')}</div></div>
     ${topHtml || solHtml ? `<section class="p-brief">${topHtml}${solHtml}</section>` : ''}
   </div><aside class="p-drawer" id="pDrawer" hidden></aside>`;

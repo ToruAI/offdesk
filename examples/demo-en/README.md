@@ -29,7 +29,7 @@ Like a real FDE engagement after initial discovery waves, this Relate graph mode
   - **Disproven assumption (`verdict: artifact`):** Attributing the full `$820M` meltdown primarily to winter weather is preserved as a disproven artifact after BTS cause codes and peer baselines (`4.98%` average across `UA`/`DL`/`AA`) contradicted it.
   - **Retired workaround (`review: rejected`):** `Manual phone-based crew reassignment workaround` (17-hour pilot phone holds) is marked rejected in favor of automated crew notification and `Baker`–`SkySolver` integration.
 - **2 POC-ready bottlenecks:**
-  1. `Disconnected aircraft and crew scheduling systems` (`14,424` Carrier Code `A` flights `confirmed / data`; `$45k–$50k`/flight unit cost kept `stated / unverified`)
+  1. `Disconnected aircraft and crew scheduling systems` (`14,424` Carrier Code `A` flights `confirmed / data`; `$45k–$50k`/flight unit cost is our own `estimate` ($820M ÷ 16,701), kept `unverified`)
   2. `Insufficient winter hub de-icing and cold readiness` (`628–2,248` cancelled flights at `DEN` + `MDW` `confirmed / data`)
 
 ## Try It Locally (Zero-Server or Live UI)
@@ -48,4 +48,4 @@ open examples/demo-en/view/index.html
 uv run python tools/live/server.py examples/demo-en --open
 ```
 
-To test the terminal POC & evaluation loop (`/fde-poc` → `/fde-eval`), point your coding agent (`claude`, `agy`, or `codex`) at `examples/demo-en/` — both BTS CSVs are ready in `evidence/samples/` for building and independently auditing an IROPS Cascade Early-Warning & Contagion Monitor POC.
+To test the terminal POC & evaluation loop (`/offdesk-poc` → `/offdesk-eval`), point your coding agent (`claude`, `agy`, or `codex`) at `examples/demo-en/` — both BTS CSVs are ready in `evidence/samples/` for building and independently auditing an IROPS Cascade Early-Warning & Contagion Monitor POC.
