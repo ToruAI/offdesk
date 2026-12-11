@@ -5,7 +5,7 @@ description: Forward deployed engineer work at a client company — "fde live" (
 
 # FDE
 
-The framework root is two folders above this file (resolve the symlink: `readlink -f` on this skill's directory, then `../..`). Read `<root>/AGENTS.md` first and follow it; it holds the cycle and the rules. Open a guideline only when its step comes.
+The framework root is returned by `offdesk path` (or `uvx offdesk path`), or two folders above this file when running from a checkout (`readlink -f` on this skill's directory, then `../..`). Read `<root>/AGENTS.md` first and follow it; it holds the cycle and the rules. Open a guideline only when its step comes.
 
 Find the client folder: the current directory if it has `fde.json`; otherwise ask the FDE which client, and look in `<root>/clients/`, where `<root>` is `root` in `~/.config/toru/config.json` (default `~/ToruAI`).
 
@@ -24,9 +24,10 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
 - **fde poc** → `<root>/guidelines/poc.md` (or run `/fde-poc` and `/fde-eval` directly from the terminal).
 - **show the map** → the "Company map" tab on the live screen (or refresh static HTML with `uv run python tools/render.py <client>` → `view/index.html`; client version: `--mode client` → `view/client.html`).
 
-When the user invokes discovery commands purely from the terminal without asking for the live visit UI (including **solo / self-FDE sessions** mapping their own company), stay completely headless in the console:
-- Conduct structured 1–2 question interview turns directly in chat, record answers/pasted notes/exports as graph-native `source` nodes (`kind: "fde_note"` or `"interview"`), propose nodes/values/links via MCP or `Graph`, and review proposals inline.
-- Show ranked problems (`inspect(section="losses")`) and open gaps (`inspect(section="gaps")`) right in the terminal; generate the static offline HTML map (`uv run python tools/render.py <client>` → `view/index.html`) whenever the user wants a visual map with zero server.
+When the user invokes discovery commands purely from the terminal without asking for the live visit UI (including **solo / self-FDE sessions** where the agent acts as the FDE helping the user map their own or a target company), stay completely headless in the console:
+- Ask intake and discovery questions in **compact grouped batches of 3–4 short questions** (never drag out trivial intake 1-question-per-turn, and never assume an external "who invited us in?" consultant frame unless the user is onboarding a client).
+- Record user answers, pasted notes, transcripts, or exports as graph-native `source` nodes (`kind: "fde_note"`, `"interview"`, or `"data"`), propose nodes/values/links via MCP or `Graph`, and review proposals inline.
+- Show ranked problems (`inspect(section="losses")`) and open gaps (`inspect(section="gaps")`) right in the terminal; generate the static offline HTML map (`offdesk render <client>` or `uv run python tools/render.py <client>` → `view/index.html`) whenever the user wants a visual map with zero server.
 
 The graph is authoritative: sources hold full sanitized `body`, `kind`, ISO `date`, `provenance`, and interview `consent`. Create value components with `Graph.add_value`, not nested value blocks. Use UUIDs for citations and uppercase relations with source/quote evidence. People appear by first name and role only. All nodes start proposed; FDE approval is not verification. Read with short-lived read-only connections and parameterized `Graph.query`; there is no `--json` export or Markdown model loader.
 

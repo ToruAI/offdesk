@@ -53,7 +53,8 @@ const I18N = {
     setLang: 'Interface language', setAgent: 'Agent CLI backend', setModel: 'Model override (optional)', setModelPh: 'default',
     confirmStopRec: 'Stop active recording?',
     setAnalysis: 'Live transcript analysis', setAuto: 'auto every', setMin: 'min',
-    setKey: 'ElevenLabs API key', setKeyOk: 'configured', setKeyMissing: 'not set',
+    setAnthropicKey: 'Anthropic API key (Claude Code)', setAnthropicKeyPh: 'sk-ant-… (optional if signed into claude)',
+    setKey: 'ElevenLabs API key (optional STT)', setKeyOk: 'configured', setKeyMissing: 'not set',
     setKeyPh: 'sk_… (leave blank to keep current)',
     setKeyHint: 'Saved locally to ~/.claude/.env (mode 600). Never printed or returned to the browser.',
     setFolder: 'Client workspace folder', saveSettings: 'Save settings', settingsSaved: 'Settings saved.',
@@ -124,7 +125,8 @@ const I18N = {
     setLang: 'Język interfejsu', setAgent: 'Backend agenta CLI', setModel: 'Nadpisanie modelu (opcjonalnie)', setModelPh: 'domyślny',
     confirmStopRec: 'Zatrzymać aktywne nagrywanie?',
     setAnalysis: 'Analiza transkrypcji na żywo', setAuto: 'automatycznie co', setMin: 'min',
-    setKey: 'Klucz API ElevenLabs', setKeyOk: 'ustawiony', setKeyMissing: 'brak',
+    setAnthropicKey: 'Klucz API Anthropic (Claude Code)', setAnthropicKeyPh: 'sk-ant-… (opcjonalnie, jeśli zalogowany w claude)',
+    setKey: 'Klucz API ElevenLabs (opcjonalne STT)', setKeyOk: 'ustawiony', setKeyMissing: 'brak',
     setKeyPh: 'sk_… (zostaw puste, żeby zachować obecny)',
     setKeyHint: 'Zapisywany lokalnie w ~/.claude/.env (chmod 600). Nigdy nie jest wypisywany ani zwracany do przeglądarki.',
     setFolder: 'Folder roboczy klienta', saveSettings: 'Zapisz ustawienia', settingsSaved: 'Zapisano ustawienia.',
@@ -247,6 +249,8 @@ function applyLang() {
   $('setAnalysisLbl').textContent = L.setAnalysis;
   $('setAutoLbl').textContent = L.setAuto;
   $('setMinLbl').textContent = L.setMin;
+  $('setAnthropicLbl').firstChild.textContent = `${L.setAnthropicKey} `;
+  $('setAnthropicKey').placeholder = L.setAnthropicKeyPh;
   $('setKeyLbl').firstChild.textContent = `${L.setKey} `;
   $('setElevenKey').placeholder = L.setKeyPh;
   $('setKeyHint').textContent = L.setKeyHint;
@@ -647,6 +651,10 @@ function openSettings() {
   $('setModel').value = st.model || '';
   $('auto').checked = !!st.analysis_auto;
   $('interval').value = String(st.analysis_interval || 3);
+  $('setAnthropicKey').value = '';
+  const aks = $('anthropicKeyStatus');
+  aks.textContent = st.has_anthropic_key ? T().setKeyOk : T().setKeyMissing;
+  aks.className = `key-pill${st.has_anthropic_key ? ' ok' : ''}`;
   $('setElevenKey').value = '';
   const ks = $('keyStatus');
   ks.textContent = st.has_elevenlabs_key ? T().setKeyOk : T().setKeyMissing;
@@ -679,6 +687,8 @@ $('settingsForm').addEventListener('submit', async (e) => {
     analysis_auto: $('auto').checked,
     analysis_interval: Number($('interval').value),
   };
+  const akey = $('setAnthropicKey').value.trim();
+  if (akey) payload.anthropic_key = akey;
   const key = $('setElevenKey').value.trim();
   if (key) payload.elevenlabs_key = key;
   try {
