@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/offdesk-dark.svg">
+    <img alt="offdesk" src="assets/logo/offdesk-light.svg" width="420">
+  </picture>
+</p>
+
 # FDE Framework — Evidence-Backed Company Graphs on Relate
 
 > **Built for the Relate by Neo4j Hackathon 2026 (*"Context, Connected"*)**
