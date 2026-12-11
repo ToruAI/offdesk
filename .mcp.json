@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "fde": {
+      "command": "uv",
+      "args": ["run", "python", "-m", "tools.mcp", "examples/demo-en"]
+    }
+  }
+}

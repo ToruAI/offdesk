@@ -18,14 +18,14 @@ Each client is its own repository, created from `templates/client/`. Folder and 
 
 Start a cycle only when something new arrived (a visit, a document, an answer, a request result). If two cycles in a row did not change the problem list, or all questions went to one department, say so and ask the FDE what to look at instead.
 
-## Stage and the live screen
+## Stage, terminal mode, and optional live screen
 
-**Every session starts the same way, whatever the FDE's first message is** ("zaczynamy", "cześć", "pokaż mapę", a question): if the client folder has a remote, `git pull --no-rebase` first; then run the "zaczynamy" steps from `skills/fde/SKILL.md` — setup check, stage, start the live screen (it opens in the browser by itself), give the link — and only then answer. The FDE works on that screen; never send them to `view/index.html` (the map is a tab on the screen). If the screen does not start, say what failed and continue in the terminal. If the client repository has no remote, say once that the work stays on this computer until the repository is cloned from the team's git server; do not keep asking for it.
+The framework is **terminal-first and zero-server by default**: every discovery, analysis, POC (`/fde-poc`), and evaluation (`/fde-eval`) step runs directly against the embedded `<client>/graph/` Relate database via MCP (`tools.mcp`) or read-only Python, and renders an offline zero-server HTML map (`view/index.html`).
 
-- `uv run python tools/render.py <client> --stage` says where the work stands (start / before-visit N / after-visit N / poc / questions) and the next step. Use it when the FDE says "zaczynamy" or when you are not sure what comes next.
-- `tools/live/` is a local page for visits: chat with you (headless Claude Code, same client folder), live transcript, question cards, the map and tabs you write. The skill starts it on "zaczynamy"; README "Live screen".
-- **A tab is a view of the model, not a new fact.** A tab (`view/tabs/<name>.html`, committed) shows numbers only from the client model, each with its quote, source and basis (powiedziane / dokument / dane / szacunek agenta); what the model does not know is shown as "nie wiemy". No numbers from your head, from the live transcript or from the web.
-- The live transcript and cards (`raw/live/`) are raw: they enter the model only through after-visit.md, with a real transcript.
+- `uv run python tools/render.py <client> --stage` says where the work stands (`start` / `before-visit N` / `after-visit N` / `poc` / `questions`) and the next step. Run it at the start of a session (and `git pull --no-rebase` if the client folder has a remote).
+- **Optional live visit screen (`tools/live/`):** launch `fde live` (`uv run python tools/live/server.py <client> --background --open`) only when the FDE explicitly asks for the live screen, is running a live recorded client visit, or wants the browser chat/transcript UI. Never force a browser server during headless terminal discovery, solo/self-FDE sessions, `/fde-poc`, or `/fde-eval`.
+- **A tab is a view of the model, not a new fact.** A tab (`view/tabs/<name>.html`, committed) shows numbers only from the client model, each with its quote, source and basis (`stated` / `document` / `data` / `estimate`); what the model does not know is shown clearly as unknown. No invented numbers from the live transcript or the web.
+- The live transcript and cards (`raw/live/`) are raw: they enter the model only through `after-visit.md`, with a real sanitized transcript.
 
 ## Rules that do not bend
 

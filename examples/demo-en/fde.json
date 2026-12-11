@@ -1,8 +1,6 @@
 {
-  "client": "demo-en",
-  "name": "Northstar Fabrication Inc. (demo)",
+  "name": "Southwest Airlines",
+  "slug": "southwest-demo",
   "language": "en",
-  "fde": "FDE",
-  "started": "2026-12-01",
-  "framework_version": "0.3.0"
+  "created": "2026-12-11"
 }

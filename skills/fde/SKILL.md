@@ -18,13 +18,15 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
   3. Give the FDE the link (`http://localhost:<port>`) and note they can work on the page or stay in the terminal — both operate on the same Relate graph store.
   4. Continue with the step the stage names (`start` → `start.md`; `before-visit` → question file; `after-visit` → `after-visit.md`; `poc` → `poc.md`; `questions` → `questions.md`).
   Stop the screen: `kill <pid>` with the pid from `<client>/raw/live/server.json`.
-- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/demo-en/` ("Northstar Fabrication Inc.", fictional) is a working example graph with its `graph.yaml` export, not a template.
+- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/demo-en/` ("Southwest Airlines — Dec 2022 Operations Case", built from public-domain U.S. Senate hearing transcripts + U.S. DOT BTS data) is a working example graph with its `graph.yaml` export, not a template.
 - **fde after-visit** → `<root>/guidelines/after-visit.md` (transcription: the `transcribe` skill).
 - **fde questions** → `<root>/guidelines/questions.md` (first visit: `<root>/guidelines/first-visit.md`).
 - **fde poc** → `<root>/guidelines/poc.md` (or run `/fde-poc` and `/fde-eval` directly from the terminal).
 - **show the map** → the "Company map" tab on the live screen (or refresh static HTML with `uv run python tools/render.py <client>` → `view/index.html`; client version: `--mode client` → `view/client.html`).
 
-When the user invokes discovery commands purely from the terminal without asking for the live visit UI, you may stay completely headless in the console and query `<client>/graph/` via MCP or read-only Python.
+When the user invokes discovery commands purely from the terminal without asking for the live visit UI (including **solo / self-FDE sessions** mapping their own company), stay completely headless in the console:
+- Conduct structured 1–2 question interview turns directly in chat, record answers/pasted notes/exports as graph-native `source` nodes (`kind: "fde_note"` or `"interview"`), propose nodes/values/links via MCP or `Graph`, and review proposals inline.
+- Show ranked problems (`inspect(section="losses")`) and open gaps (`inspect(section="gaps")`) right in the terminal; generate the static offline HTML map (`uv run python tools/render.py <client>` → `view/index.html`) whenever the user wants a visual map with zero server.
 
 The graph is authoritative: sources hold full sanitized `body`, `kind`, ISO `date`, `provenance`, and interview `consent`. Create value components with `Graph.add_value`, not nested value blocks. Use UUIDs for citations and uppercase relations with source/quote evidence. People appear by first name and role only. All nodes start proposed; FDE approval is not verification. Read with short-lived read-only connections and parameterized `Graph.query`; there is no `--json` export or Markdown model loader.
 

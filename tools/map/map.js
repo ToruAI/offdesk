@@ -92,16 +92,25 @@
   let itemByKey = new Map();
   let itemsById = new Map();
   let drawEdges = [];
+  const expandedAnchors = new Set();
+  const MAX_VISIBLE_PROBS = 2;
 
   function measureBox(it) {
     const n = it.node;
-    if (it.isProb) {
-      const font = '500 10.5px', subFont = '600 9.5px', maxW = 152;
-      it.lines = wrap(n.name, font, maxW, 2);
+    if (it.isMore) {
+      const font = '700 10px';
+      it.lines = [it.label];
+      it.sub = '';
+      it.w = Math.max(54, Math.round(textWidth(it.label, font) + 20));
+      it.h = 20;
+      it.lh = 12;
+    } else if (it.isProb) {
+      const font = '500 10.5px', subFont = '600 9.5px', maxW = 156;
+      it.lines = wrap(n.name, font, maxW, 1);
       it.sub = n.amount ? clip(n.amount, subFont, maxW) : '';
       const contentW = Math.max(96, ...it.lines.map((l) => textWidth(l, font)), it.sub ? textWidth(it.sub, subFont) : 0);
-      it.w = Math.min(176, Math.round(contentW + 20));
-      it.h = 12 + it.lines.length * 13 + (it.sub ? 12 : 0);
+      it.w = Math.min(180, Math.round(contentW + 20));
+      it.h = 10 + it.lines.length * 13 + (it.sub ? 11 : 0);
       it.lh = 13;
     } else {
       const font = '600 11.5px', subFont = '400 10px';
@@ -118,15 +127,28 @@
 
   function makeItemSvg(it) {
     const n = it.node;
+    if (it.isMore) {
+      const g = el('g', {
+        class: `node prob-more${it.expanded ? ' expanded' : ''}`,
+        tabindex: 0, role: 'button', 'aria-label': it.label,
+      }, nodeLayer);
+      el('rect', { class: 'box', x: -it.w / 2, y: -it.h / 2, width: it.w, height: it.h, rx: 10 }, g);
+      el('text', { class: 'lbl', y: 3.5 }, g, it.label);
+      it.g = g;
+      g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleAnchor(it.anchorKey); } });
+      g.addEventListener('pointerenter', () => { if (!drag) setHover(it.anchorKey); });
+      g.addEventListener('pointerleave', () => { if (!drag) setHover(null); });
+      return;
+    }
     const prop = n.review === 'proposed' && D.mode === 'work' ? ' proposed' : '';
     const g = el('g', {
       class: `node ${n.type} sec-${it.sec}${prop}`,
       tabindex: 0, role: 'button', 'aria-label': n.name,
     }, nodeLayer);
     el('rect', { class: 'box', x: -it.w / 2, y: -it.h / 2, width: it.w, height: it.h, rx: it.isProb ? 6 : 8 }, g);
-    const startY = -it.h / 2 + (it.isProb ? 14 : 18);
+    const startY = -it.h / 2 + (it.isProb ? 13.5 : 18);
     it.lines.forEach((l, i) => el('text', { class: 'lbl', y: startY + i * it.lh }, g, l));
-    if (it.sub) el('text', { class: 'sub', y: it.h / 2 - (it.isProb ? 6 : 8) }, g, it.sub);
+    if (it.sub) el('text', { class: 'sub', y: it.h / 2 - (it.isProb ? 5 : 8) }, g, it.sub);
 
     // Compact badge on corner: step number for processes, ×N for multi-place problems
     if (it.sec === 'processes' && n.journey_step != null && n.journey_step !== '') {
@@ -148,20 +170,28 @@
   function makeEdgeSvg(e) {
     const g = el('g', { class: `edge${e.weak ? ' weak' : ''}${e.tether ? ' tether' : ''}` }, edgeLayer);
     const ln = el('path', { class: 'ln' }, g);
+    if (!e.tether) ln.setAttribute('marker-end', 'url(#arrow)');
     const hit = el('path', { class: 'hit' }, g);
-    const lg = el('g', { class: `edge${e.tether ? ' tether' : ''}` }, labelLayer);
+    const lg = el('g', { class: `edge${e.weak ? ' weak' : ''}${e.tether ? ' tether' : ''}` }, labelLayer);
     const text = el('text', { 'dominant-baseline': 'central' }, lg, e.tether ? '' : e.label);
     e.g = g; e.ln = ln; e.hit = hit; e.lg = lg; e.text = text;
     for (const grp of [g, lg]) {
       grp.addEventListener('click', (ev) => { ev.stopPropagation(); if (!moved) select(e.id || e.a.id); });
-      grp.addEventListener('pointerenter', () => { if (!e.tether) lg.classList.add('on'); });
-      grp.addEventListener('pointerleave', () => lg.classList.toggle('on', isEdgeActive(e)));
+      grp.addEventListener('pointerenter', () => {
+        if (!e.tether) { lg.classList.add('on'); g.classList.add('on'); ln.setAttribute('marker-end', 'url(#arrow-on)'); }
+      });
+      grp.addEventListener('pointerleave', () => {
+        const active = isEdgeActive(e);
+        lg.classList.toggle('on', active);
+        g.classList.toggle('on', active);
+        if (!e.tether) ln.setAttribute('marker-end', active ? 'url(#arrow-on)' : 'url(#arrow)');
+      });
     }
   }
 
-  function border(it, x, y) {
+  function border(it, x, y, pad = 2) {
     const dx = x - it.x, dy = y - it.y;
-    const s = Math.min((it.w / 2 + 2) / Math.abs(dx || 1e-6), (it.h / 2 + 2) / Math.abs(dy || 1e-6));
+    const s = Math.min((it.w / 2 + pad) / Math.abs(dx || 1e-6), (it.h / 2 + pad) / Math.abs(dy || 1e-6));
     return [it.x + dx * s, it.y + dy * s];
   }
   function routeEdge(e) {
@@ -173,7 +203,7 @@
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
       const bend = e.bend || 0;
       const mx = (a.x + b.x) / 2 - (dy / d) * bend, my = (a.y + b.y) / 2 + (dx / d) * bend;
-      e.q = [border(a, mx, my), [mx, my], border(b, mx, my)];
+      e.q = [border(a, mx, my, 2), [mx, my], border(b, mx, my, e.tether ? 2 : 5)];
     }
     const path = `M${e.q[0][0].toFixed(1)},${e.q[0][1].toFixed(1)} Q${e.q[1][0].toFixed(1)},${e.q[1][1].toFixed(1)} ${e.q[2][0].toFixed(1)},${e.q[2][1].toFixed(1)}`;
     e.ln.setAttribute('d', path);
@@ -240,6 +270,7 @@
         }
       }
     } else {
+      const anchorMap = new Map(); // anchorKey -> [{ p, t, totalTargets }]
       for (const p of problemNodes) {
         const uniqueTargets = [];
         const seen = new Set();
@@ -250,27 +281,71 @@
           for (const t of uniqueTargets) {
             const anchor = itemByKey.get(t.target);
             if (!anchor) continue;
-            const sat = {
-              key: `${p.id}@${anchor.key}`, id: p.id, node: p, sec: 'problems',
-              weight: uniqueTargets.length, isProb: true, anchorKey: anchor.key, multiCount: uniqueTargets.length, x: 0, y: 0,
-            };
-            register(sat);
-            drawEdges.push({ sKey: sat.key, tKey: anchor.key, a: sat, b: anchor, r: t.r, label: t.label, weak: false, tether: true, bend: 0 });
+            if (!anchorMap.has(anchor.key)) anchorMap.set(anchor.key, []);
+            anchorMap.get(anchor.key).push({ p, t, totalTargets: uniqueTargets.length });
           }
         }
       }
+      anchorMap.forEach((entries, anchorKey) => {
+        const anchor = itemByKey.get(anchorKey);
+        if (!anchor) return;
+        entries.sort((a, b) => problemRank(a.p, b.p));
+        const isExp = expandedAnchors.has(anchorKey);
+        const visible = isExp ? entries : entries.slice(0, MAX_VISIBLE_PROBS);
+        const hidden = isExp ? [] : entries.slice(MAX_VISIBLE_PROBS);
+        for (const { p, t, totalTargets } of visible) {
+          const sat = {
+            key: `${p.id}@${anchorKey}`, id: p.id, node: p, sec: 'problems',
+            weight: totalTargets, isProb: true, anchorKey, multiCount: totalTargets, x: 0, y: 0,
+          };
+          register(sat);
+          drawEdges.push({ sKey: sat.key, tKey: anchorKey, a: sat, b: anchor, r: t.r, label: t.label, weak: false, tether: true, bend: 0 });
+        }
+        if (hidden.length) {
+          const chip = {
+            key: `more@${anchorKey}`, id: `more@${anchorKey}`, node: anchor.node, sec: 'problems',
+            weight: hidden.length, isProb: true, isMore: true, expanded: false,
+            anchorKey, hiddenIds: new Set(hidden.map((h) => h.p.id)),
+            label: `+${hidden.length}`, x: 0, y: 0,
+          };
+          register(chip);
+          for (const { p } of hidden) {
+            if (!itemsById.has(p.id)) itemsById.set(p.id, []);
+            itemsById.get(p.id).push(chip);
+          }
+          drawEdges.push({ sKey: chip.key, tKey: anchorKey, a: chip, b: anchor, r: 'MORE', label: '', weak: false, tether: true, bend: 0 });
+        } else if (isExp && entries.length > MAX_VISIBLE_PROBS) {
+          const chip = {
+            key: `less@${anchorKey}`, id: `less@${anchorKey}`, node: anchor.node, sec: 'problems',
+            weight: 0, isProb: true, isMore: true, expanded: true,
+            anchorKey, hiddenIds: new Set(), label: '−', x: 0, y: 0,
+          };
+          register(chip);
+          drawEdges.push({ sKey: chip.key, tKey: anchorKey, a: chip, b: anchor, r: 'MORE', label: '', weak: false, tether: true, bend: 0 });
+        }
+      });
     }
 
     drawEdges.forEach(makeEdgeSvg);
     items.forEach(makeItemSvg);
   }
 
-  // ---------- layout: Process spine + zero-overlap stacked problem pills + entity bands ----------
+  function toggleAnchor(anchorKey) {
+    const oldAnchor = itemByKey.get(anchorKey);
+    const oldPos = oldAnchor ? { x: oldAnchor.x, y: oldAnchor.y } : null;
+    if (expandedAnchors.has(anchorKey)) expandedAnchors.delete(anchorKey);
+    else expandedAnchors.add(anchorKey);
+    const prevSel = lockedFocus?.id || null;
+    draw({ keepSelection: prevSel, preserveView: true, pinAnchor: oldPos ? { key: anchorKey, ...oldPos } : null });
+  }
+
+  // ---------- layout: Wide landscape Process-spine + capped problem chips + balanced horizontal bands ----------
   function layoutProcessBackbone() {
     const entItems = items.filter((it) => !it.isProb);
     const entEdges = drawEdges.filter((e) => !e.tether);
+    const strongEntEdges = entEdges.filter((e) => !e.weak);
 
-    // Group satellites by anchor first so we know exact stack heights for zero-overlap band placement
+    // Group satellites (pills + optional +N chip) by anchor so row spacing guarantees zero overlap
     const byAnchor = new Map();
     const freeProbs = [];
     for (const it of items) {
@@ -282,113 +357,196 @@
         freeProbs.push(it);
       }
     }
-    byAnchor.forEach((sats) => sats.sort((a, b) => problemRank(a.node, b.node)));
+    byAnchor.forEach((sats) => sats.sort((a, b) => {
+      if (!!a.isMore !== !!b.isMore) return a.isMore ? 1 : -1;
+      return problemRank(a.node, b.node);
+    }));
     const stackH = (key) => {
       const sats = byAnchor.get(key) || [];
       if (!sats.length) return 0;
-      return 16 + sats.reduce((s, p) => s + p.h + 7, 0);
+      return 12 + sats.reduce((s, p) => s + p.h + 5, 0);
     };
+    const footprintW = (it) => Math.max(it.w, ...((byAnchor.get(it.key) || []).map((s) => s.w)));
 
-    // 1. Process spine at Y = 0, spaced cleanly wider than the widest process card
+    // 1. Process spine at Y = 0, spaced wide enough that every column clears the widest box + padding
     const procItems = entItems.filter((it) => it.sec === 'processes').sort((a, b) => {
       const na = a.node.journey_step != null && a.node.journey_step !== '' ? Number(a.node.journey_step) : 9999;
       const nb = b.node.journey_step != null && b.node.journey_step !== '' ? Number(b.node.journey_step) : 9999;
       return (na - nb) || a.node.name.localeCompare(b.node.name);
     });
     const hasSpine = procItems.length >= 2;
-    const STEP_GAP = 204;
-    const spineStart = -((procItems.length - 1) * STEP_GAP) / 2;
+    const COL_GAP = 216;
+    const spineStart = -((procItems.length - 1) * COL_GAP) / 2;
     const procX = new Map();
     let maxProcStack = 0;
     procItems.forEach((it, i) => {
-      it.x = spineStart + i * STEP_GAP;
+      it.x = spineStart + i * COL_GAP;
       it.y = 0;
       procX.set(it.key, it.x);
       maxProcStack = Math.max(maxProcStack, stackH(it.key));
     });
 
-    // 2. Band placement for People (above process + its problems) and Systems/Money (below process)
-    const peopleY = -(Math.max(150, maxProcStack + 115));
-    const sysY = 175;
-    const adjEnt = new Map(entItems.map((it) => [it.key, []]));
-    entEdges.forEach((e) => { adjEnt.get(e.a.key)?.push(e.b); adjEnt.get(e.b.key)?.push(e.a); });
+    // Build shared column grid aligned with the process spine (at least 6 wide columns for landscape balance)
+    const minCols = Math.max(procItems.length, 6);
+    const colXs = hasSpine
+      ? Array.from({ length: minCols }, (_, i) => {
+          const extra = minCols - procItems.length;
+          const leftPad = Math.floor(extra / 2);
+          return spineStart + (i - leftPad) * COL_GAP;
+        })
+      : Array.from({ length: minCols }, (_, i) => (i - (minCols - 1) / 2) * COL_GAP);
 
-    const placeBand = (bandItems, baseY, direction) => {
-      if (!bandItems.length) return;
-      // Preferred X = average X of linked process steps (or spread evenly if unlinked)
-      bandItems.forEach((it, i) => {
-        const linkedProcs = (adjEnt.get(it.key) || []).filter((nb) => procX.has(nb.key));
-        if (hasSpine && linkedProcs.length) {
-          it.prefX = linkedProcs.reduce((s, p) => s + p.x, 0) / linkedProcs.length;
-        } else if (hasSpine) {
-          it.prefX = spineStart + ((i + 0.5) / bandItems.length) * Math.max(320, (procItems.length - 1) * STEP_GAP);
-        } else {
-          it.prefX = (i - (bandItems.length - 1) / 2) * 210;
-        }
-      });
-      bandItems.sort((a, b) => a.prefX - b.prefX || a.node.name.localeCompare(b.node.name));
-      // Sweep-line packing into rows when horizontal space gets tight (zero box overlaps guaranteed!)
-      const GAP_X = 24;
-      const rows = []; // each row tracks { rightEdge, items: [] }
-      for (const it of bandItems) {
-        const half = Math.max(it.w, ...((byAnchor.get(it.key) || []).map((s) => s.w))) / 2;
-        let chosen = null;
-        for (const row of rows) {
-          if (it.prefX - half >= row.rightEdge + GAP_X) { chosen = row; break; }
-        }
-        if (!chosen) {
-          chosen = { rightEdge: -Infinity, items: [], maxUp: 0, maxDown: 0 };
-          rows.push(chosen);
-        }
-        it.x = Math.max(it.prefX, chosen.rightEdge + GAP_X + half);
-        chosen.rightEdge = it.x + half;
-        chosen.items.push(it);
-        const st = stackH(it.key);
-        chosen.maxUp = Math.max(chosen.maxUp, it.h / 2 + (direction < 0 ? st : 0));
-        chosen.maxDown = Math.max(chosen.maxDown, it.h / 2 + (direction > 0 ? st : 0));
+    // 2. Column-aligned band packing: every node stays directly above/below its process step(s)
+    // instead of a hub step pushing later steps' systems across the entire canvas.
+    const peopleY = -(Math.max(120, maxProcStack + 86));
+    const sysY = 128;
+    const adjEnt = new Map(entItems.map((it) => [it.key, []]));
+    strongEntEdges.forEach((e) => { adjEnt.get(e.a.key)?.push(e.b); adjEnt.get(e.b.key)?.push(e.a); });
+    const adjAll = new Map(entItems.map((it) => [it.key, []]));
+    entEdges.forEach((e) => { adjAll.get(e.a.key)?.push(e.b); adjAll.get(e.b.key)?.push(e.a); });
+
+    const affinityOf = (it, i, total) => {
+      const strongNb = adjEnt.get(it.key) || [];
+      const linkedProcs = strongNb.filter((nb) => procX.has(nb.key));
+      if (hasSpine && linkedProcs.length) {
+        return { x: linkedProcs.reduce((s, p) => s + p.x, 0) / linkedProcs.length, span: linkedProcs.length, direct: true };
       }
-      // Assign Y per row, expanding away from the process spine
+      const weakProcs = (adjAll.get(it.key) || []).filter((nb) => procX.has(nb.key));
+      if (hasSpine && weakProcs.length) {
+        return { x: weakProcs.reduce((s, p) => s + p.x, 0) / weakProcs.length, span: weakProcs.length, direct: true };
+      }
+      // 2nd-hop affinity: average X of linked entities that touch a process
+      const hop2 = (adjEnt.get(it.key) || []).flatMap((nb) => (adjEnt.get(nb.key) || []).filter((p) => procX.has(p.key)));
+      if (hasSpine && hop2.length) {
+        return { x: hop2.reduce((s, p) => s + p.x, 0) / hop2.length, span: hop2.length + 10, direct: false };
+      }
+      const fallbackX = colXs[Math.min(colXs.length - 1, Math.floor((i / Math.max(1, total)) * colXs.length))];
+      return { x: fallbackX, span: 99, direct: false };
+    };
+
+    const nearestCol = (x) => {
+      let best = 0, bestD = Infinity;
+      for (let c = 0; c < colXs.length; c++) {
+        const d = Math.abs(colXs[c] - x);
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      return best;
+    };
+
+    const packRows = (groups, baseY, direction) => {
+      const GAP_Y = 26;
+      const rows = [];
+      for (const group of groups) {
+        if (!group.length) continue;
+        // Compute ideal column for each item in this group
+        const meta = group.map((it, i) => {
+          const aff = affinityOf(it, i, group.length);
+          return { it, prefX: aff.x, idealC: nearestCol(aff.x), span: aff.span, direct: aff.direct };
+        });
+        // Most specific items (directly linked to 1 step) get first pick of Row 0 in their own column
+        meta.sort((a, b) => (a.span - b.span) || (b.it.weight - a.it.weight) || a.it.node.name.localeCompare(b.it.node.name));
+
+        const gRows = []; // each: { used: Set<colIdx>, items: [] }
+        const ensureRow = (r) => { while (gRows.length <= r) gRows.push({ used: new Set(), items: [] }); return gRows[r]; };
+        const placed = new Set();
+
+        // Pass 1: give every column its #1 best-matching direct owner in Row 0 so no step gets displaced
+        for (const m of meta) {
+          if (!m.direct) continue;
+          const r0 = ensureRow(0);
+          if (!r0.used.has(m.idealC)) {
+            r0.used.add(m.idealC);
+            m.it.x = colXs[m.idealC];
+            r0.items.push(m.it);
+            placed.add(m.it);
+          }
+        }
+
+        // Pass 2: pack remaining items close to their ideal column (preferring <=1 col drift & low row count)
+        const rest = meta.filter((m) => !placed.has(m.it));
+        rest.sort((a, b) => (a.idealC - b.idealC) || (a.span - b.span) || a.it.node.name.localeCompare(b.it.node.name));
+        for (const m of rest) {
+          let chosen = null;
+          let bestScore = Infinity;
+          const maxTryRow = Math.max(gRows.length, 2);
+          for (let r = 0; r <= maxTryRow; r++) {
+            const row = gRows[r];
+            for (let c = 0; c < colXs.length; c++) {
+              if (row && row.used.has(c)) continue;
+              const drift = Math.abs(c - m.idealC);
+              // Keep directly-linked nodes tightly anchored under/adjacent to their process step (drift <= 1);
+              // unlinked / 2nd-hop items can fill wider rows nicely.
+              if (m.direct && drift > 1 && r < maxTryRow) continue;
+              const score = drift * 2.4 + r * 1.6 + (row ? 0 : 0.4);
+              if (score < bestScore) { bestScore = score; chosen = { r, c }; }
+            }
+          }
+          const row = ensureRow(chosen.r);
+          row.used.add(chosen.c);
+          m.it.x = colXs[chosen.c];
+          row.items.push(m.it);
+        }
+
+        for (const gr of gRows) {
+          if (!gr.items.length) continue;
+          let maxUp = 0, maxDown = 0, leftX = Infinity;
+          for (const it of gr.items) {
+            const st = stackH(it.key);
+            maxUp = Math.max(maxUp, it.h / 2 + (direction < 0 ? st : 0));
+            maxDown = Math.max(maxDown, it.h / 2 + (direction > 0 ? st : 0));
+            leftX = Math.min(leftX, it.x - footprintW(it) / 2);
+          }
+          rows.push({ items: gr.items, maxUp, maxDown, leftX });
+        }
+      }
       let curY = baseY;
       rows.forEach((row, idx) => {
         if (idx > 0) {
           const prev = rows[idx - 1];
-          curY += direction * (direction < 0 ? (prev.maxUp + row.maxDown + 34) : (prev.maxDown + row.maxUp + 34));
+          curY += direction * (direction < 0 ? (prev.maxUp + row.maxDown + GAP_Y) : (prev.maxDown + row.maxUp + GAP_Y));
         }
         row.items.forEach((it) => { it.y = curY; });
       });
+      return rows;
     };
 
     const peopleItems = entItems.filter((it) => it.sec === 'people');
-    const systemItems = entItems.filter((it) => it.sec === 'systems' || it.sec === 'money');
-    placeBand(peopleItems, peopleY, -1);
-    placeBand(systemItems, sysY, +1);
+    const coreSysMoney = entItems.filter((it) => (it.sec === 'systems' && it.node.type !== 'DataSource') || it.sec === 'money');
+    const dataSourceItems = entItems.filter((it) => it.sec === 'systems' && it.node.type === 'DataSource');
+
+    const peopleRows = packRows([peopleItems], peopleY, -1);
+    const sysRows = packRows([coreSysMoney, dataSourceItems], sysY, +1);
 
     if (hasSpine) {
       const d = procItems.map((it, i) => `${i === 0 ? 'M' : 'L'}${it.x.toFixed(1)},${it.y.toFixed(1)}`).join(' ');
       el('path', { class: 'spine-line', d }, bgLayer);
-      const leftX = spineStart - 115;
-      if (peopleItems.length) el('text', { class: 'band-lbl', x: leftX, y: peopleY + 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.people) || 'People');
-      el('text', { class: 'band-lbl', x: leftX, y: 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.processes) || 'Process');
-      if (systemItems.length) el('text', { class: 'band-lbl', x: leftX, y: sysY + 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.systems) || 'Systems');
+      const minLeft = Math.min(
+        spineStart - 105,
+        ...[...peopleRows, ...sysRows].map((r) => r.leftX),
+      );
+      const labelX = minLeft - 26;
+      if (peopleItems.length) el('text', { class: 'band-lbl', x: labelX, y: peopleY + 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.people) || 'People');
+      el('text', { class: 'band-lbl', x: labelX, y: 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.processes) || 'Process');
+      if (sysRows.length) el('text', { class: 'band-lbl', x: labelX, y: sysY + 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.systems) || 'Systems');
     }
 
-    // 3. Stack zero-gravity problem pills cleanly beside their anchor (ZERO overlaps!)
+    // 3. Stack compact problem chips cleanly beside their anchor (ZERO overlaps!)
     byAnchor.forEach((sats, anchorKey) => {
       const a = itemByKey.get(anchorKey);
       if (!a) return;
       const goUp = a.sec === 'processes' || a.sec === 'people';
-      let cursor = a.y + (goUp ? -(a.h / 2 + 16) : (a.h / 2 + 16));
+      let cursor = a.y + (goUp ? -(a.h / 2 + 12) : (a.h / 2 + 12));
       for (const sat of sats) {
         sat.x = a.x;
         sat.y = goUp ? (cursor - sat.h / 2) : (cursor + sat.h / 2);
-        cursor += goUp ? -(sat.h + 7) : (sat.h + 7);
+        cursor += goUp ? -(sat.h + 5) : (sat.h + 5);
       }
     });
 
     // 4. Company-wide unattached problems neatly in a row at the bottom
     if (freeProbs.length) {
       const maxY = Math.max(sysY + 80, ...items.filter((x) => x.anchorKey || !x.isProb).map((x) => x.y + x.h / 2));
-      const rowY = maxY + 60;
+      const rowY = maxY + 52;
       const gap = 14;
       const totalW = freeProbs.reduce((s, p) => s + p.w, 0) + (freeProbs.length - 1) * gap;
       let cx = -totalW / 2;
@@ -477,6 +635,7 @@
   stage.addEventListener('click', (ev) => {
     if (moved || ev.target.closest('#info') || ev.target.closest('#legend')) return;
     const it = items.find((x) => x.g.contains(ev.target));
+    if (it && it.isMore) { toggleAnchor(it.anchorKey); return; }
     select(it ? it.id : null);
   });
 
@@ -519,11 +678,11 @@
   function paint() {
     const f = activeFocus();
     items.forEach((it) => {
-      const sameTarget = !!f && it.id === f.id;
-      const hit = !!f && (sameTarget || f.keys.has(it.key));
-      it.g.classList.toggle('dim', !!f && !hit);
-      it.g.classList.toggle('same-prob', sameTarget && it.isProb);
-      it.g.classList.toggle('sel', !!lockedFocus && lockedFocus.id === it.id);
+      const sameTarget = Boolean(f && (it.id === f.id || (it.isMore && it.hiddenIds && it.hiddenIds.has(f.id))));
+      const hit = Boolean(f && (sameTarget || f.keys.has(it.key)));
+      it.g.classList.toggle('dim', Boolean(f && !hit));
+      it.g.classList.toggle('same-prob', Boolean(sameTarget && it.isProb));
+      it.g.classList.toggle('sel', Boolean(lockedFocus && lockedFocus.id === it.id));
     });
     drawEdges.forEach((e) => {
       const on = !!f && f.edges.has(e);
@@ -531,7 +690,7 @@
         g.classList.toggle('on', on);
         g.classList.toggle('dim', !!f && !on);
       }
-      e.ln.setAttribute('marker-end', on && !e.tether ? 'url(#arrow)' : '');
+      if (!e.tether) e.ln.setAttribute('marker-end', on ? 'url(#arrow-on)' : 'url(#arrow)');
     });
     drawSyncArcs();
   }
@@ -693,7 +852,8 @@
     $('loose').addEventListener('click', (ev) => { const b = ev.target.closest('[data-go]'); if (b) select(b.dataset.go); });
   }
 
-  function draw() {
+  function draw(opts = {}) {
+    const { keepSelection = null, preserveView = false, pinAnchor = null } = opts || {};
     sectioned = false;
     let baseEdges = everyEdge.filter((e) => !e.weak);
     if (!baseEdges.length) baseEdges = everyEdge;
@@ -704,15 +864,27 @@
     const problemNodes = linkedNodes.filter((n) => n.type === 'problem' && keepIds.has(n.id));
     const entityNodes = linkedNodes.filter((n) => n.type !== 'problem' && keepIds.has(n.id));
     const entSet = new Set(entityNodes.map((n) => n.id));
-    const entityEdges = baseEdges.filter((e) => entSet.has(e.s) && entSet.has(e.t));
+    const entityEdges = everyEdge.filter((e) => entSet.has(e.s) && entSet.has(e.t));
 
     buildScene(entityNodes, entityEdges, problemNodes, baseEdges);
     $('nothing').hidden = items.length > 0;
     if (items.length) layoutProcessBackbone();
     items.forEach(placeItem);
     drawEdges.forEach(routeEdge);
-    select(null);
-    fit();
+    select(keepSelection);
+    if (preserveView) {
+      if (pinAnchor) {
+        const next = itemByKey.get(pinAnchor.key);
+        if (next) {
+          view.x += (pinAnchor.x - next.x) * view.k;
+          view.y += (pinAnchor.y - next.y) * view.k;
+        }
+      }
+      touched = true;
+      apply();
+    } else if (!keepSelection) {
+      fit();
+    }
   }
 
   renderLegend();

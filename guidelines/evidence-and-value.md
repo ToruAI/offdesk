@@ -20,6 +20,8 @@ A problem stores `baseline` and `unit_of_occurrence` directly. It owns separate 
 
 The four component kinds are `frequency`, `cost_per_occurrence`, `annual_loss`, and `annual_gain`. A problem has at most one component of each kind, including rejected or artifact components. Each value belongs to exactly one problem. Update the existing value rather than adding duplicates; omit an unknown component instead of fabricating a range.
 
+Do not bury concrete stated numbers solely inside `Entity` or `problem` prose summaries. Whenever a source states a frequency, recurring volume, time cost, unit cost, or direct annual spend/loss linked to a problem, record it through `add_value` (`basis: "stated"`, `verdict: "unverified"`). When a stated number is spend-at-risk or lacks a confirmed baseline yet, keep the `ValueNode`, note the caveat explicitly in `note`, and raise the baseline/verification gap as a question — never silently drop the number.
+
 Each value has these properties:
 
 | Property | Contract |

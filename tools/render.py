@@ -333,7 +333,7 @@ def render(client, graph, mode, lang):
 {asset("map.css")}</style></head><body>
 <header class="bar"><h1>{esc(company)}</h1><nav role="tablist">{tab("map", L["map"])}{tab("process", L["process"])}{tab("problems", L["problems"], len(problems))}{gap_tab}</nav>
 <div class="tools"><input id="find" type="search" placeholder="{L["find"]}" aria-label="{L["find"]}"><span class="zoom-grp"><button type="button" id="zoomOut" title="{esc(L["zoom_out"])}" aria-label="{esc(L["zoom_out"])}">−</button><button type="button" id="fit" title="{esc(L["fit"])}" aria-label="{esc(L["fit"])}">⌖</button><button type="button" id="zoomIn" title="{esc(L["zoom_in"])}" aria-label="{esc(L["zoom_in"])}">+</button></span></div></header>
-<div id="map" class="view"><div id="stage"><svg id="graph"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1.5L9 5L0 8.5z"/></marker></defs></svg>
+<div id="map" class="view"><div id="stage"><svg id="graph"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1.5L9.5 5L0 8.5L2.2 5z"/></marker><marker id="arrow-on" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0 1L10 5L0 9L2.4 5z"/></marker></defs></svg>
 <div id="legend" class="g-legend" hidden></div><p class="empty" id="nothing" hidden>{L["empty"]}</p><aside id="info" hidden></aside></div><div id="loose" hidden></div></div>
 <div id="process" class="view" hidden></div>
 <div id="problems" class="view" hidden><div class="page">{cards}</div></div>

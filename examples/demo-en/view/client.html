@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Northstar Fabrication Inc. — Company map</title><style>
+<title>Southwest Airlines — Company map</title><style>
 :root{--bg:#f8f8fb;--fg:#1c1b29;--soft:#636078;--line:#d5d1e6;--edge:#787396;--accent:#4a3fab;--accent-bg:#f0edfb;--hover:#efecf9;--bad:#c4183c;--bad-bg:#fdf2f4;--lane:#f2f1f8;--amber:#a86a12;--amber-bg:#fbf4e7;--green:#2f6b4c;--green-bg:#e8f3ec;--c-problem:#c4183c;--c-process:#5b4cc4;--c-people:#8a7248;--c-system:#3d6b8a;--c-money:#2f7a5f;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#151422;--fg:#f1effa;--soft:#a29ebd;--line:#363252;--edge:#8c87b0;--accent:#a494ff;--accent-bg:#272344;--hover:#24213e;--bad:#f06580;--bad-bg:#381c2c;--lane:#1c1a2e;--amber:#e2a94c;--amber-bg:#332717;--green:#5ec497;--green-bg:#1a2e25;--c-problem:#ee5d7a;--c-process:#9b8bff;--c-people:#d1b176;--c-system:#72b0d4;--c-money:#63c49d;color-scheme:dark}}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -34,6 +34,11 @@ button,input,select{font:inherit;color:inherit}
 .node.sec-systems rect.box{stroke:var(--c-system);stroke-width:1.6}
 .node.sec-money rect.box{stroke:var(--c-money);stroke-width:1.6}
 .node.sec-problems rect.box{fill:var(--bad-bg);stroke:var(--c-problem);stroke-width:1.5}
+.node.prob-more rect.box{fill:var(--bg);stroke:var(--c-problem);stroke-width:1.3;stroke-dasharray:3 2.5}
+.node.prob-more:hover rect.box,.node.prob-more.same-prob rect.box{fill:var(--bad-bg);stroke-width:2;stroke-dasharray:none}
+.node.prob-more .lbl{fill:var(--c-problem);font-size:10px;font-weight:700}
+.node.prob-more.expanded rect.box{stroke:var(--soft);stroke-dasharray:none}
+.node.prob-more.expanded .lbl{fill:var(--soft)}
 .node.proposed rect.box{stroke-dasharray:4 3}
 .node.sel rect.box,.node:hover rect.box,.node:focus-visible rect.box{stroke:var(--accent);stroke-width:2.5}
 .node.sec-problems.sel rect.box,.node.sec-problems:hover rect.box,.node.same-prob rect.box{stroke:var(--c-problem);stroke-width:2.6}
@@ -46,14 +51,19 @@ button,input,select{font:inherit;color:inherit}
 .node .badge-txt{fill:#fff;font-size:9.5px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .edge{cursor:pointer;transition:opacity .14s ease}.edge .ln{fill:none;stroke:var(--edge);stroke-width:1.35;stroke-opacity:.58}
 .edge.tether .ln{stroke:var(--c-problem);stroke-opacity:.65;stroke-width:1.35}
-.edge.weak .ln{stroke-dasharray:4 4;stroke-opacity:.42}
+.edge.weak{opacity:0;pointer-events:none}
+.edge.weak .ln{stroke-dasharray:5 3;stroke-opacity:.42}
 .edge .hit{fill:none;stroke:transparent;stroke-width:10}
-.edge.on .ln,.edge:hover .ln{stroke-width:2.4;stroke-opacity:1}
-.edge.tether.on .ln{stroke-width:2.4;stroke-opacity:1}
+.edge.on .ln,.edge:hover .ln{stroke:var(--fg);stroke-width:2.2;stroke-opacity:.92}
+.edge.weak.on{opacity:.92;pointer-events:auto}
+.edge.weak.on .ln{stroke:var(--c-people);stroke-width:1.85;stroke-opacity:.92}
+.edge.weak.dim{opacity:0!important}
+.edge.tether.on .ln{stroke:var(--c-problem);stroke-width:2.4;stroke-opacity:1}
 .edge text{font-size:10.5px;fill:var(--fg);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:4.5px;stroke-linejoin:round;display:none;pointer-events:none}
 .edge:not(.tether).on text,.edge:not(.tether):hover text{display:block}
 .edge.tether text{display:none!important}
-#arrow path{fill:var(--edge);opacity:.75}
+#arrow path{fill:var(--edge);opacity:.72}
+#arrow-on path{fill:var(--fg);opacity:.95}
 .dim{opacity:.14!important}
 .g-legend{position:absolute;left:14px;bottom:14px;display:flex;flex-wrap:wrap;gap:6px;z-index:3;max-width:calc(100% - 28px)}
 .g-leg{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(6px);font-size:12px;color:var(--fg);cursor:pointer;transition:opacity .15s,border-color .15s}
@@ -193,14 +203,14 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 .p-drawer ul{list-style:none;margin:0;padding:0}.p-drawer li{padding:3px 0}.p-drawer li button{border:0;background:none;padding:0;cursor:pointer;font-weight:600;text-align:left}.p-drawer li button:hover{color:var(--accent)}
 @media(max-width:640px){.tools input{width:120px}#info,.p-drawer{top:auto;left:0;width:100%;height:55%;border-left:0;border-top:1px solid var(--line)}#process.drawer-open .p-wrap{margin-right:0}}
 </style></head><body>
-<header class="bar"><h1>Northstar Fabrication Inc.</h1><nav role="tablist"><button type="button" role="tab" data-view="map" aria-selected="true">Map</button><button type="button" role="tab" data-view="process" aria-selected="false">Process map</button><button type="button" role="tab" data-view="problems" aria-selected="false">Problems 2</button></nav>
+<header class="bar"><h1>Southwest Airlines</h1><nav role="tablist"><button type="button" role="tab" data-view="map" aria-selected="true">Map</button><button type="button" role="tab" data-view="process" aria-selected="false">Process map</button><button type="button" role="tab" data-view="problems" aria-selected="false">Problems 6</button></nav>
 <div class="tools"><input id="find" type="search" placeholder="Search…" aria-label="Search…"><span class="zoom-grp"><button type="button" id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button><button type="button" id="fit" title="Reset view" aria-label="Reset view">⌖</button><button type="button" id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button></span></div></header>
-<div id="map" class="view"><div id="stage"><svg id="graph"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1.5L9 5L0 8.5z"/></marker></defs></svg>
+<div id="map" class="view"><div id="stage"><svg id="graph"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1.5L9.5 5L0 8.5L2.2 5z"/></marker><marker id="arrow-on" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0 1L10 5L0 9L2.4 5z"/></marker></defs></svg>
 <div id="legend" class="g-legend" hidden></div><p class="empty" id="nothing" hidden>The model is empty. The map appears with the first nodes.</p><aside id="info" hidden></aside></div><div id="loose" hidden></div></div>
 <div id="process" class="view" hidden></div>
-<div id="problems" class="view" hidden><div class="page"><div class="page-head"><p class="muted">Problems: 2 · valued: 1 · unvalued: 1</p></div><article class="card" data-id="8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7"><h2><span class="prob-title"><span class="rank">#1</span><button type="button" data-node="8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7">Field installation rework callbacks</button></span><span class="loss-pill valued"><small>Annual loss</small><span class="amount">43 200–76 800 USD per year</span></span></h2><blockquote class="symptom-q">„Crews get called back for field installation rework whenever site measurements or checklists are missed.”</blockquote><div class="pill-row"><span class="pill">JobTracker ERP</span><span class="pill">Field Installation &amp; Sign-off</span><span class="pill pill-owner">Elena — VP of Operations</span><span class="pill pill-owner">Devon — Field Supervisor</span></div><div class="card-acts"><button type="button" class="mini-btn" data-node="8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7">Show on graph</button><button type="button" class="mini-btn" data-proc-node="8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7">Process map</button></div><details><summary>How we know</summary><p>Frequency: <b>18–24 callbacks/year</b> <small>data · confirmed</small></p><blockquote>„Confirmed total field installation rework callbacks: 18 to 24 callbacks per year across 140 completed commercial installations.”<small>JobTracker ERP rework export · JobTracker ERP export (erp_jobs + erp_rework_tickets)</small></blockquote><p>Cost per occurrence: <b>2 400–3 200 USD/callback</b> <small>data · confirmed</small></p><blockquote>„Confirmed average direct cost per callback (crew dispatch, material scrap, lift rental): $2,400 to $3,200 per callback.”<small>JobTracker ERP rework export · JobTracker ERP export (erp_jobs + erp_rework_tickets)</small></blockquote><p>One occurrence is: One field rework callback</p><p>Baseline: 0 repeat visits on checklist-verified pilot jobs.</p></details></article><article class="card" data-id="1867e72e-56b6-4950-b386-0d20a37db41c"><h2><span class="prob-title"><span class="rank">#2</span><button type="button" data-node="1867e72e-56b6-4950-b386-0d20a37db41c">No shared vendor price history across bids</button></span><span class="loss-pill empty-val"><small>Annual loss</small><span class="muted">unknown</span></span></h2><blockquote class="symptom-q">„Estimators hunt through old folders on every single quote with no unified price database.”</blockquote><div class="pill-row"><span class="pill">Estimating Spreadsheets</span><span class="pill">Bid Estimating &amp; Margin Check</span><span class="pill">Vendor Quote Collection</span><span class="pill pill-owner">Marcus — Lead Estimator</span></div><div class="card-acts"><button type="button" class="mini-btn" data-node="1867e72e-56b6-4950-b386-0d20a37db41c">Show on graph</button><button type="button" class="mini-btn" data-proc-node="1867e72e-56b6-4950-b386-0d20a37db41c">Process map</button></div><details><summary>How we know</summary><p>One occurrence is: One submitted commercial bid</p></details></article></div></div>
+<div id="problems" class="view" hidden><div class="page"><div class="page-head"><p class="muted">Problems: 6 · valued: 0 · unvalued: 6</p></div><article class="card" data-id="be19fa57-3f8b-4d2f-8e28-d5fbd015c243"><h2><span class="prob-title"><span class="rank">#1</span><button type="button" data-node="be19fa57-3f8b-4d2f-8e28-d5fbd015c243">Disconnected aircraft and crew scheduling systems</button></span><span class="loss-pill empty-val"><small>Annual loss</small><span class="muted">unknown</span></span></h2><blockquote class="symptom-q">„Dispatch&#x27;s Baker optimizer lacks crew integration while SkySolver runs independent crew solutions; waves of close-in cancellations overwhelmed schedulers, broke crew pairings, and forced manual pencil-and-paper crew tracking. Executive vs. frontline dispute: SWAPA blames systemic underinvestment in 1990s-era crew processes/IT patchwork (noting other airlines ran SkySolver without issue); COO Andrew says software didn&#x27;t stop working but lacked mass-backlog functionality, and CEO Bob (quoted second-hand) denied it was a technology event.”</blockquote><div class="pill-row"><span class="pill">DOT / BTS On-Time &amp; Operational Statistics</span><span class="pill">Southwest Airlines</span><span class="pill">Flight Dispatch &amp; Irregular Ops Recovery</span><span class="pill">Crew Scheduling &amp; Reassignment</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span></div><div class="card-acts"><button type="button" class="mini-btn" data-node="be19fa57-3f8b-4d2f-8e28-d5fbd015c243">Show on graph</button><button type="button" class="mini-btn" data-proc-node="be19fa57-3f8b-4d2f-8e28-d5fbd015c243">Process map</button></div><details><summary>How we know</summary><p>Frequency: <b>14 424 carrier-attributed cancelled flights (Dec 20–31, 2022 meltdown; BTS Code A)</b> <small>data · confirmed</small></p><blockquote>„Since 2011, SWA has averaged one major operational failure every 18 months.”<small>Senate Hearing Testimony — Casey (SWAPA Pilots Union President) · U.S. Senate Committee on Commerce, Science, and Transportation Hearing S. Hrg. 118-487 (govinfo.gov CHRG-118shrg57391), public domain — Frontline Operations Testimony (SWAPA President)</small></blockquote><blockquote>„Of the 16,701 cancelled Southwest flights, 14,424 (86.4%) were coded Carrier Code A (within carrier control), while only 2,220 (13.3%) were coded Weather Code B and 57 (0.3%) NAS Code C.”<small>Independent Verification — U.S. DOT BTS Dec 2022 Flight Performance Audit · U.S. DOT Bureau of Transportation Statistics (BTS) On-Time Reporting Carrier Performance — December 2022 (transtats.bts.gov), verified on evidence/samples/bts_southwest_dec2022_daily_origin.csv and bts_dec2022_carrier_comparison.csv</small></blockquote><p>One occurrence is: carrier-attributed cancelled flight (BTS Code A) during crew-network meltdown</p><p>Baseline: Peer airline Winter Storm Elliott cancellation baseline of 3.0%–6.5% (AA 3.04%, UA 5.60%, DL 6.51%; combined peer average 4.98%, only 29.3% Carrier Code A in bts_dec2022_carrier_comparison.csv) vs Southwest 36.82% (86.4% Carrier Code A); Q4 2022 pre-storm completion factor 99.1%.</p></details></article><article class="card" data-id="4a945647-173b-4f98-b119-3149dbd84bd2"><h2><span class="prob-title"><span class="rank">#2</span><button type="button" data-node="4a945647-173b-4f98-b119-3149dbd84bd2">Inefficient pilot deadheading and empty ferry flights</button></span><span class="loss-pill empty-val"><small>Annual loss</small><span class="muted">unknown</span></span></h2><blockquote class="symptom-q">„Cutting the network &quot;with an axe&quot; without crew-aware dispatch broke crew flows, prevented promoting deadheading pilots to operate their own flights, and produced &gt;10,000 deadhead pilot segments (1,000–2,500 daily) plus 517 empty ferry flights leaving passengers stranded.”</blockquote><div class="pill-row"><span class="pill">Point-to-Point Commercial Air Travel</span><span class="pill">Flight Execution &amp; Crew Duty</span><span class="pill">Flight Dispatch &amp; Irregular Ops Recovery</span><span class="pill">Disconnected aircraft and crew scheduling systems</span></div><div class="card-acts"><button type="button" class="mini-btn" data-node="4a945647-173b-4f98-b119-3149dbd84bd2">Show on graph</button><button type="button" class="mini-btn" data-proc-node="4a945647-173b-4f98-b119-3149dbd84bd2">Process map</button></div><details><summary>How we know</summary><p>One occurrence is: unproductive crew-repositioning segment (empty ferry or pilot deadhead)</p><p>Baseline: Crew-aware recovery keeping pilots operating revenue passenger flights rather than occupying passenger seats as deadheads or flying empty repositioning ferries</p></details></article><article class="card" data-id="048430fb-7560-46af-b934-dd76a945f08b"><h2><span class="prob-title"><span class="rank">#3</span><button type="button" data-node="048430fb-7560-46af-b934-dd76a945f08b">Insufficient winter hub de-icing and cold readiness</button></span><span class="loss-pill empty-val"><small>Annual loss</small><span class="muted">unknown</span></span></h2><blockquote class="symptom-q">„Sub-zero cold froze jet bridge hydraulics and ground support equipment fuel in Denver (largest station) and Chicago Midway (2nd largest station), where 25% of flight crews are based. Insufficient de-icing pads/equipment, engine covers, and overnight cold-weather procedures forced near-total shutdown of both hubs (echoing Feb 2018 Chicago glycol shortage).”</blockquote><div class="pill-row"><span class="pill">DOT / BTS On-Time &amp; Operational Statistics</span><span class="pill">Airport &amp; Winter Ramp Operations</span><span class="pill">Winter Hub Ramp &amp; De-icing Ops</span><span class="pill">Winter Hub Ramp &amp; De-icing Ops</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span></div><div class="card-acts"><button type="button" class="mini-btn" data-node="048430fb-7560-46af-b934-dd76a945f08b">Show on graph</button><button type="button" class="mini-btn" data-proc-node="048430fb-7560-46af-b934-dd76a945f08b">Process map</button></div><details><summary>How we know</summary><p>Frequency: <b>628–2 248 cancelled flights at DEN &amp; MDW (Dec 20–31, 2022: 628 Weather Code B direct to 2,248 total incl. 1,613 Carrier Code A)</b> <small>data · confirmed</small></p><blockquote>„16,700--Southwest Airlines canceled flights during the meltdown”<small>Senate Hearing Testimony — Casey (SWAPA Pilots Union President) · U.S. Senate Committee on Commerce, Science, and Transportation Hearing S. Hrg. 118-487 (govinfo.gov CHRG-118shrg57391), public domain — Frontline Operations Testimony (SWAPA President)</small></blockquote><blockquote>„In February 2018, Southwest canceled more than 250 flights when it ran short of glycol and a pump on one of the glycol tanks failed.”<small>Senate Hearing Testimony — Andrew (Chief Operating Officer) · U.S. Senate Committee on Commerce, Science, and Transportation Hearing S. Hrg. 118-487 (govinfo.gov CHRG-118shrg57391), public domain — Executive Operations Testimony &amp; Written Appendix (Chief Operating Officer)</small></blockquote><blockquote>„In total, Southwest cancelled nearly 16,000 flights during this period.”<small>Senate Hearing Testimony — Andrew (Chief Operating Officer) · U.S. Senate Committee on Commerce, Science, and Transportation Hearing S. Hrg. 118-487 (govinfo.gov CHRG-118shrg57391), public domain — Executive Operations Testimony &amp; Written Appendix (Chief Operating Officer)</small></blockquote><blockquote>„Winter storm hubs Denver (DEN) and Chicago Midway (MDW) combined recorded 2,248 cancelled flights out of 5,483 scheduled (41.0%): 628 Weather Code B direct cancellations plus 1,613 Carrier Code A cascade cancellations and 7 NAS Code C.”<small>Independent Verification — U.S. DOT BTS Dec 2022 Flight Performance Audit · U.S. DOT Bureau of Transportation Statistics (BTS) On-Time Reporting Carrier Performance — December 2022 (transtats.bts.gov), verified on evidence/samples/bts_southwest_dec2022_daily_origin.csv and bts_dec2022_carrier_comparison.csv</small></blockquote><p>One occurrence is: winter-hub cancelled flight at Denver (DEN) or Chicago Midway (MDW)</p><p>Baseline: Peer airline Winter Storm Elliott cancellation rate of 3.0%–6.5% (United 5.60%, Delta 6.51%, American 3.04% in bts_dec2022_carrier_comparison.csv) vs Southwest 41.0% combined cancellation rate at DEN (42.2%) and MDW (39.5%) during Dec 20–31, 2022.</p></details></article><article class="card" data-id="98446740-6f4a-4886-b1da-c5c5afb57c0e"><h2><span class="prob-title"><span class="rank">#4</span><button type="button" data-node="98446740-6f4a-4886-b1da-c5c5afb57c0e">Mass passenger strandings and reimbursement surges</button></span><span class="loss-pill empty-val"><small>Annual loss</small><span class="muted">unknown</span></span></h2><blockquote class="symptom-q">„Over 2,000,000 holiday passengers stranded (FlyersRights weighted-capacity estimate &gt;2.2M), 284,188 eligible reimbursement cases submitted (273,406 paid, 10,782 pending within DOT 30-day window), ~200 unmarked bags still unclaimed, 11 assistive-device complaints, unreachable phone/airport support (&quot;no amount of people we could have put in place&quot;), refusal to pay cash hardship payments beyond 25,000 Rapid Rewards points (~$300 value), and FlyersRights noting $532M–$851M counterfactual EU-style delay compensation exposure.”</blockquote><div class="pill-row"><span class="pill">Paul — Flyers&#x27; Rights President</span><span class="pill">Point-to-Point Commercial Air Travel</span><span class="pill">Customer Refunds, Reimbursements &amp; Goodwill</span><span class="pill">Customer Rebooking, Baggage &amp; Refunds</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span></div><div class="card-acts"><button type="button" class="mini-btn" data-node="98446740-6f4a-4886-b1da-c5c5afb57c0e">Show on graph</button><button type="button" class="mini-btn" data-proc-node="98446740-6f4a-4886-b1da-c5c5afb57c0e">Process map</button></div><details><summary>How we know</summary><p>One occurrence is: stranded passenger during Dec 2022 meltdown</p><p>Baseline: Normal holiday operations delivering passengers and baggage on schedule with routine rebooking volume and accessible phone/digital support</p></details></article><article class="card" data-id="01ea43c3-7f26-44ca-8b14-72fcb889747f"><h2><span class="prob-title"><span class="rank">#5</span><button type="button" data-node="01ea43c3-7f26-44ca-8b14-72fcb889747f">Overwhelmed crew communication and hotel booking</button></span><span class="loss-pill empty-val"><small>Annual loss</small><span class="muted">unknown</span></span></h2><blockquote class="symptom-q">„Jammed Crew Scheduling phone lines caused hours-long hold times while the crew hotel system could not process short-notice reassignments, leaving crews stranded at airports without lodging, &gt;1,000 pilots on duty over 15 hours, and &gt;350 pilots terminated off-base.”</blockquote><div class="pill-row"><span class="pill">Flight Execution &amp; Crew Duty</span><span class="pill">Crew Scheduling &amp; Reassignment</span><span class="pill">Disconnected aircraft and crew scheduling systems</span><span class="pill">Crew Hotel Accommodation System</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span></div><div class="card-acts"><button type="button" class="mini-btn" data-node="01ea43c3-7f26-44ca-8b14-72fcb889747f">Show on graph</button><button type="button" class="mini-btn" data-proc-node="01ea43c3-7f26-44ca-8b14-72fcb889747f">Process map</button></div><details><summary>How we know</summary><p>One occurrence is: pilot exceeding 15-hour duty day during meltdown</p><p>Baseline: Timely electronic crew reassignment and automated hotel booking keeping crews rested within normal duty limits and returning them to home base</p></details></article><article class="card" data-id="197642d7-469e-4234-a578-876e9807bf3a"><h2><span class="prob-title"><span class="rank">#6</span><button type="button" data-node="197642d7-469e-4234-a578-876e9807bf3a">Siloed NOC, Station, and Crew Scheduling coordination</button></span><span class="loss-pill empty-val"><small>Annual loss</small><span class="muted">unknown</span></span></h2><blockquote class="symptom-q">„Deteriorating communication among Network Operations Control (NOC), local Station Control Centers, and Crew Scheduling triggered waves of close-in cancellations within 2 hours of departure instead of batched pre-cancellations, until Crew Scheduling told Dispatch it could not take further inquiries. SWAPA attributes this to vertical silos and &quot;normalization of drift&quot; ignoring frontline warnings since 2014.”</blockquote><div class="pill-row"><span class="pill">Airport &amp; Winter Ramp Operations</span><span class="pill">Crew Scheduling &amp; Reassignment</span><span class="pill">Flight Dispatch &amp; Irregular Ops Recovery</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span><span class="pill pill-owner">Andrew — Chief Operating Officer</span></div><div class="card-acts"><button type="button" class="mini-btn" data-node="197642d7-469e-4234-a578-876e9807bf3a">Show on graph</button><button type="button" class="mini-btn" data-proc-node="197642d7-469e-4234-a578-876e9807bf3a">Process map</button></div><details><summary>How we know</summary><p>One occurrence is: close-in cancellation wave within 2 hours of departure</p><p>Baseline: Coordinated horizontal communication among NOC, Station Control, Crew Scheduling, and frontline groups enabling batched pre-cancellations well before departure</p></details></article></div></div>
 
-<script id="data" type="application/json">{"mode": "client", "company": "Northstar Fabrication Inc.", "ui": {"none": "no value yet", "proposed": "agent proposal", "close": "Close", "values": "Numbers", "links": "Links", "data": "Data", "said": "How we know", "loose": "Not linked:", "gaps_label": "To ask", "links_count": "links", "show_on_map": "Show on graph", "show_on_process": "Show on process map", "sections": {"problems": "Problems", "processes": "Processes", "people": "People \u0026 departments", "systems": "Systems \u0026 data", "money": "Money, metrics \u0026 objects"}, "process": {"empty": "No process steps in the model yet. Add process entities (category: process) with journey_step to see the process flow.", "path_label": "Process path", "path_sub": "Linear process steps derived from the Relate graph. Click any tile to inspect links and quotes.", "off_title": "Outside the path", "off_sub": "Company-wide or not assigned to a step", "lane_pain": "Where it hurts", "lane_pain_sub": "Problems linked to steps", "lane_proc": "Processes", "lane_proc_sub": "Activities in this step", "lane_people": "People \u0026 depts", "lane_people_sub": "Owners and deciders", "lane_behind": "Across the company", "lane_sys": "Systems \u0026 data", "lane_sys_sub": "Tools and data sources", "lane_sys_rest": "Other systems \u0026 sources", "lane_money": "Money \u0026 metrics", "lane_money_sub": "Flows, services and metrics", "quotes": "quotes", "idea": "solution idea", "top": "Top problems", "top_sub": "Ranked by annual loss, or by links and citations when unvalued.", "ideas": "Proposed solutions", "ideas_sub": "Solutions linked to problems in the graph.", "step": "Process step", "here": "In this step", "no_value": "no value yet"}, "types": {"company": "company", "department": "department", "person": "person", "process": "process", "system": "system", "service": "service", "metric": "metric", "money_flow": "money flow", "problem": "problem", "solution": "solution", "trial": "trial", "DataSource": "data source"}, "kinds": {}, "rels": {"part_of": "part of", "works_in": "works in", "owns": "owns", "decides_on": "decides on", "uses": "uses", "feeds": "feeds", "delivers": "delivers", "measures": "measures", "from": "from", "to": "to", "affects": "affects", "caused_by": "caused by", "addresses": "addresses", "tests": "tests"}, "value_kinds": {"frequency": "Frequency", "cost_per_occurrence": "Cost per occurrence", "annual_loss": "Annual loss", "annual_gain": "Possible annual gain"}}, "nodes": [{"id": "7c237efd-8337-4ff7-99ee-75d7350b2275", "name": "Bid Estimating \u0026 Margin Check", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Price line items and verify margin in spreadsheets", "description": "", "body": "", "on": "", "journey_step": 3, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "6e9a8ef6-7c4e-4eb0-9ce6-185db1159062", "name": "Bidding \u0026 Estimating", "type": "Entity", "category": "department", "kind": "thing", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "fef72c8f-114b-4665-b9f8-6e0d38fc1767", "name": "DOC-quote-sheets", "type": "DataSource", "category": "", "kind": "document", "review": "approved", "role": "", "summary": "", "description": "Historical estimating workbooks", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "fe4afb79-7ffd-4675-8e9c-6229f03583d5", "name": "Devon — Field Supervisor", "type": "Entity", "category": "person", "kind": "thing", "review": "approved", "role": "Field Supervisor", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "user", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "c38560a1-9e59-4ef2-8c8a-ebb3fed865eb", "name": "Elena — VP of Operations", "type": "Entity", "category": "person", "kind": "thing", "review": "approved", "role": "VP of Operations", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "decider", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "568a5fd7-584f-4392-a8eb-11aae3ab8793", "name": "Estimating Spreadsheets", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "Shared Drive Excel/CSV exports", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "9849f11c-ad58-4f85-a6c8-8e6366e951ee", "name": "Field Installation \u0026 Sign-off", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Install fabricated units on site and sign off", "description": "", "body": "", "on": "", "journey_step": 6, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "85cca4a4-c17f-4eee-b4b6-938996aabe29", "name": "Field Operations", "type": "Entity", "category": "department", "kind": "thing", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7", "name": "Field installation rework callbacks", "type": "problem", "category": "", "kind": "persistent", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "Crews get called back for field installation rework whenever site measurements or checklists are missed.", "access": "", "influence": "", "definition": "", "amount": "43 200–76 800 USD per year", "loss_low": 43200, "sources": [], "gaps": []}, {"id": "0de1c248-fc27-451e-87bb-caeaf5225881", "name": "Gmail (Vendor RFQs)", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "Google Workspace API / IMAP", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "c68327a9-4a3d-4a89-9b37-448663733a8f", "name": "JobTracker ERP", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "Read-only SQL + CSV export", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "b5cccce0-f6a8-46be-9e18-8aff850924d6", "name": "Marcus — Lead Estimator", "type": "Entity", "category": "person", "kind": "thing", "review": "approved", "role": "Lead Estimator", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "user", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "1867e72e-56b6-4950-b386-0d20a37db41c", "name": "No shared vendor price history across bids", "type": "problem", "category": "", "kind": "persistent", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "Estimators hunt through old folders on every single quote with no unified price database.", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "1a4e95f7-5371-420c-b09f-52bc15b4fed2", "name": "Northstar Fabrication Inc.", "type": "Entity", "category": "company", "kind": "thing", "review": "approved", "role": "", "summary": "Custom sheet-metal \u0026 HVAC fabrication contractor", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "630fccee-9ab8-4f9f-b680-843a79afcfd6", "name": "Proposal Submission", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Submit final bid package to general contractor", "description": "", "body": "", "on": "", "journey_step": 4, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "e318e59d-dc6d-4d77-bbd4-719b608d2dad", "name": "RFQ Intake \u0026 Spec Review", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Review incoming RFQs and project specs", "description": "", "body": "", "on": "", "journey_step": 1, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "ccd2bbe6-5ab3-4294-91a7-224fc0563867", "name": "Shop Scheduling \u0026 Fabrication", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Schedule and fabricate custom components in ERP", "description": "", "body": "", "on": "", "journey_step": 5, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "711fc34e-85eb-4d1c-94b3-f6869e45c434", "name": "Vendor Quote Collection", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Collect supplier quotes via Gmail", "description": "", "body": "", "on": "", "journey_step": 2, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "00e85520-7145-4cd4-b184-1f20ca4999ab", "name": "erp_jobs", "type": "DataSource", "category": "", "kind": "table", "review": "approved", "role": "", "summary": "", "description": "Completed commercial fabrication and installation jobs", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "45499fe7-6ef0-40fd-a01e-237dd9b65ea8", "name": "erp_rework_tickets", "type": "DataSource", "category": "", "kind": "table", "review": "approved", "role": "", "summary": "", "description": "Field installation rework callback tickets and direct costs", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "56b64027-2ded-4da2-a617-2a6254a44ab6", "name": "cost_per_occurrence", "type": "value", "category": "", "kind": "cost_per_occurrence", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [{"id": "56b64027-2ded-4da2-a617-2a6254a44ab6", "source": "c3c07c56-acda-41ad-a1d9-cd46da47871a", "name": "JobTracker ERP rework export", "kind": "data", "date": "2026-12-04", "provenance": "JobTracker ERP export (erp_jobs + erp_rework_tickets)", "quote": "Confirmed average direct cost per callback (crew dispatch, material scrap, lift rental): $2,400 to $3,200 per callback."}], "gaps": [], "value": "2 400–3 200 USD/callback", "trust": "data · confirmed", "basis": "data", "verdict": "confirmed"}, {"id": "f19a4264-9328-429a-869f-9e0d7d9756db", "name": "frequency", "type": "value", "category": "", "kind": "frequency", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [{"id": "f19a4264-9328-429a-869f-9e0d7d9756db", "source": "c3c07c56-acda-41ad-a1d9-cd46da47871a", "name": "JobTracker ERP rework export", "kind": "data", "date": "2026-12-04", "provenance": "JobTracker ERP export (erp_jobs + erp_rework_tickets)", "quote": "Confirmed total field installation rework callbacks: 18 to 24 callbacks per year across 140 completed commercial installations."}], "gaps": [], "value": "18–24 callbacks/year", "trust": "data · confirmed", "basis": "data", "verdict": "confirmed"}], "edges": [{"s": "6e9a8ef6-7c4e-4eb0-9ce6-185db1159062", "r": "PART_OF", "t": "1a4e95f7-5371-420c-b09f-52bc15b4fed2"}, {"s": "85cca4a4-c17f-4eee-b4b6-938996aabe29", "r": "PART_OF", "t": "1a4e95f7-5371-420c-b09f-52bc15b4fed2"}, {"s": "c38560a1-9e59-4ef2-8c8a-ebb3fed865eb", "r": "WORKS_IN", "t": "1a4e95f7-5371-420c-b09f-52bc15b4fed2"}, {"s": "c38560a1-9e59-4ef2-8c8a-ebb3fed865eb", "r": "DECIDES_ON", "t": "8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7"}, {"s": "c38560a1-9e59-4ef2-8c8a-ebb3fed865eb", "r": "DECIDES_ON", "t": "630fccee-9ab8-4f9f-b680-843a79afcfd6"}, {"s": "b5cccce0-f6a8-46be-9e18-8aff850924d6", "r": "WORKS_IN", "t": "6e9a8ef6-7c4e-4eb0-9ce6-185db1159062"}, {"s": "b5cccce0-f6a8-46be-9e18-8aff850924d6", "r": "OWNS", "t": "1867e72e-56b6-4950-b386-0d20a37db41c"}, {"s": "b5cccce0-f6a8-46be-9e18-8aff850924d6", "r": "OWNS", "t": "7c237efd-8337-4ff7-99ee-75d7350b2275"}, {"s": "fe4afb79-7ffd-4675-8e9c-6229f03583d5", "r": "WORKS_IN", "t": "85cca4a4-c17f-4eee-b4b6-938996aabe29"}, {"s": "fe4afb79-7ffd-4675-8e9c-6229f03583d5", "r": "OWNS", "t": "8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7"}, {"s": "fe4afb79-7ffd-4675-8e9c-6229f03583d5", "r": "OWNS", "t": "9849f11c-ad58-4f85-a6c8-8e6366e951ee"}, {"s": "e318e59d-dc6d-4d77-bbd4-719b608d2dad", "r": "FEEDS", "t": "711fc34e-85eb-4d1c-94b3-f6869e45c434"}, {"s": "711fc34e-85eb-4d1c-94b3-f6869e45c434", "r": "FEEDS", "t": "7c237efd-8337-4ff7-99ee-75d7350b2275"}, {"s": "711fc34e-85eb-4d1c-94b3-f6869e45c434", "r": "USES", "t": "0de1c248-fc27-451e-87bb-caeaf5225881"}, {"s": "7c237efd-8337-4ff7-99ee-75d7350b2275", "r": "FEEDS", "t": "630fccee-9ab8-4f9f-b680-843a79afcfd6"}, {"s": "7c237efd-8337-4ff7-99ee-75d7350b2275", "r": "USES", "t": "568a5fd7-584f-4392-a8eb-11aae3ab8793"}, {"s": "630fccee-9ab8-4f9f-b680-843a79afcfd6", "r": "FEEDS", "t": "ccd2bbe6-5ab3-4294-91a7-224fc0563867"}, {"s": "ccd2bbe6-5ab3-4294-91a7-224fc0563867", "r": "FEEDS", "t": "9849f11c-ad58-4f85-a6c8-8e6366e951ee"}, {"s": "ccd2bbe6-5ab3-4294-91a7-224fc0563867", "r": "USES", "t": "c68327a9-4a3d-4a89-9b37-448663733a8f"}, {"s": "9849f11c-ad58-4f85-a6c8-8e6366e951ee", "r": "USES", "t": "c68327a9-4a3d-4a89-9b37-448663733a8f"}, {"s": "568a5fd7-584f-4392-a8eb-11aae3ab8793", "r": "STEMS_FROM", "t": "fef72c8f-114b-4665-b9f8-6e0d38fc1767"}, {"s": "c68327a9-4a3d-4a89-9b37-448663733a8f", "r": "STEMS_FROM", "t": "45499fe7-6ef0-40fd-a01e-237dd9b65ea8"}, {"s": "c68327a9-4a3d-4a89-9b37-448663733a8f", "r": "STEMS_FROM", "t": "00e85520-7145-4cd4-b184-1f20ca4999ab"}, {"s": "8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7", "r": "AFFECTS", "t": "c68327a9-4a3d-4a89-9b37-448663733a8f"}, {"s": "8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7", "r": "AFFECTS", "t": "9849f11c-ad58-4f85-a6c8-8e6366e951ee"}, {"s": "8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7", "r": "HAS_VALUE", "t": "56b64027-2ded-4da2-a617-2a6254a44ab6"}, {"s": "8ae35246-a0df-41ee-9dfc-3c3dbc0eaef7", "r": "HAS_VALUE", "t": "f19a4264-9328-429a-869f-9e0d7d9756db"}, {"s": "1867e72e-56b6-4950-b386-0d20a37db41c", "r": "AFFECTS", "t": "568a5fd7-584f-4392-a8eb-11aae3ab8793"}, {"s": "1867e72e-56b6-4950-b386-0d20a37db41c", "r": "AFFECTS", "t": "7c237efd-8337-4ff7-99ee-75d7350b2275"}, {"s": "1867e72e-56b6-4950-b386-0d20a37db41c", "r": "AFFECTS", "t": "711fc34e-85eb-4d1c-94b3-f6869e45c434"}]}</script>
+<script id="data" type="application/json">{"mode": "client", "company": "Southwest Airlines", "ui": {"none": "no value yet", "proposed": "agent proposal", "close": "Close", "values": "Numbers", "links": "Links", "data": "Data", "said": "How we know", "loose": "Not linked:", "gaps_label": "To ask", "links_count": "links", "show_on_map": "Show on graph", "show_on_process": "Show on process map", "sections": {"problems": "Problems", "processes": "Processes", "people": "People \u0026 departments", "systems": "Systems \u0026 data", "money": "Money, metrics \u0026 objects"}, "process": {"empty": "No process steps in the model yet. Add process entities (category: process) with journey_step to see the process flow.", "path_label": "Process path", "path_sub": "Linear process steps derived from the Relate graph. Click any tile to inspect links and quotes.", "off_title": "Outside the path", "off_sub": "Company-wide or not assigned to a step", "lane_pain": "Where it hurts", "lane_pain_sub": "Problems linked to steps", "lane_proc": "Processes", "lane_proc_sub": "Activities in this step", "lane_people": "People \u0026 depts", "lane_people_sub": "Owners and deciders", "lane_behind": "Across the company", "lane_sys": "Systems \u0026 data", "lane_sys_sub": "Tools and data sources", "lane_sys_rest": "Other systems \u0026 sources", "lane_money": "Money \u0026 metrics", "lane_money_sub": "Flows, services and metrics", "quotes": "quotes", "idea": "solution idea", "top": "Top problems", "top_sub": "Ranked by annual loss, or by links and citations when unvalued.", "ideas": "Proposed solutions", "ideas_sub": "Solutions linked to problems in the graph.", "step": "Process step", "here": "In this step", "no_value": "no value yet"}, "types": {"company": "company", "department": "department", "person": "person", "process": "process", "system": "system", "service": "service", "metric": "metric", "money_flow": "money flow", "problem": "problem", "solution": "solution", "trial": "trial", "DataSource": "data source"}, "kinds": {}, "rels": {"part_of": "part of", "works_in": "works in", "owns": "owns", "decides_on": "decides on", "uses": "uses", "feeds": "feeds", "delivers": "delivers", "measures": "measures", "from": "from", "to": "to", "affects": "affects", "caused_by": "caused by", "addresses": "addresses", "tests": "tests"}, "value_kinds": {"frequency": "Frequency", "cost_per_occurrence": "Cost per occurrence", "annual_loss": "Annual loss", "annual_gain": "Possible annual gain"}}, "nodes": [{"id": "e80c5301-31ef-48c7-9c88-fdacc41fd802", "name": "2023 IT Modernization Budget ($1.3B)", "type": "Entity", "category": "money_flow", "kind": "thing", "review": "approved", "role": "", "summary": "$1.3 billion budgeted in 2023 annual operating plan for IT investments, upgrades, and maintenance (~25% higher than 2019). SWAPA requests full accounting of how the $1B+ IT spend specifically mitigates crew scheduling meltdowns.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "c1017dd6-27e2-4d32-aeba-4133d33a6467", "name": "Airport \u0026 Winter Ramp Operations", "type": "Entity", "category": "department", "kind": "thing", "review": "approved", "role": "", "summary": "Local station control, ramp, de-icing, jet bridge, baggage handling, and ground support equipment operations across Southwest stations including Denver and Chicago Midway.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "0b7d4503-01b9-45a4-8753-701406ee699c", "name": "Andrew — Chief Operating Officer", "type": "Entity", "category": "person", "kind": "thing", "review": "approved", "role": "Chief Operating Officer", "summary": "Executive responsible for Southwest airline operations, irregular-ops recovery, mitigation initiatives, and winter resiliency investments. Testified first-hand on Denver/Midway winter failures, crew network stress, and 2023 IT/winter upgrades.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "decider", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "0cb016f0-9711-40d3-a8a7-cf468ac871ea", "name": "Baker–SkySolver Integration \u0026 Automated Crew Notification", "type": "solution", "category": "", "kind": "", "review": "approved", "role": "", "summary": "Deploy immediate SkySolver patch (Feb 10, 2023) to prevent mass-backlog stalls, execute RFI/RFP replacement of the underlying crew scheduling platform integrated with Dispatch Baker optimizer, expand electronic crew-to-scheduling communication, and include SWAPA/flight-attendant unions in process \u0026 IT design.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "51359540-ca23-46a1-bc72-644f314412b4", "name": "Casey — SWAPA Pilots Union President", "type": "Entity", "category": "person", "kind": "thing", "review": "approved", "role": "Boeing 737 Captain \u0026 President, Southwest Airlines Pilots Association (SWAPA)", "summary": "Frontline Boeing 737 Captain representing 10,235 Southwest pilots. Testified first-hand on years of ignored crew scheduling warnings, Baker/SkySolver misalignment, manual crew tracking, and normalization of drift.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "user", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "5e7d6bf9-b3f9-4d63-9b4e-4868228a9a7b", "name": "Crew Hotel Accommodation System", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "IT system used by Crew Hotel Accommodation Team to book crew lodging; could not handle large, short-notice reassignments, leaving stranded crews competing with passengers for rooms.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "8d7009e7-9c47-4868-8058-c1f0a0627bbd", "name": "Crew Roster \u0026 Pairing Assignment Logs", "type": "DataSource", "category": "", "kind": "table", "review": "approved", "role": "", "summary": "", "description": "Live pilot and flight attendant pairing assignments, duty-time logs, deadhead legs, and crew location records; fell out of sync during close-in cancellations, forcing manual tracking.", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "16d1d6be-9411-4ce2-ab80-61a6529ee953", "name": "Crew Scheduling", "type": "Entity", "category": "department", "kind": "thing", "review": "approved", "role": "", "summary": "Manages pilot and flight attendant pairing assignments, irregular-ops reassignments, reserve crew dispatch, and short-notice crew hotel accommodations.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "9a07923e-039d-4979-b871-fcdb94551e35", "name": "Crew Scheduling \u0026 Reassignment", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Reassigns displaced pilots and flight attendants across broken 3-day pairings, dispatches reserve crews and overtime volunteers, tracks live crew locations, and arranges short-notice crew hotels.", "description": "", "body": "", "on": "", "journey_step": "4", "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "d4afe73b-c01a-462d-a316-ff1451495d52", "name": "Crew Scheduling Phone System", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "Phone-based crew reassignment channel that jammed during the meltdown, leaving pilots on hold for hours; COO Andrew states electronic crew-to-scheduling communication tools are being enhanced post-meltdown.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "9f031566-803e-4268-8aa7-82c45a35aee6", "name": "Customer Rebooking, Baggage \u0026 Refunds", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Rebooks disrupted travelers via dynamic waivers (extended from 14 to 30 days), returns/delivers mishandled bags, processes airfare refunds and out-of-pocket reimbursements, issues goodwill points, and resolves disability/CRO requests.", "description": "", "body": "", "on": "", "journey_step": "6", "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "63a867f5-2d23-4fec-a991-125b4426db93", "name": "Customer Rebooking, Refund \u0026 Baggage Portal", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "Customer-facing digital portal, mobile apps, and rapid disruption webpage with automated refund/reimbursement workflows; phone access failures during the meltdown drew Senate scrutiny over disability accessibility.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "0889b785-32ba-440f-b45c-7d5c0d5ae6a3", "name": "Customer Refund \u0026 Reimbursement Records", "type": "DataSource", "category": "", "kind": "table", "review": "approved", "role": "", "summary": "", "description": "Customer claims for unused airfare refunds, out-of-pocket disruption expenses, baggage deliveries, and 25,000 Rapid Rewards goodwill point awards.", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "e4bd5979-388e-4d75-9491-2243c0f385d0", "name": "Customer Refunds, Reimbursements \u0026 Goodwill", "type": "Entity", "category": "money_flow", "kind": "thing", "review": "approved", "role": "", "summary": "Hundreds of millions of dollars in unused airfare refunds and out-of-pocket expense reimbursements (hotels, rental cars, meals, other airline tickets), plus 25,000 Rapid Rewards points (~$300 value) per customer significantly impacted Dec 24–Jan 2.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "ccee0ec9-e9b8-4664-8e16-bb76d524f080", "name": "Customer Service \u0026 Baggage", "type": "Entity", "category": "department", "kind": "thing", "review": "approved", "role": "", "summary": "Handles passenger rebooking, refunds, out-of-pocket expense reimbursements, baggage return/home delivery, and DOT 14 CFR Part 382 disability/CRO support.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "32704660-df31-4757-bfd7-8bd21f176d54", "name": "DOT / BTS On-Time \u0026 Operational Statistics", "type": "DataSource", "category": "", "kind": "document", "review": "approved", "role": "", "summary": "", "description": "Verified U.S. DOT BTS Dec 20–31, 2022 Reporting Carrier On-Time Performance CSV exports on disk. bts_southwest_dec2022_daily_origin.csv (1,284 rows, 107 WN origin airports): flight_date, airline, origin_airport, scheduled_flights, cancelled_flights, cancel_carrier_A, cancel_weather_B, cancel_nas_C, delayed_15m_flights, total_dep_delay_minutes. bts_dec2022_carrier_comparison.csv (48 carrier-day rows for AA, DL, UA, WN): flight_date, airline_code, airline_name, scheduled_flights, cancelled_flights, cancel_rate_pct, cancel_carrier_A, cancel_weather_B, cancel_nas_C.", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "name": "Disconnected aircraft and crew scheduling systems", "type": "problem", "category": "", "kind": "persistent", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "Dispatch's Baker optimizer lacks crew integration while SkySolver runs independent crew solutions; waves of close-in cancellations overwhelmed schedulers, broke crew pairings, and forced manual pencil-and-paper crew tracking. Executive vs. frontline dispute: SWAPA blames systemic underinvestment in 1990s-era crew processes/IT patchwork (noting other airlines ran SkySolver without issue); COO Andrew says software didn't stop working but lacked mass-backlog functionality, and CEO Bob (quoted second-hand) denied it was a technology event.", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "89b7383d-a3da-444f-8d77-5463278fae1d", "name": "Early Indicator Operational Dashboard", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "Operational health monitoring dashboard strengthened post-meltdown to alert NOC leadership earlier when operations approach predefined disruption thresholds.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "30b8403a-27a7-4bba-9e3a-ef9127ddd1ec", "name": "Flight Completion Factor", "type": "Entity", "category": "metric", "kind": "thing", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "Completed scheduled flights / total scheduled flights per period (Q4 2022 pre-storm multi-year high: 99.1%; Dec 25, 2022 dropped to 25.7% with 74.3% cancelled).", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "4c166564-c365-4a12-abad-ae97a432fd90", "name": "Flight Dispatch \u0026 Cancellation Logs", "type": "DataSource", "category": "", "kind": "table", "review": "approved", "role": "", "summary": "", "description": "Aircraft routing, pre-cancellation, close-in cancellation (\u003c2h), and empty ferry flight records generated by Flight Dispatch and The Baker.", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "3522ad20-db4a-495c-8397-cf35aca17cbb", "name": "Flight Dispatch \u0026 Irregular Ops Recovery", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Monitors network health in the NOC, issues weather pre-cancellations or close-in cancellations, optimizes aircraft/passenger routings via The Baker, and executes network resets.", "description": "", "body": "", "on": "", "journey_step": "3", "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "f4421d33-f625-47ae-af75-4c1980563196", "name": "Flight Dispatch / Network Operations Control", "type": "Entity", "category": "department", "kind": "thing", "review": "approved", "role": "", "summary": "Dallas nerve center managing aircraft routings, flight delays, pre-cancellations, irregular operations recovery, and network resets.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "9e5eebb2-6939-478f-bf9a-74e5984d2088", "name": "Flight Execution \u0026 Crew Duty", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Pilots and flight attendants operate scheduled passenger flights (or repositioning ferry and deadhead legs) under FAA safety and duty-day limits, coordinating with dispatch, ramp, and scheduling.", "description": "", "body": "", "on": "", "journey_step": "5", "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "efd72c52-6348-4f5d-b71e-aea162f3138a", "name": "Flight Operations / Pilots", "type": "Entity", "category": "department", "kind": "thing", "review": "approved", "role": "", "summary": "10,235 Boeing 737 pilots operating flights across 11 crew bases on typical 3-day pairings.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "4a945647-173b-4f98-b119-3149dbd84bd2", "name": "Inefficient pilot deadheading and empty ferry flights", "type": "problem", "category": "", "kind": "persistent", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "Cutting the network \"with an axe\" without crew-aware dispatch broke crew flows, prevented promoting deadheading pilots to operate their own flights, and produced \u003e10,000 deadhead pilot segments (1,000–2,500 daily) plus 517 empty ferry flights leaving passengers stranded.", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "048430fb-7560-46af-b934-dd76a945f08b", "name": "Insufficient winter hub de-icing and cold readiness", "type": "problem", "category": "", "kind": "persistent", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "Sub-zero cold froze jet bridge hydraulics and ground support equipment fuel in Denver (largest station) and Chicago Midway (2nd largest station), where 25% of flight crews are based. Insufficient de-icing pads/equipment, engine covers, and overnight cold-weather procedures forced near-total shutdown of both hubs (echoing Feb 2018 Chicago glycol shortage).", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "98446740-6f4a-4886-b1da-c5c5afb57c0e", "name": "Mass passenger strandings and reimbursement surges", "type": "problem", "category": "", "kind": "one_off", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "Over 2,000,000 holiday passengers stranded (FlyersRights weighted-capacity estimate \u003e2.2M), 284,188 eligible reimbursement cases submitted (273,406 paid, 10,782 pending within DOT 30-day window), ~200 unmarked bags still unclaimed, 11 assistive-device complaints, unreachable phone/airport support (\"no amount of people we could have put in place\"), refusal to pay cash hardship payments beyond 25,000 Rapid Rewards points (~$300 value), and FlyersRights noting $532M–$851M counterfactual EU-style delay compensation exposure.", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "053bffc8-b74e-4ee9-b23a-111152e2d392", "name": "On-Time Performance (OTP)", "type": "Entity", "category": "metric", "kind": "thing", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "Flights arriving on time / total operated flights per period (Q4 2022 baseline: 80.0% vs 72.6% prior year; ranked 3rd of 10 largest U.S. airlines in Jan 2023).", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "01ea43c3-7f26-44ca-8b14-72fcb889747f", "name": "Overwhelmed crew communication and hotel booking", "type": "problem", "category": "", "kind": "persistent", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "Jammed Crew Scheduling phone lines caused hours-long hold times while the crew hotel system could not process short-notice reassignments, leaving crews stranded at airports without lodging, \u003e1,000 pilots on duty over 15 hours, and \u003e350 pilots terminated off-base.", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "edcf072e-9b4b-471a-8ef2-372f20193fd1", "name": "Paul — Flyers' Rights President", "type": "Entity", "category": "person", "kind": "thing", "review": "approved", "role": "President, FlyersRights.org (airline passenger advocacy organization)", "summary": "Consumer advocate representing \u003e60,000 airline passengers. Testified first-hand on passenger strandings (\u003e2M impacted), unreachable customer service, lack of interline rebooking, $428M Dec 7 shareholder dividend vs IT underinvestment, and EU-equivalent compensation benchmark ($532M–$851M).", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "informant", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "0e028631-92e4-4337-b213-8a1058bddc3f", "name": "Point-to-Point Commercial Air Travel", "type": "Entity", "category": "service", "kind": "thing", "review": "approved", "role": "", "summary": "Low-fare, predominantly nonstop point-to-point U.S. commercial air service spanning 11 crew bases (18 new cities added over 16 months during COVID-19; 17.3M customers carried through Chicago Midway in 2022, 93% of airport share).", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "b2e8f51b-3e65-4c64-a305-735d125ac8bb", "name": "Schedule Planning \u0026 Point-to-Point Network", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Designs Southwest's point-to-point route schedule, aircraft flows, and 3-day crew pairings across 11 crew bases (Denver and Chicago Midway account for 25% of flight crews).", "description": "", "body": "", "on": "", "journey_step": "1", "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "197642d7-469e-4234-a578-876e9807bf3a", "name": "Siloed NOC, Station, and Crew Scheduling coordination", "type": "problem", "category": "", "kind": "persistent", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "Deteriorating communication among Network Operations Control (NOC), local Station Control Centers, and Crew Scheduling triggered waves of close-in cancellations within 2 hours of departure instead of batched pre-cancellations, until Crew Scheduling told Dispatch it could not take further inquiries. SWAPA attributes this to vertical silos and \"normalization of drift\" ignoring frontline warnings since 2014.", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "75eb0d03-5fb1-4d14-aeb8-6237e304413e", "name": "SkySolver (GE Crew Optimization)", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "GE Aerospace crew scheduling/optimization tool used for pilot and flight attendant reassignments. Executive vs. union tension: COO Andrew says the software \"didn't stop working\" but lacked functionality for a mass close-in backlog of stale crew assignments; SWAPA Capt. Casey notes other airlines ran SkySolver without issue and blames Southwest's outdated 1990s-era scheduling practices and unintegrated patchwork.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "3b3faa70-a643-46fb-a32e-1899f43aab5f", "name": "Southwest Airlines", "type": "Entity", "category": "company", "kind": "thing", "review": "approved", "role": "", "summary": "Major U.S. point-to-point commercial airline founded in 1971 (52-year operating history, 11 crew bases, 10,235 pilots represented by SWAPA, ~6,000 Chicago-based employees, \u003e11,600 employees hired in 2022).", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "097ca960-c53c-44d2-a8e6-e2106e3466a3", "name": "Technology / IT", "type": "Entity", "category": "department", "kind": "thing", "review": "approved", "role": "", "summary": "Builds, upgrades, and maintains Southwest operational, crew scheduling, dispatch, and customer-facing IT systems ($1.3B budgeted in 2023 operating plan).", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "dec8352e-b804-47da-ad66-85404980aa51", "name": "The Baker (Flight \u0026 Aircraft Optimizer)", "type": "Entity", "category": "system", "kind": "thing", "review": "approved", "role": "", "summary": "Homegrown Southwest Flight Dispatch program optimizing aircraft and passenger routings during delays/cancellations. Per SWAPA, has minimal crew programming so recovery plans misalign with actual crew availability.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "f9825491-f0b5-4574-b381-56e681996bc8", "name": "Winter Hub Disruption Early-Warning \u0026 Recovery Monitor", "type": "solution", "category": "", "kind": "", "review": "approved", "role": "", "summary": "Expand de-icing pads, trucks, weatherized ground support equipment, and throughput stress-testing at Denver (DEN) and Chicago Midway (MDW), paired with an early-warning operational recovery monitor tracking station cancellation rates and Carrier Code A cascade thresholds against peer baselines.", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "3c7164aa-1554-4191-82b9-a517f39dd732", "name": "Winter Hub Ramp \u0026 De-icing Ops", "type": "Entity", "category": "process", "kind": "thing", "review": "approved", "role": "", "summary": "Prepares aircraft and ground support equipment for extreme cold, operates gates/jet bridges, and performs aircraft de-icing at winter stations including Denver and Chicago Midway.", "description": "", "body": "", "on": "", "journey_step": "2", "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [], "gaps": []}, {"id": "a89b6f1e-c405-48c7-b6a1-d20c1132d57f", "name": "frequency", "type": "value", "category": "", "kind": "frequency", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [{"id": "a89b6f1e-c405-48c7-b6a1-d20c1132d57f", "source": "adfdfe10-b078-4d68-a7fa-f080139cf2be", "name": "Senate Hearing Testimony — Casey (SWAPA Pilots Union President)", "kind": "interview", "date": "2023-02-09", "provenance": "U.S. Senate Committee on Commerce, Science, and Transportation Hearing S. Hrg. 118-487 (govinfo.gov CHRG-118shrg57391), public domain — Frontline Operations Testimony (SWAPA President)", "quote": "16,700--Southwest Airlines canceled flights during the meltdown"}, {"id": "a89b6f1e-c405-48c7-b6a1-d20c1132d57f", "source": "002cd471-91b5-409e-a7c0-4c12f512e9f9", "name": "Senate Hearing Testimony — Andrew (Chief Operating Officer)", "kind": "interview", "date": "2023-02-09", "provenance": "U.S. Senate Committee on Commerce, Science, and Transportation Hearing S. Hrg. 118-487 (govinfo.gov CHRG-118shrg57391), public domain — Executive Operations Testimony \u0026 Written Appendix (Chief Operating Officer)", "quote": "In February 2018, Southwest canceled more than 250 flights when it ran short of glycol and a pump on one of the glycol tanks failed."}, {"id": "a89b6f1e-c405-48c7-b6a1-d20c1132d57f", "source": "002cd471-91b5-409e-a7c0-4c12f512e9f9", "name": "Senate Hearing Testimony — Andrew (Chief Operating Officer)", "kind": "interview", "date": "2023-02-09", "provenance": "U.S. Senate Committee on Commerce, Science, and Transportation Hearing S. Hrg. 118-487 (govinfo.gov CHRG-118shrg57391), public domain — Executive Operations Testimony \u0026 Written Appendix (Chief Operating Officer)", "quote": "In total, Southwest cancelled nearly 16,000 flights during this period."}, {"id": "a89b6f1e-c405-48c7-b6a1-d20c1132d57f", "source": "7b37d13c-346a-4168-8e5a-d44a0d307532", "name": "Independent Verification — U.S. DOT BTS Dec 2022 Flight Performance Audit", "kind": "data", "date": "2023-03-16", "provenance": "U.S. DOT Bureau of Transportation Statistics (BTS) On-Time Reporting Carrier Performance — December 2022 (transtats.bts.gov), verified on evidence/samples/bts_southwest_dec2022_daily_origin.csv and bts_dec2022_carrier_comparison.csv", "quote": "Winter storm hubs Denver (DEN) and Chicago Midway (MDW) combined recorded 2,248 cancelled flights out of 5,483 scheduled (41.0%): 628 Weather Code B direct cancellations plus 1,613 Carrier Code A cascade cancellations and 7 NAS Code C."}], "gaps": [], "value": "628–2 248 cancelled flights at DEN \u0026 MDW (Dec 20–31, 2022: 628 Weather Code B direct to 2,248 total incl. 1,613 Carrier Code A)", "trust": "data · confirmed", "basis": "data", "verdict": "confirmed"}, {"id": "f99c42a1-61f6-4e44-9ad8-bba1ab14b0e7", "name": "frequency", "type": "value", "category": "", "kind": "frequency", "review": "approved", "role": "", "summary": "", "description": "", "body": "", "on": "", "journey_step": null, "symptom": "", "access": "", "influence": "", "definition": "", "amount": null, "loss_low": null, "sources": [{"id": "f99c42a1-61f6-4e44-9ad8-bba1ab14b0e7", "source": "adfdfe10-b078-4d68-a7fa-f080139cf2be", "name": "Senate Hearing Testimony — Casey (SWAPA Pilots Union President)", "kind": "interview", "date": "2023-02-09", "provenance": "U.S. Senate Committee on Commerce, Science, and Transportation Hearing S. Hrg. 118-487 (govinfo.gov CHRG-118shrg57391), public domain — Frontline Operations Testimony (SWAPA President)", "quote": "Since 2011, SWA has averaged one major operational failure every 18 months."}, {"id": "f99c42a1-61f6-4e44-9ad8-bba1ab14b0e7", "source": "7b37d13c-346a-4168-8e5a-d44a0d307532", "name": "Independent Verification — U.S. DOT BTS Dec 2022 Flight Performance Audit", "kind": "data", "date": "2023-03-16", "provenance": "U.S. DOT Bureau of Transportation Statistics (BTS) On-Time Reporting Carrier Performance — December 2022 (transtats.bts.gov), verified on evidence/samples/bts_southwest_dec2022_daily_origin.csv and bts_dec2022_carrier_comparison.csv", "quote": "Of the 16,701 cancelled Southwest flights, 14,424 (86.4%) were coded Carrier Code A (within carrier control), while only 2,220 (13.3%) were coded Weather Code B and 57 (0.3%) NAS Code C."}], "gaps": [], "value": "14 424 carrier-attributed cancelled flights (Dec 20–31, 2022 meltdown; BTS Code A)", "trust": "data · confirmed", "basis": "data", "verdict": "confirmed"}], "edges": [{"s": "3b3faa70-a643-46fb-a32e-1899f43aab5f", "r": "STEMS_FROM", "t": "32704660-df31-4757-bfd7-8bd21f176d54"}, {"s": "0e028631-92e4-4337-b213-8a1058bddc3f", "r": "PART_OF", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "efd72c52-6348-4f5d-b71e-aea162f3138a", "r": "PART_OF", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "f4421d33-f625-47ae-af75-4c1980563196", "r": "PART_OF", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "16d1d6be-9411-4ce2-ab80-61a6529ee953", "r": "PART_OF", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "c1017dd6-27e2-4d32-aeba-4133d33a6467", "r": "PART_OF", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "ccee0ec9-e9b8-4664-8e16-bb76d524f080", "r": "PART_OF", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "097ca960-c53c-44d2-a8e6-e2106e3466a3", "r": "PART_OF", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "e80c5301-31ef-48c7-9c88-fdacc41fd802", "r": "FROM", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "e80c5301-31ef-48c7-9c88-fdacc41fd802", "r": "TO", "t": "097ca960-c53c-44d2-a8e6-e2106e3466a3"}, {"s": "e4bd5979-388e-4d75-9491-2243c0f385d0", "r": "FROM", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "e4bd5979-388e-4d75-9491-2243c0f385d0", "r": "TO", "t": "ccee0ec9-e9b8-4664-8e16-bb76d524f080"}, {"s": "51359540-ca23-46a1-bc72-644f314412b4", "r": "WORKS_IN", "t": "efd72c52-6348-4f5d-b71e-aea162f3138a"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "WORKS_IN", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "f9825491-f0b5-4574-b381-56e681996bc8"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "0cb016f0-9711-40d3-a8a7-cf468ac871ea"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "197642d7-469e-4234-a578-876e9807bf3a"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "98446740-6f4a-4886-b1da-c5c5afb57c0e"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "01ea43c3-7f26-44ca-8b14-72fcb889747f"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "048430fb-7560-46af-b934-dd76a945f08b"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "9a07923e-039d-4979-b871-fcdb94551e35"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "3522ad20-db4a-495c-8397-cf35aca17cbb"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "DECIDES_ON", "t": "e80c5301-31ef-48c7-9c88-fdacc41fd802"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "OWNS", "t": "048430fb-7560-46af-b934-dd76a945f08b"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "OWNS", "t": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "OWNS", "t": "197642d7-469e-4234-a578-876e9807bf3a"}, {"s": "0b7d4503-01b9-45a4-8753-701406ee699c", "r": "OWNS", "t": "98446740-6f4a-4886-b1da-c5c5afb57c0e"}, {"s": "b2e8f51b-3e65-4c64-a305-735d125ac8bb", "r": "PART_OF", "t": "f4421d33-f625-47ae-af75-4c1980563196"}, {"s": "b2e8f51b-3e65-4c64-a305-735d125ac8bb", "r": "FEEDS", "t": "3c7164aa-1554-4191-82b9-a517f39dd732"}, {"s": "3c7164aa-1554-4191-82b9-a517f39dd732", "r": "PART_OF", "t": "c1017dd6-27e2-4d32-aeba-4133d33a6467"}, {"s": "3c7164aa-1554-4191-82b9-a517f39dd732", "r": "FEEDS", "t": "3522ad20-db4a-495c-8397-cf35aca17cbb"}, {"s": "3522ad20-db4a-495c-8397-cf35aca17cbb", "r": "PART_OF", "t": "f4421d33-f625-47ae-af75-4c1980563196"}, {"s": "3522ad20-db4a-495c-8397-cf35aca17cbb", "r": "FEEDS", "t": "9a07923e-039d-4979-b871-fcdb94551e35"}, {"s": "3522ad20-db4a-495c-8397-cf35aca17cbb", "r": "DELIVERS", "t": "0e028631-92e4-4337-b213-8a1058bddc3f"}, {"s": "3522ad20-db4a-495c-8397-cf35aca17cbb", "r": "USES", "t": "89b7383d-a3da-444f-8d77-5463278fae1d"}, {"s": "3522ad20-db4a-495c-8397-cf35aca17cbb", "r": "USES", "t": "dec8352e-b804-47da-ad66-85404980aa51"}, {"s": "9a07923e-039d-4979-b871-fcdb94551e35", "r": "PART_OF", "t": "16d1d6be-9411-4ce2-ab80-61a6529ee953"}, {"s": "9a07923e-039d-4979-b871-fcdb94551e35", "r": "FEEDS", "t": "9e5eebb2-6939-478f-bf9a-74e5984d2088"}, {"s": "9a07923e-039d-4979-b871-fcdb94551e35", "r": "USES", "t": "5e7d6bf9-b3f9-4d63-9b4e-4868228a9a7b"}, {"s": "9a07923e-039d-4979-b871-fcdb94551e35", "r": "USES", "t": "d4afe73b-c01a-462d-a316-ff1451495d52"}, {"s": "9a07923e-039d-4979-b871-fcdb94551e35", "r": "USES", "t": "75eb0d03-5fb1-4d14-aeb8-6237e304413e"}, {"s": "9e5eebb2-6939-478f-bf9a-74e5984d2088", "r": "PART_OF", "t": "efd72c52-6348-4f5d-b71e-aea162f3138a"}, {"s": "9e5eebb2-6939-478f-bf9a-74e5984d2088", "r": "FEEDS", "t": "9f031566-803e-4268-8aa7-82c45a35aee6"}, {"s": "9e5eebb2-6939-478f-bf9a-74e5984d2088", "r": "DELIVERS", "t": "0e028631-92e4-4337-b213-8a1058bddc3f"}, {"s": "9e5eebb2-6939-478f-bf9a-74e5984d2088", "r": "USES", "t": "d4afe73b-c01a-462d-a316-ff1451495d52"}, {"s": "9f031566-803e-4268-8aa7-82c45a35aee6", "r": "PART_OF", "t": "ccee0ec9-e9b8-4664-8e16-bb76d524f080"}, {"s": "9f031566-803e-4268-8aa7-82c45a35aee6", "r": "DELIVERS", "t": "0e028631-92e4-4337-b213-8a1058bddc3f"}, {"s": "9f031566-803e-4268-8aa7-82c45a35aee6", "r": "USES", "t": "63a867f5-2d23-4fec-a991-125b4426db93"}, {"s": "dec8352e-b804-47da-ad66-85404980aa51", "r": "PART_OF", "t": "f4421d33-f625-47ae-af75-4c1980563196"}, {"s": "dec8352e-b804-47da-ad66-85404980aa51", "r": "STEMS_FROM", "t": "4c166564-c365-4a12-abad-ae97a432fd90"}, {"s": "75eb0d03-5fb1-4d14-aeb8-6237e304413e", "r": "PART_OF", "t": "16d1d6be-9411-4ce2-ab80-61a6529ee953"}, {"s": "75eb0d03-5fb1-4d14-aeb8-6237e304413e", "r": "STEMS_FROM", "t": "8d7009e7-9c47-4868-8058-c1f0a0627bbd"}, {"s": "d4afe73b-c01a-462d-a316-ff1451495d52", "r": "PART_OF", "t": "16d1d6be-9411-4ce2-ab80-61a6529ee953"}, {"s": "5e7d6bf9-b3f9-4d63-9b4e-4868228a9a7b", "r": "PART_OF", "t": "16d1d6be-9411-4ce2-ab80-61a6529ee953"}, {"s": "89b7383d-a3da-444f-8d77-5463278fae1d", "r": "PART_OF", "t": "f4421d33-f625-47ae-af75-4c1980563196"}, {"s": "63a867f5-2d23-4fec-a991-125b4426db93", "r": "PART_OF", "t": "ccee0ec9-e9b8-4664-8e16-bb76d524f080"}, {"s": "63a867f5-2d23-4fec-a991-125b4426db93", "r": "STEMS_FROM", "t": "0889b785-32ba-440f-b45c-7d5c0d5ae6a3"}, {"s": "30b8403a-27a7-4bba-9e3a-ef9127ddd1ec", "r": "MEASURES", "t": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243"}, {"s": "30b8403a-27a7-4bba-9e3a-ef9127ddd1ec", "r": "MEASURES", "t": "3522ad20-db4a-495c-8397-cf35aca17cbb"}, {"s": "053bffc8-b74e-4ee9-b23a-111152e2d392", "r": "MEASURES", "t": "0e028631-92e4-4337-b213-8a1058bddc3f"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "AFFECTS", "t": "32704660-df31-4757-bfd7-8bd21f176d54"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "AFFECTS", "t": "3b3faa70-a643-46fb-a32e-1899f43aab5f"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "AFFECTS", "t": "3522ad20-db4a-495c-8397-cf35aca17cbb"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "AFFECTS", "t": "9a07923e-039d-4979-b871-fcdb94551e35"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "CAUSED_BY", "t": "197642d7-469e-4234-a578-876e9807bf3a"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "CAUSED_BY", "t": "048430fb-7560-46af-b934-dd76a945f08b"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "CAUSED_BY", "t": "8d7009e7-9c47-4868-8058-c1f0a0627bbd"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "CAUSED_BY", "t": "75eb0d03-5fb1-4d14-aeb8-6237e304413e"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "CAUSED_BY", "t": "dec8352e-b804-47da-ad66-85404980aa51"}, {"s": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243", "r": "HAS_VALUE", "t": "f99c42a1-61f6-4e44-9ad8-bba1ab14b0e7"}, {"s": "048430fb-7560-46af-b934-dd76a945f08b", "r": "AFFECTS", "t": "32704660-df31-4757-bfd7-8bd21f176d54"}, {"s": "048430fb-7560-46af-b934-dd76a945f08b", "r": "AFFECTS", "t": "c1017dd6-27e2-4d32-aeba-4133d33a6467"}, {"s": "048430fb-7560-46af-b934-dd76a945f08b", "r": "AFFECTS", "t": "3c7164aa-1554-4191-82b9-a517f39dd732"}, {"s": "048430fb-7560-46af-b934-dd76a945f08b", "r": "CAUSED_BY", "t": "3c7164aa-1554-4191-82b9-a517f39dd732"}, {"s": "048430fb-7560-46af-b934-dd76a945f08b", "r": "HAS_VALUE", "t": "a89b6f1e-c405-48c7-b6a1-d20c1132d57f"}, {"s": "01ea43c3-7f26-44ca-8b14-72fcb889747f", "r": "AFFECTS", "t": "9e5eebb2-6939-478f-bf9a-74e5984d2088"}, {"s": "01ea43c3-7f26-44ca-8b14-72fcb889747f", "r": "AFFECTS", "t": "9a07923e-039d-4979-b871-fcdb94551e35"}, {"s": "01ea43c3-7f26-44ca-8b14-72fcb889747f", "r": "CAUSED_BY", "t": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243"}, {"s": "01ea43c3-7f26-44ca-8b14-72fcb889747f", "r": "CAUSED_BY", "t": "5e7d6bf9-b3f9-4d63-9b4e-4868228a9a7b"}, {"s": "01ea43c3-7f26-44ca-8b14-72fcb889747f", "r": "CAUSED_BY", "t": "d4afe73b-c01a-462d-a316-ff1451495d52"}, {"s": "4a945647-173b-4f98-b119-3149dbd84bd2", "r": "AFFECTS", "t": "0e028631-92e4-4337-b213-8a1058bddc3f"}, {"s": "4a945647-173b-4f98-b119-3149dbd84bd2", "r": "AFFECTS", "t": "9e5eebb2-6939-478f-bf9a-74e5984d2088"}, {"s": "4a945647-173b-4f98-b119-3149dbd84bd2", "r": "CAUSED_BY", "t": "3522ad20-db4a-495c-8397-cf35aca17cbb"}, {"s": "4a945647-173b-4f98-b119-3149dbd84bd2", "r": "CAUSED_BY", "t": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243"}, {"s": "98446740-6f4a-4886-b1da-c5c5afb57c0e", "r": "AFFECTS", "t": "edcf072e-9b4b-471a-8ef2-372f20193fd1"}, {"s": "98446740-6f4a-4886-b1da-c5c5afb57c0e", "r": "AFFECTS", "t": "0e028631-92e4-4337-b213-8a1058bddc3f"}, {"s": "98446740-6f4a-4886-b1da-c5c5afb57c0e", "r": "AFFECTS", "t": "e4bd5979-388e-4d75-9491-2243c0f385d0"}, {"s": "98446740-6f4a-4886-b1da-c5c5afb57c0e", "r": "AFFECTS", "t": "9f031566-803e-4268-8aa7-82c45a35aee6"}, {"s": "98446740-6f4a-4886-b1da-c5c5afb57c0e", "r": "CAUSED_BY", "t": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243"}, {"s": "197642d7-469e-4234-a578-876e9807bf3a", "r": "AFFECTS", "t": "c1017dd6-27e2-4d32-aeba-4133d33a6467"}, {"s": "197642d7-469e-4234-a578-876e9807bf3a", "r": "AFFECTS", "t": "9a07923e-039d-4979-b871-fcdb94551e35"}, {"s": "197642d7-469e-4234-a578-876e9807bf3a", "r": "AFFECTS", "t": "3522ad20-db4a-495c-8397-cf35aca17cbb"}, {"s": "0cb016f0-9711-40d3-a8a7-cf468ac871ea", "r": "ADDRESSES", "t": "01ea43c3-7f26-44ca-8b14-72fcb889747f"}, {"s": "0cb016f0-9711-40d3-a8a7-cf468ac871ea", "r": "ADDRESSES", "t": "be19fa57-3f8b-4d2f-8e28-d5fbd015c243"}, {"s": "f9825491-f0b5-4574-b381-56e681996bc8", "r": "ADDRESSES", "t": "197642d7-469e-4234-a578-876e9807bf3a"}, {"s": "f9825491-f0b5-4574-b381-56e681996bc8", "r": "ADDRESSES", "t": "048430fb-7560-46af-b934-dd76a945f08b"}]}</script>
 <script>
 // Company map: Process-spine backbone + readable boxed nodes + zero-gravity problem satellites.
 // - Every node has its label cleanly inside its box (always visible, zero overlapping text).
@@ -296,16 +306,25 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
   let itemByKey = new Map();
   let itemsById = new Map();
   let drawEdges = [];
+  const expandedAnchors = new Set();
+  const MAX_VISIBLE_PROBS = 2;
 
   function measureBox(it) {
     const n = it.node;
-    if (it.isProb) {
-      const font = '500 10.5px', subFont = '600 9.5px', maxW = 152;
-      it.lines = wrap(n.name, font, maxW, 2);
+    if (it.isMore) {
+      const font = '700 10px';
+      it.lines = [it.label];
+      it.sub = '';
+      it.w = Math.max(54, Math.round(textWidth(it.label, font) + 20));
+      it.h = 20;
+      it.lh = 12;
+    } else if (it.isProb) {
+      const font = '500 10.5px', subFont = '600 9.5px', maxW = 156;
+      it.lines = wrap(n.name, font, maxW, 1);
       it.sub = n.amount ? clip(n.amount, subFont, maxW) : '';
       const contentW = Math.max(96, ...it.lines.map((l) => textWidth(l, font)), it.sub ? textWidth(it.sub, subFont) : 0);
-      it.w = Math.min(176, Math.round(contentW + 20));
-      it.h = 12 + it.lines.length * 13 + (it.sub ? 12 : 0);
+      it.w = Math.min(180, Math.round(contentW + 20));
+      it.h = 10 + it.lines.length * 13 + (it.sub ? 11 : 0);
       it.lh = 13;
     } else {
       const font = '600 11.5px', subFont = '400 10px';
@@ -322,15 +341,28 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 
   function makeItemSvg(it) {
     const n = it.node;
+    if (it.isMore) {
+      const g = el('g', {
+        class: `node prob-more${it.expanded ? ' expanded' : ''}`,
+        tabindex: 0, role: 'button', 'aria-label': it.label,
+      }, nodeLayer);
+      el('rect', { class: 'box', x: -it.w / 2, y: -it.h / 2, width: it.w, height: it.h, rx: 10 }, g);
+      el('text', { class: 'lbl', y: 3.5 }, g, it.label);
+      it.g = g;
+      g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleAnchor(it.anchorKey); } });
+      g.addEventListener('pointerenter', () => { if (!drag) setHover(it.anchorKey); });
+      g.addEventListener('pointerleave', () => { if (!drag) setHover(null); });
+      return;
+    }
     const prop = n.review === 'proposed' && D.mode === 'work' ? ' proposed' : '';
     const g = el('g', {
       class: `node ${n.type} sec-${it.sec}${prop}`,
       tabindex: 0, role: 'button', 'aria-label': n.name,
     }, nodeLayer);
     el('rect', { class: 'box', x: -it.w / 2, y: -it.h / 2, width: it.w, height: it.h, rx: it.isProb ? 6 : 8 }, g);
-    const startY = -it.h / 2 + (it.isProb ? 14 : 18);
+    const startY = -it.h / 2 + (it.isProb ? 13.5 : 18);
     it.lines.forEach((l, i) => el('text', { class: 'lbl', y: startY + i * it.lh }, g, l));
-    if (it.sub) el('text', { class: 'sub', y: it.h / 2 - (it.isProb ? 6 : 8) }, g, it.sub);
+    if (it.sub) el('text', { class: 'sub', y: it.h / 2 - (it.isProb ? 5 : 8) }, g, it.sub);
 
     // Compact badge on corner: step number for processes, ×N for multi-place problems
     if (it.sec === 'processes' && n.journey_step != null && n.journey_step !== '') {
@@ -352,20 +384,28 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
   function makeEdgeSvg(e) {
     const g = el('g', { class: `edge${e.weak ? ' weak' : ''}${e.tether ? ' tether' : ''}` }, edgeLayer);
     const ln = el('path', { class: 'ln' }, g);
+    if (!e.tether) ln.setAttribute('marker-end', 'url(#arrow)');
     const hit = el('path', { class: 'hit' }, g);
-    const lg = el('g', { class: `edge${e.tether ? ' tether' : ''}` }, labelLayer);
+    const lg = el('g', { class: `edge${e.weak ? ' weak' : ''}${e.tether ? ' tether' : ''}` }, labelLayer);
     const text = el('text', { 'dominant-baseline': 'central' }, lg, e.tether ? '' : e.label);
     e.g = g; e.ln = ln; e.hit = hit; e.lg = lg; e.text = text;
     for (const grp of [g, lg]) {
       grp.addEventListener('click', (ev) => { ev.stopPropagation(); if (!moved) select(e.id || e.a.id); });
-      grp.addEventListener('pointerenter', () => { if (!e.tether) lg.classList.add('on'); });
-      grp.addEventListener('pointerleave', () => lg.classList.toggle('on', isEdgeActive(e)));
+      grp.addEventListener('pointerenter', () => {
+        if (!e.tether) { lg.classList.add('on'); g.classList.add('on'); ln.setAttribute('marker-end', 'url(#arrow-on)'); }
+      });
+      grp.addEventListener('pointerleave', () => {
+        const active = isEdgeActive(e);
+        lg.classList.toggle('on', active);
+        g.classList.toggle('on', active);
+        if (!e.tether) ln.setAttribute('marker-end', active ? 'url(#arrow-on)' : 'url(#arrow)');
+      });
     }
   }
 
-  function border(it, x, y) {
+  function border(it, x, y, pad = 2) {
     const dx = x - it.x, dy = y - it.y;
-    const s = Math.min((it.w / 2 + 2) / Math.abs(dx || 1e-6), (it.h / 2 + 2) / Math.abs(dy || 1e-6));
+    const s = Math.min((it.w / 2 + pad) / Math.abs(dx || 1e-6), (it.h / 2 + pad) / Math.abs(dy || 1e-6));
     return [it.x + dx * s, it.y + dy * s];
   }
   function routeEdge(e) {
@@ -377,7 +417,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
       const bend = e.bend || 0;
       const mx = (a.x + b.x) / 2 - (dy / d) * bend, my = (a.y + b.y) / 2 + (dx / d) * bend;
-      e.q = [border(a, mx, my), [mx, my], border(b, mx, my)];
+      e.q = [border(a, mx, my, 2), [mx, my], border(b, mx, my, e.tether ? 2 : 5)];
     }
     const path = `M${e.q[0][0].toFixed(1)},${e.q[0][1].toFixed(1)} Q${e.q[1][0].toFixed(1)},${e.q[1][1].toFixed(1)} ${e.q[2][0].toFixed(1)},${e.q[2][1].toFixed(1)}`;
     e.ln.setAttribute('d', path);
@@ -444,6 +484,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
         }
       }
     } else {
+      const anchorMap = new Map(); // anchorKey -> [{ p, t, totalTargets }]
       for (const p of problemNodes) {
         const uniqueTargets = [];
         const seen = new Set();
@@ -454,27 +495,71 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
           for (const t of uniqueTargets) {
             const anchor = itemByKey.get(t.target);
             if (!anchor) continue;
-            const sat = {
-              key: `${p.id}@${anchor.key}`, id: p.id, node: p, sec: 'problems',
-              weight: uniqueTargets.length, isProb: true, anchorKey: anchor.key, multiCount: uniqueTargets.length, x: 0, y: 0,
-            };
-            register(sat);
-            drawEdges.push({ sKey: sat.key, tKey: anchor.key, a: sat, b: anchor, r: t.r, label: t.label, weak: false, tether: true, bend: 0 });
+            if (!anchorMap.has(anchor.key)) anchorMap.set(anchor.key, []);
+            anchorMap.get(anchor.key).push({ p, t, totalTargets: uniqueTargets.length });
           }
         }
       }
+      anchorMap.forEach((entries, anchorKey) => {
+        const anchor = itemByKey.get(anchorKey);
+        if (!anchor) return;
+        entries.sort((a, b) => problemRank(a.p, b.p));
+        const isExp = expandedAnchors.has(anchorKey);
+        const visible = isExp ? entries : entries.slice(0, MAX_VISIBLE_PROBS);
+        const hidden = isExp ? [] : entries.slice(MAX_VISIBLE_PROBS);
+        for (const { p, t, totalTargets } of visible) {
+          const sat = {
+            key: `${p.id}@${anchorKey}`, id: p.id, node: p, sec: 'problems',
+            weight: totalTargets, isProb: true, anchorKey, multiCount: totalTargets, x: 0, y: 0,
+          };
+          register(sat);
+          drawEdges.push({ sKey: sat.key, tKey: anchorKey, a: sat, b: anchor, r: t.r, label: t.label, weak: false, tether: true, bend: 0 });
+        }
+        if (hidden.length) {
+          const chip = {
+            key: `more@${anchorKey}`, id: `more@${anchorKey}`, node: anchor.node, sec: 'problems',
+            weight: hidden.length, isProb: true, isMore: true, expanded: false,
+            anchorKey, hiddenIds: new Set(hidden.map((h) => h.p.id)),
+            label: `+${hidden.length}`, x: 0, y: 0,
+          };
+          register(chip);
+          for (const { p } of hidden) {
+            if (!itemsById.has(p.id)) itemsById.set(p.id, []);
+            itemsById.get(p.id).push(chip);
+          }
+          drawEdges.push({ sKey: chip.key, tKey: anchorKey, a: chip, b: anchor, r: 'MORE', label: '', weak: false, tether: true, bend: 0 });
+        } else if (isExp && entries.length > MAX_VISIBLE_PROBS) {
+          const chip = {
+            key: `less@${anchorKey}`, id: `less@${anchorKey}`, node: anchor.node, sec: 'problems',
+            weight: 0, isProb: true, isMore: true, expanded: true,
+            anchorKey, hiddenIds: new Set(), label: '−', x: 0, y: 0,
+          };
+          register(chip);
+          drawEdges.push({ sKey: chip.key, tKey: anchorKey, a: chip, b: anchor, r: 'MORE', label: '', weak: false, tether: true, bend: 0 });
+        }
+      });
     }
 
     drawEdges.forEach(makeEdgeSvg);
     items.forEach(makeItemSvg);
   }
 
-  // ---------- layout: Process spine + zero-overlap stacked problem pills + entity bands ----------
+  function toggleAnchor(anchorKey) {
+    const oldAnchor = itemByKey.get(anchorKey);
+    const oldPos = oldAnchor ? { x: oldAnchor.x, y: oldAnchor.y } : null;
+    if (expandedAnchors.has(anchorKey)) expandedAnchors.delete(anchorKey);
+    else expandedAnchors.add(anchorKey);
+    const prevSel = lockedFocus?.id || null;
+    draw({ keepSelection: prevSel, preserveView: true, pinAnchor: oldPos ? { key: anchorKey, ...oldPos } : null });
+  }
+
+  // ---------- layout: Wide landscape Process-spine + capped problem chips + balanced horizontal bands ----------
   function layoutProcessBackbone() {
     const entItems = items.filter((it) => !it.isProb);
     const entEdges = drawEdges.filter((e) => !e.tether);
+    const strongEntEdges = entEdges.filter((e) => !e.weak);
 
-    // Group satellites by anchor first so we know exact stack heights for zero-overlap band placement
+    // Group satellites (pills + optional +N chip) by anchor so row spacing guarantees zero overlap
     const byAnchor = new Map();
     const freeProbs = [];
     for (const it of items) {
@@ -486,113 +571,196 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
         freeProbs.push(it);
       }
     }
-    byAnchor.forEach((sats) => sats.sort((a, b) => problemRank(a.node, b.node)));
+    byAnchor.forEach((sats) => sats.sort((a, b) => {
+      if (!!a.isMore !== !!b.isMore) return a.isMore ? 1 : -1;
+      return problemRank(a.node, b.node);
+    }));
     const stackH = (key) => {
       const sats = byAnchor.get(key) || [];
       if (!sats.length) return 0;
-      return 16 + sats.reduce((s, p) => s + p.h + 7, 0);
+      return 12 + sats.reduce((s, p) => s + p.h + 5, 0);
     };
+    const footprintW = (it) => Math.max(it.w, ...((byAnchor.get(it.key) || []).map((s) => s.w)));
 
-    // 1. Process spine at Y = 0, spaced cleanly wider than the widest process card
+    // 1. Process spine at Y = 0, spaced wide enough that every column clears the widest box + padding
     const procItems = entItems.filter((it) => it.sec === 'processes').sort((a, b) => {
       const na = a.node.journey_step != null && a.node.journey_step !== '' ? Number(a.node.journey_step) : 9999;
       const nb = b.node.journey_step != null && b.node.journey_step !== '' ? Number(b.node.journey_step) : 9999;
       return (na - nb) || a.node.name.localeCompare(b.node.name);
     });
     const hasSpine = procItems.length >= 2;
-    const STEP_GAP = 204;
-    const spineStart = -((procItems.length - 1) * STEP_GAP) / 2;
+    const COL_GAP = 216;
+    const spineStart = -((procItems.length - 1) * COL_GAP) / 2;
     const procX = new Map();
     let maxProcStack = 0;
     procItems.forEach((it, i) => {
-      it.x = spineStart + i * STEP_GAP;
+      it.x = spineStart + i * COL_GAP;
       it.y = 0;
       procX.set(it.key, it.x);
       maxProcStack = Math.max(maxProcStack, stackH(it.key));
     });
 
-    // 2. Band placement for People (above process + its problems) and Systems/Money (below process)
-    const peopleY = -(Math.max(150, maxProcStack + 115));
-    const sysY = 175;
-    const adjEnt = new Map(entItems.map((it) => [it.key, []]));
-    entEdges.forEach((e) => { adjEnt.get(e.a.key)?.push(e.b); adjEnt.get(e.b.key)?.push(e.a); });
+    // Build shared column grid aligned with the process spine (at least 6 wide columns for landscape balance)
+    const minCols = Math.max(procItems.length, 6);
+    const colXs = hasSpine
+      ? Array.from({ length: minCols }, (_, i) => {
+          const extra = minCols - procItems.length;
+          const leftPad = Math.floor(extra / 2);
+          return spineStart + (i - leftPad) * COL_GAP;
+        })
+      : Array.from({ length: minCols }, (_, i) => (i - (minCols - 1) / 2) * COL_GAP);
 
-    const placeBand = (bandItems, baseY, direction) => {
-      if (!bandItems.length) return;
-      // Preferred X = average X of linked process steps (or spread evenly if unlinked)
-      bandItems.forEach((it, i) => {
-        const linkedProcs = (adjEnt.get(it.key) || []).filter((nb) => procX.has(nb.key));
-        if (hasSpine && linkedProcs.length) {
-          it.prefX = linkedProcs.reduce((s, p) => s + p.x, 0) / linkedProcs.length;
-        } else if (hasSpine) {
-          it.prefX = spineStart + ((i + 0.5) / bandItems.length) * Math.max(320, (procItems.length - 1) * STEP_GAP);
-        } else {
-          it.prefX = (i - (bandItems.length - 1) / 2) * 210;
-        }
-      });
-      bandItems.sort((a, b) => a.prefX - b.prefX || a.node.name.localeCompare(b.node.name));
-      // Sweep-line packing into rows when horizontal space gets tight (zero box overlaps guaranteed!)
-      const GAP_X = 24;
-      const rows = []; // each row tracks { rightEdge, items: [] }
-      for (const it of bandItems) {
-        const half = Math.max(it.w, ...((byAnchor.get(it.key) || []).map((s) => s.w))) / 2;
-        let chosen = null;
-        for (const row of rows) {
-          if (it.prefX - half >= row.rightEdge + GAP_X) { chosen = row; break; }
-        }
-        if (!chosen) {
-          chosen = { rightEdge: -Infinity, items: [], maxUp: 0, maxDown: 0 };
-          rows.push(chosen);
-        }
-        it.x = Math.max(it.prefX, chosen.rightEdge + GAP_X + half);
-        chosen.rightEdge = it.x + half;
-        chosen.items.push(it);
-        const st = stackH(it.key);
-        chosen.maxUp = Math.max(chosen.maxUp, it.h / 2 + (direction < 0 ? st : 0));
-        chosen.maxDown = Math.max(chosen.maxDown, it.h / 2 + (direction > 0 ? st : 0));
+    // 2. Column-aligned band packing: every node stays directly above/below its process step(s)
+    // instead of a hub step pushing later steps' systems across the entire canvas.
+    const peopleY = -(Math.max(120, maxProcStack + 86));
+    const sysY = 128;
+    const adjEnt = new Map(entItems.map((it) => [it.key, []]));
+    strongEntEdges.forEach((e) => { adjEnt.get(e.a.key)?.push(e.b); adjEnt.get(e.b.key)?.push(e.a); });
+    const adjAll = new Map(entItems.map((it) => [it.key, []]));
+    entEdges.forEach((e) => { adjAll.get(e.a.key)?.push(e.b); adjAll.get(e.b.key)?.push(e.a); });
+
+    const affinityOf = (it, i, total) => {
+      const strongNb = adjEnt.get(it.key) || [];
+      const linkedProcs = strongNb.filter((nb) => procX.has(nb.key));
+      if (hasSpine && linkedProcs.length) {
+        return { x: linkedProcs.reduce((s, p) => s + p.x, 0) / linkedProcs.length, span: linkedProcs.length, direct: true };
       }
-      // Assign Y per row, expanding away from the process spine
+      const weakProcs = (adjAll.get(it.key) || []).filter((nb) => procX.has(nb.key));
+      if (hasSpine && weakProcs.length) {
+        return { x: weakProcs.reduce((s, p) => s + p.x, 0) / weakProcs.length, span: weakProcs.length, direct: true };
+      }
+      // 2nd-hop affinity: average X of linked entities that touch a process
+      const hop2 = (adjEnt.get(it.key) || []).flatMap((nb) => (adjEnt.get(nb.key) || []).filter((p) => procX.has(p.key)));
+      if (hasSpine && hop2.length) {
+        return { x: hop2.reduce((s, p) => s + p.x, 0) / hop2.length, span: hop2.length + 10, direct: false };
+      }
+      const fallbackX = colXs[Math.min(colXs.length - 1, Math.floor((i / Math.max(1, total)) * colXs.length))];
+      return { x: fallbackX, span: 99, direct: false };
+    };
+
+    const nearestCol = (x) => {
+      let best = 0, bestD = Infinity;
+      for (let c = 0; c < colXs.length; c++) {
+        const d = Math.abs(colXs[c] - x);
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      return best;
+    };
+
+    const packRows = (groups, baseY, direction) => {
+      const GAP_Y = 26;
+      const rows = [];
+      for (const group of groups) {
+        if (!group.length) continue;
+        // Compute ideal column for each item in this group
+        const meta = group.map((it, i) => {
+          const aff = affinityOf(it, i, group.length);
+          return { it, prefX: aff.x, idealC: nearestCol(aff.x), span: aff.span, direct: aff.direct };
+        });
+        // Most specific items (directly linked to 1 step) get first pick of Row 0 in their own column
+        meta.sort((a, b) => (a.span - b.span) || (b.it.weight - a.it.weight) || a.it.node.name.localeCompare(b.it.node.name));
+
+        const gRows = []; // each: { used: Set<colIdx>, items: [] }
+        const ensureRow = (r) => { while (gRows.length <= r) gRows.push({ used: new Set(), items: [] }); return gRows[r]; };
+        const placed = new Set();
+
+        // Pass 1: give every column its #1 best-matching direct owner in Row 0 so no step gets displaced
+        for (const m of meta) {
+          if (!m.direct) continue;
+          const r0 = ensureRow(0);
+          if (!r0.used.has(m.idealC)) {
+            r0.used.add(m.idealC);
+            m.it.x = colXs[m.idealC];
+            r0.items.push(m.it);
+            placed.add(m.it);
+          }
+        }
+
+        // Pass 2: pack remaining items close to their ideal column (preferring <=1 col drift & low row count)
+        const rest = meta.filter((m) => !placed.has(m.it));
+        rest.sort((a, b) => (a.idealC - b.idealC) || (a.span - b.span) || a.it.node.name.localeCompare(b.it.node.name));
+        for (const m of rest) {
+          let chosen = null;
+          let bestScore = Infinity;
+          const maxTryRow = Math.max(gRows.length, 2);
+          for (let r = 0; r <= maxTryRow; r++) {
+            const row = gRows[r];
+            for (let c = 0; c < colXs.length; c++) {
+              if (row && row.used.has(c)) continue;
+              const drift = Math.abs(c - m.idealC);
+              // Keep directly-linked nodes tightly anchored under/adjacent to their process step (drift <= 1);
+              // unlinked / 2nd-hop items can fill wider rows nicely.
+              if (m.direct && drift > 1 && r < maxTryRow) continue;
+              const score = drift * 2.4 + r * 1.6 + (row ? 0 : 0.4);
+              if (score < bestScore) { bestScore = score; chosen = { r, c }; }
+            }
+          }
+          const row = ensureRow(chosen.r);
+          row.used.add(chosen.c);
+          m.it.x = colXs[chosen.c];
+          row.items.push(m.it);
+        }
+
+        for (const gr of gRows) {
+          if (!gr.items.length) continue;
+          let maxUp = 0, maxDown = 0, leftX = Infinity;
+          for (const it of gr.items) {
+            const st = stackH(it.key);
+            maxUp = Math.max(maxUp, it.h / 2 + (direction < 0 ? st : 0));
+            maxDown = Math.max(maxDown, it.h / 2 + (direction > 0 ? st : 0));
+            leftX = Math.min(leftX, it.x - footprintW(it) / 2);
+          }
+          rows.push({ items: gr.items, maxUp, maxDown, leftX });
+        }
+      }
       let curY = baseY;
       rows.forEach((row, idx) => {
         if (idx > 0) {
           const prev = rows[idx - 1];
-          curY += direction * (direction < 0 ? (prev.maxUp + row.maxDown + 34) : (prev.maxDown + row.maxUp + 34));
+          curY += direction * (direction < 0 ? (prev.maxUp + row.maxDown + GAP_Y) : (prev.maxDown + row.maxUp + GAP_Y));
         }
         row.items.forEach((it) => { it.y = curY; });
       });
+      return rows;
     };
 
     const peopleItems = entItems.filter((it) => it.sec === 'people');
-    const systemItems = entItems.filter((it) => it.sec === 'systems' || it.sec === 'money');
-    placeBand(peopleItems, peopleY, -1);
-    placeBand(systemItems, sysY, +1);
+    const coreSysMoney = entItems.filter((it) => (it.sec === 'systems' && it.node.type !== 'DataSource') || it.sec === 'money');
+    const dataSourceItems = entItems.filter((it) => it.sec === 'systems' && it.node.type === 'DataSource');
+
+    const peopleRows = packRows([peopleItems], peopleY, -1);
+    const sysRows = packRows([coreSysMoney, dataSourceItems], sysY, +1);
 
     if (hasSpine) {
       const d = procItems.map((it, i) => `${i === 0 ? 'M' : 'L'}${it.x.toFixed(1)},${it.y.toFixed(1)}`).join(' ');
       el('path', { class: 'spine-line', d }, bgLayer);
-      const leftX = spineStart - 115;
-      if (peopleItems.length) el('text', { class: 'band-lbl', x: leftX, y: peopleY + 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.people) || 'People');
-      el('text', { class: 'band-lbl', x: leftX, y: 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.processes) || 'Process');
-      if (systemItems.length) el('text', { class: 'band-lbl', x: leftX, y: sysY + 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.systems) || 'Systems');
+      const minLeft = Math.min(
+        spineStart - 105,
+        ...[...peopleRows, ...sysRows].map((r) => r.leftX),
+      );
+      const labelX = minLeft - 26;
+      if (peopleItems.length) el('text', { class: 'band-lbl', x: labelX, y: peopleY + 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.people) || 'People');
+      el('text', { class: 'band-lbl', x: labelX, y: 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.processes) || 'Process');
+      if (sysRows.length) el('text', { class: 'band-lbl', x: labelX, y: sysY + 4, 'text-anchor': 'end' }, bgLayer, (U.sections && U.sections.systems) || 'Systems');
     }
 
-    // 3. Stack zero-gravity problem pills cleanly beside their anchor (ZERO overlaps!)
+    // 3. Stack compact problem chips cleanly beside their anchor (ZERO overlaps!)
     byAnchor.forEach((sats, anchorKey) => {
       const a = itemByKey.get(anchorKey);
       if (!a) return;
       const goUp = a.sec === 'processes' || a.sec === 'people';
-      let cursor = a.y + (goUp ? -(a.h / 2 + 16) : (a.h / 2 + 16));
+      let cursor = a.y + (goUp ? -(a.h / 2 + 12) : (a.h / 2 + 12));
       for (const sat of sats) {
         sat.x = a.x;
         sat.y = goUp ? (cursor - sat.h / 2) : (cursor + sat.h / 2);
-        cursor += goUp ? -(sat.h + 7) : (sat.h + 7);
+        cursor += goUp ? -(sat.h + 5) : (sat.h + 5);
       }
     });
 
     // 4. Company-wide unattached problems neatly in a row at the bottom
     if (freeProbs.length) {
       const maxY = Math.max(sysY + 80, ...items.filter((x) => x.anchorKey || !x.isProb).map((x) => x.y + x.h / 2));
-      const rowY = maxY + 60;
+      const rowY = maxY + 52;
       const gap = 14;
       const totalW = freeProbs.reduce((s, p) => s + p.w, 0) + (freeProbs.length - 1) * gap;
       let cx = -totalW / 2;
@@ -681,6 +849,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
   stage.addEventListener('click', (ev) => {
     if (moved || ev.target.closest('#info') || ev.target.closest('#legend')) return;
     const it = items.find((x) => x.g.contains(ev.target));
+    if (it && it.isMore) { toggleAnchor(it.anchorKey); return; }
     select(it ? it.id : null);
   });
 
@@ -723,11 +892,11 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
   function paint() {
     const f = activeFocus();
     items.forEach((it) => {
-      const sameTarget = !!f && it.id === f.id;
-      const hit = !!f && (sameTarget || f.keys.has(it.key));
-      it.g.classList.toggle('dim', !!f && !hit);
-      it.g.classList.toggle('same-prob', sameTarget && it.isProb);
-      it.g.classList.toggle('sel', !!lockedFocus && lockedFocus.id === it.id);
+      const sameTarget = Boolean(f && (it.id === f.id || (it.isMore && it.hiddenIds && it.hiddenIds.has(f.id))));
+      const hit = Boolean(f && (sameTarget || f.keys.has(it.key)));
+      it.g.classList.toggle('dim', Boolean(f && !hit));
+      it.g.classList.toggle('same-prob', Boolean(sameTarget && it.isProb));
+      it.g.classList.toggle('sel', Boolean(lockedFocus && lockedFocus.id === it.id));
     });
     drawEdges.forEach((e) => {
       const on = !!f && f.edges.has(e);
@@ -735,7 +904,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
         g.classList.toggle('on', on);
         g.classList.toggle('dim', !!f && !on);
       }
-      e.ln.setAttribute('marker-end', on && !e.tether ? 'url(#arrow)' : '');
+      if (!e.tether) e.ln.setAttribute('marker-end', on ? 'url(#arrow-on)' : 'url(#arrow)');
     });
     drawSyncArcs();
   }
@@ -897,7 +1066,8 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
     $('loose').addEventListener('click', (ev) => { const b = ev.target.closest('[data-go]'); if (b) select(b.dataset.go); });
   }
 
-  function draw() {
+  function draw(opts = {}) {
+    const { keepSelection = null, preserveView = false, pinAnchor = null } = opts || {};
     sectioned = false;
     let baseEdges = everyEdge.filter((e) => !e.weak);
     if (!baseEdges.length) baseEdges = everyEdge;
@@ -908,15 +1078,27 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
     const problemNodes = linkedNodes.filter((n) => n.type === 'problem' && keepIds.has(n.id));
     const entityNodes = linkedNodes.filter((n) => n.type !== 'problem' && keepIds.has(n.id));
     const entSet = new Set(entityNodes.map((n) => n.id));
-    const entityEdges = baseEdges.filter((e) => entSet.has(e.s) && entSet.has(e.t));
+    const entityEdges = everyEdge.filter((e) => entSet.has(e.s) && entSet.has(e.t));
 
     buildScene(entityNodes, entityEdges, problemNodes, baseEdges);
     $('nothing').hidden = items.length > 0;
     if (items.length) layoutProcessBackbone();
     items.forEach(placeItem);
     drawEdges.forEach(routeEdge);
-    select(null);
-    fit();
+    select(keepSelection);
+    if (preserveView) {
+      if (pinAnchor) {
+        const next = itemByKey.get(pinAnchor.key);
+        if (next) {
+          view.x += (pinAnchor.x - next.x) * view.k;
+          view.y += (pinAnchor.y - next.y) * view.k;
+        }
+      }
+      touched = true;
+      apply();
+    } else if (!keepSelection) {
+      fit();
+    }
   }
 
   renderLegend();

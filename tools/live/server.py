@@ -567,7 +567,18 @@ class Live:
         try:
             from tools.workflow import GAP_TEXT, EngagementWorkflow
             from tools.render import LABELS
-            texts = GAP_TEXT[lang]
+            ask_en = {
+                'value': 'Walk me through the last concrete case: how much time or money did it take, and how often does it happen?',
+                'baseline': 'What would normal performance look like without this issue, so we have a baseline?',
+                'occurrence': 'What single concrete event should we count as one case here?',
+                'evidence': 'Which document, invoice, or data export can verify {kind} ({basis})?',
+                'problem_owner': 'Who at the client owns this issue day to day?',
+                'owner_second_hand': 'Can we confirm directly with {who} that they own this?',
+                'process_owner': 'Who runs this process step day to day?',
+                'affects': 'Which process step, department, or service does this hit?',
+                'influence': 'What is their role in decisions here (decider, user, blocker, or informant)?',
+            }
+            texts = {**GAP_TEXT[lang], **(ask_en if lang == 'en' else {})}
             lbl = LABELS.get(lang, LABELS['en'])
             with workspace.open_graph(self.client) as graph:
                 for gap in EngagementWorkflow(graph).gap_items():
@@ -583,7 +594,10 @@ class Live:
                         msg = raw.format(**words)
                     except KeyError:
                         continue
-                    label = f'{gap["name"]}: {msg}' if gap.get('name') else msg
+                    topic = re.sub(r'\s*\([^)]{14,}\)', '', str(gap.get('name') or '')).strip()
+                    if len(topic) > 58:
+                        topic = topic[:57].rstrip() + '…'
+                    label = f'{topic} — {msg}' if topic else msg
                     if label not in seen and self._norm_q(label) not in answered:
                         seen.add(label)
                         out.append({

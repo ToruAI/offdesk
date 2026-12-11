@@ -27,12 +27,18 @@ uv sync
 uv run python tools/live/server.py examples/demo-en --open
 ```
 
-That launches the local **FDE Live Screen** (`http://127.0.0.1:8471`) on the included English demo company (**Northstar Fabrication Inc.** — `examples/demo-en/`):
+That launches the local **FDE Live Screen** (`http://127.0.0.1:8471`) on the included English demo case (**Southwest Airlines — Dec 2022 Operations Case**, `examples/demo-en/`, built organically by our FDE agent from verbatim public-domain U.S. Senate hearing transcripts + real U.S. DOT BTS flight data):
 
 - **Agent workspace (center):** Multi-conversation chat backed by your local coding agent (`claude -p` or `agy -p`) connected to the client's Relate graph via stdio MCP, collapsible live reasoning/tool steps, Relate-grounded starter prompts, and a permanent **Open Questions carousel** with typed or voice-dictated answers that write proposals back into Relate.
-- **Company map & Process map tab:** Interactive, zero-build SVG company graph (process backbone, boxed nodes, zero-gravity duplicated problem satellites with synchronized multi-place highlighting), linear **Process Map** board derived directly from `journey_step` + `FEEDS`, ranked **Problems** with verified vs. unverified annual loss, and categorized **To Ask** gaps.
+- **Company map & Process map tab:** Interactive, zero-build SVG company graph (wide landscape column-aligned process backbone, directed arrows, boxed nodes, compact capped problem pills with expandable `+N` chips and synchronized multi-place highlighting), linear **Process Map** board derived directly from `journey_step` + `FEEDS`, ranked **Problems** with verified vs. unverified annual loss, and categorized **To Ask** gaps.
 - **Live transcript panel (right):** Real-time mic or call-audio capture (`getDisplayMedia` + mic mix) with ElevenLabs Scribe STT (optional — set your API key in Settings) and automatic open-question closing from live transcript analysis.
 - **EN / PL UI switch & Settings:** Switch interface language, agent CLI backend (`claude` / `agy`), model override, and live analysis interval directly from the sidebar gear button.
+
+### LLM Provider, Model & API Key Setup (for Judges)
+
+- **Zero API keys needed** to inspect the embedded Relate `1.6.0` store, run Cypher/Python queries, check gaps/losses/POC readiness, export `graph.yaml`, start the stdio MCP server, or open the offline interactive HTML map (`examples/demo-en/view/index.html`).
+- **Coding agent & skills (`/fde`, `/fde-poc`, `/fde-eval`) and Live UI chat:** Uses your local coding agent CLI — by default **Claude Code** (`claude`, Anthropic Claude Sonnet / Opus via `ANTHROPIC_API_KEY` or Claude subscription), or **Antigravity** (`agy`), or **Codex** (`OPENAI_API_KEY`). A ready-to-use `.mcp.json` at the repo root auto-connects the `fde` Relate MCP server to `examples/demo-en` as soon as you open the folder in Claude Code.
+- **Optional live speech-to-text (Live UI mic panel only):** Powered by **ElevenLabs Scribe** (`ELEVENLABS_API_KEY`). Set it in the Live UI Settings modal (saved locally to `~/.claude/.env`, `0600`) or export `ELEVENLABS_API_KEY=...` in your shell. Not required for chat, maps, or terminal skills.
 
 ### Prefer zero UI / pure CLI?
 
@@ -154,9 +160,12 @@ Or configure the same stdio command in Codex / Antigravity (`agy`) / any MCP hos
 
 ## Included Inspectable Relate Examples
 
-- **`examples/demo-en/` — Northstar Fabrication Inc. (English, recommended for judges):**
-  - 6-step `FEEDS`-connected order path (`RFQ Intake` → `Estimating` → `Proposal` → `Production` → `QA` → `Invoicing`), 3 people, 3 systems, 3 `DataSource`s, 4 grounded problems — including one confirmed, POC-ready bottleneck (**`$43,200–$76,800/yr`**), 2 prepared visit questions, and 20 open discovery gaps.
-  - Inspectable durable Relate store in `examples/demo-en/graph/`, read-only `examples/demo-en/graph.yaml`, and rendered `examples/demo-en/view/index.html` & `view/client.html`.
+- **`examples/demo-en/` — Southwest Airlines Dec 2022 Operations Case (English, recommended for judges — see [`examples/demo-en/README.md`](examples/demo-en/README.md)):**
+  - Built **100% organically by the FDE framework** from **unedited, public-domain U.S. Senate Commerce Committee Hearing transcripts** ([`S. Hrg. 118-487` / `CHRG-118shrg57391`](https://www.govinfo.gov/content/pkg/CHRG-118shrg57391/html/CHRG-118shrg57391.htm), Feb 9, 2023 — verbatim testimonies of SWAPA Pilots Union President Casey Murray, Southwest COO Andrew Watterson, Flyers' Rights President Paul Hudson, and live Senate cross-examination Q&A) independently verified against **real U.S. DOT Bureau of Transportation Statistics (BTS) Dec 2022 flight data** (`examples/demo-en/evidence/samples/bts_southwest_dec2022_daily_origin.csv` [1,284 rows] and `bts_dec2022_carrier_comparison.csv` [48 rows]).
+  - **57 Relate `1.6.0` nodes, 211 edges**, 0 quote failures across all 98 `SOURCED_FROM` + 105 domain links: 6-step `FEEDS`-connected operational backbone (`Schedule Planning & Point-to-Point Network` → `Winter Hub Ramp & De-icing Ops` → `Flight Dispatch & Irregular Ops Recovery` → `Crew Scheduling & Reassignment` → `Flight Execution & Crew Duty` → `Customer Rebooking, Baggage & Refunds`), real systems (`The Baker`, `SkySolver`, `Crew Scheduling Phone System`, `Crew Hotel Accommodation System`, `Early Indicator Operational Dashboard`, `Customer Rebooking, Refund & Baggage Portal`), and 6 operational problems.
+  - **2 POC-ready bottlenecks** with **BTS `data`-confirmed frequency** (`14,424` Carrier Code `A` cancellations = `86.4%` of `16,701` total vs `4.98%` peer storm average across United/Delta/American; `628–2,248` cancellations at DEN + MDW), while honestly keeping per-flight dollar unit cost (`$45k–$50k`) `stated`/`unverified` pending SEC 10-K / Finance audit.
+  - Demonstrates **executive vs. frontline contradictions & non-append-only evolution**: 1 disproven assumption (`verdict: artifact` — attributing the full `$820M` meltdown to weather, disproven by BTS cause codes showing only `13.3%` Weather `B` vs `86.4%` Carrier `A` and `2,397` Carrier / `0` Weather on Dec 29) and 1 retired workaround (`Manual phone-based crew reassignment workaround`, `review: rejected`), plus 5 gap-driven follow-up questions in `questions/2023-02-20-follow-up.md` and 22 open discovery gaps.
+  - Inspectable durable Relate `1.6.0` store in `examples/demo-en/graph/`, read-only `examples/demo-en/graph.yaml`, and rendered offline `examples/demo-en/view/index.html` & `view/client.html`.
 - **`examples/sample-client/` — Example Windows (Polish):**
   - Fictional Polish window-manufacturing workspace with computed annual loss (`120 000–270 000 PLN/yr`).
 

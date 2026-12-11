@@ -19,7 +19,7 @@ This skill is **agent-agnostic** (works in Claude Code, Codex, and Antigravity `
 
 ### 1. Inspect problems & readiness
 Query the graph for:
-- All non-rejected `problem` nodes, ranked by lower bound of annual loss (`inspect('losses')` or `EngagementWorkflow(graph).losses()`). Never multiply frequency by cost yourself; always use the code calculation.
+- All non-rejected `problem` nodes, ranked by lower bound of annual loss (`inspect('losses')` or `EngagementWorkflow(graph).annual_losses()`). Never multiply frequency by cost yourself; always use the code calculation.
 - POC readiness (`inspect('poc')` or `EngagementWorkflow(graph).poc_readiness()`): what is ready vs missing (`baseline`, confirmed `frequency`/`cost_per_occurrence`, `OWNS`, `DECIDES_ON`, system `access`).
 
 Present the top candidates concisely to the user with their annual loss (or `unknown`), readiness gaps, and affected processes. Let the user pick the target problem (or confirm the one they already named).

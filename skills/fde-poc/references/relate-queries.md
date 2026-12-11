@@ -33,7 +33,7 @@ from tools.workflow import EngagementWorkflow
 client = Path('<CLIENT_DIR>').resolve()
 with workspace.open_graph(client) as g:
     wf = EngagementWorkflow(g)
-    print(json.dumps({'losses': wf.losses(), 'poc': wf.poc_readiness()}, ensure_ascii=False, indent=2))
+    print(json.dumps({'losses': wf.annual_losses(), 'poc': wf.poc_readiness()}, ensure_ascii=False, indent=2))
 "
 ```
 
