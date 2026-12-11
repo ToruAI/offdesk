@@ -22,6 +22,8 @@
   <br><a href="https://www.youtube.com/watch?v=-GcO0KH9kS8"><b>▶ Watch the demo (1:50)</b></a>
 </p>
 
+https://github.com/user-attachments/assets/0f085a8a-32e0-4616-b356-0550fa2d5ffe
+
 ```bash
 # Python, with uv (https://docs.astral.sh/uv/)
 uvx offdesk demo
