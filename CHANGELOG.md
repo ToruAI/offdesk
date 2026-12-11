@@ -4,6 +4,8 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
 - Demo video (1:50) linked at the top of the README: https://www.youtube.com/watch?v=-GcO0KH9kS8.
@@ -24,6 +26,10 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 ### Removed
 
 - Pre-approved `git commit`/`git push` permissions from the repo's `.claude/settings.json`.
+
+### Fixed
+
+- The map's "in N places" label was hardcoded in Polish; it now follows the UI language.
 
 ## [0.1.0] - 2026-12-11
 
