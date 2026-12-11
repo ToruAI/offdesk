@@ -5,211 +5,185 @@
   </picture>
 </p>
 
-<p align="center"><b>Evidence-backed company graphs for forward deployed engineers</b></p>
-
 # offdesk
 
-> **Built for the Relate by Neo4j Hackathon 2026 (*"Context, Connected"*)**
+**Building is cheap now; a well-defined problem is not.** offdesk finds where a client loses money and why, in a [Relate](https://relatedb.ai/) graph with every number tied to the client's words, so you build one fix that pays.
 
-An open-source, zero-server workspace, CLI, MCP server, and coding-agent skill suite (`Claude Code`, `Codex`, `Antigravity agy`) that turns messy operational discovery into an **evidence-backed, queryable company graph on embedded [Relate by Neo4j](https://relatedb.ai/)**.
+```bash
+uvx offdesk demo     # or: npx offdesk demo   (needs uv: https://docs.astral.sh/uv/)
+```
+
+That copies a real case to `./offdesk-demo` and opens the live screen at `http://127.0.0.1:8470`: the company map, the process map, problems ranked by computed annual loss, and the open questions, all read straight from an embedded Relate graph. **No API key and no database server needed.** Only the agent chat needs a logged-in coding agent CLI ([details](#llm-provider-model-and-where-to-enter-your-key)).
+
+<p align="center"><img alt="offdesk live screen: agent chat answering from the Relate graph" src="assets/screenshots/agent-chat.png" width="900"></p>
+
+> Built for the **Relate by Neo4j Hackathon 2026**. Using a coding agent? It reads [`AGENTS.md`](AGENTS.md) first, which opens with a section for a fresh clone.
 
 ---
 
 ## Use case
 
-Forward Deployed Engineers (FDEs) — and founders diagnosing their own operations — spend weeks interviewing operators, reconciling conflicting executive vs. frontline claims, checking real data exports, and scoping Proofs of Concept. Flat Markdown notes and generic vector RAG break down here because:
+A **forward deployed engineer (FDE)** goes into a company, finds where it really loses money, and builds the fix. An in-house IT person can do the same for their own company. The first problem a client names is rarely the real one; the real one shows up after interviews, documents and walking one order from inquiry to invoice. That knowledge usually ends up scattered across notes, and agents working from those notes guess.
 
-- **Impact chains span multiple hops, not keywords:** A bottleneck (`problem`) affects specific `process` steps (`journey_step`, `FEEDS`), depends on specific `system`s and `DataSource`s, has a `person` who `OWNS` the workflow and another who `DECIDES_ON` budget, and carries separate `value` nodes (`frequency` × `cost_per_occurrence`) with independent verification status.
-- **Provenance must be enforced at write time:** Every claim, link, and numeric estimate in `offdesk` requires a `SOURCED_FROM` citation whose exact quote exists inside a graph-native `source` node's `body`. Spoken claims stay `stated / unverified`; numbers become `confirmed` only after independent document or data verification. Annual losses are always computed in code — never guessed or hand-multiplied.
-- **Models evolve, not just append:** Superseded workarounds are marked `review: rejected` and disproven assumptions are preserved with `verdict: artifact` rather than silently overwritten.
+Here the relationships are the point, and they span several hops. One chain from the demo (U.S. Senate hearing on the Southwest Airlines December 2022 meltdown, checked against U.S. DOT flight data):
+
+> The problem *Disconnected aircraft and crew scheduling systems* `AFFECTS` the steps *Flight Dispatch & Irregular Ops Recovery* and *Crew Scheduling & Reassignment*, is `CAUSED_BY` the systems *The Baker* and *SkySolver*, and is owned by the COO. Its frequency (14,424 carrier-caused cancellations) is **confirmed by BTS data**; the cost per cancelled flight ($45k–50k) is **our own estimate, still unverified**. Every claim is `SOURCED_FROM` verbatim testimony.
+
+So an agent can answer "which costly problem touches which step, in which system, and who decides?" by walking the graph, not by keyword search. Three rules make the numbers honest:
+
+- **No claim without a quote.** A write is rejected unless its `SOURCED_FROM` quote exists verbatim in the source node's body.
+- **Losses are computed, never typed in.** Annual loss = frequency × cost per occurrence, calculated in code, and it inherits the weakest evidence basis of its parts (`stated` < `estimate` < `document`/`data`).
+- **The model evolves instead of only growing.** Disproven assumptions keep `verdict: artifact`; retired workarounds keep `review: rejected`.
+
+<p align="center"><img alt="offdesk company map of the Southwest demo graph" src="assets/screenshots/company-map.png" width="900"></p>
 
 ---
 
 ## How it uses Relate
 
-- **Mode:** `directory` (`<client>/graph/`) — embedded in-process via `relate-db>=1.6.0` (zero database server, zero Docker, zero signup).
-- **Why directory mode:**
-  - **Git-committable durable snapshots + WAL:** Each company workspace is a self-contained repository whose `graph/` directory (snapshots, WAL, ontology metadata, `.relate.lock`) commits cleanly to Git (excluding transient `.relate.writer` leases) alongside a one-way human-readable `graph.yaml` diff.
-  - **Safe multi-tool access without a server:** Short-lived `read_only=True` snapshots power concurrent reads from the stdio MCP server (`tools/mcp`), offline HTML map renderer (`tools/render.py`), workflow gap analyzer (`tools/workflow.py`), and optional Live UI (`tools/live/`), while validated writes serialize atomically through `Graph`.
-  - **In-process hybrid search:** Optional local `BAAI/bge-m3` embeddings build a rebuildable Relate `VECTOR INDEX` (`<client>/.search/`) that seeds multi-hop graph traversals inside `AgentContext.get_context(query=...)`.
-- **What the graph models ([tools/ontology/ontology.yaml](tools/ontology/ontology.yaml)):**
-  - Registered via Relate's `CALL db.ontology.set($ontology)` preview with `NODE KEY` constraints.
-  - **7 node types:** `Entity` (`company`, `department`, `person`, `process`, `system`, `service`, `metric`, `money_flow`), `DataSource`, `source`, `problem`, `value`, `solution`, `trial`.
-  - **Typed relations:** `FEEDS`, `USES`, `OWNS`, `DECIDES_ON`, `PART_OF`, `WORKS_IN`, `DELIVERS`, `MEASURES`, `FROM`, `TO`, `AFFECTS`, `CAUSED_BY`, `HAS_VALUE`, `SOURCED_FROM`, `STEMS_FROM`, `ADDRESSES`, `TESTS`.
+- **Mode:** Directory
+- **Path:** [`examples/demo-en/graph/`](examples/demo-en/graph/)
+- **Why this mode:** Each client engagement is its own git repository, so the graph lives as a directory next to the interviews and notes: no server at the client's site, committed together with the work, and every change reviewable as a diff through a deterministic `graph.yaml` export. One writer and several short-lived read-only readers (live screen, map, MCP server) work on the same store.
+- **What the graph models** ([`tools/ontology/ontology.yaml`](tools/ontology/ontology.yaml), stored in every client graph with `CALL db.ontology.set`):
+  - **The company:** `Entity` nodes (company, department, person, process, system, service, metric, money flow) and `DataSource`s; the order path as process steps linked by `FEEDS`; who `OWNS` a process and who `DECIDES_ON` its budget; which systems a step `USES`.
+  - **The problems:** each `problem` `AFFECTS` steps and is `CAUSED_BY` systems; separate `value` nodes (`HAS_VALUE`) hold frequency and cost per occurrence, each with its own basis and verification verdict.
+  - **The evidence:** `source` nodes hold the full sanitized interview, document or data text; every node and domain link carries a `SOURCED_FROM` quote checked against that text.
+  - **The build:** `solution` `ADDRESSES` a problem, `trial` `TESTS` a solution.
+
+Relate capabilities used, all visible in the code:
+
+1. **Embedded Python database** (`relate-db` 1.6): one `Graph` class ([`tools/ontology/graph/graph.py`](tools/ontology/graph/graph.py)) owns `relate.connect(path, read_only=...)`: a single writer for validated atomic writes, short-lived read-only connections for everything else.
+2. **Cypher everywhere:** two-hop neighbourhood reads, gap detection, POC readiness, process order from `journey_step` + `FEEDS`, computed losses.
+3. **`NODE KEY` constraints** on node identity, so agents and tools refer to one stable UUID per thing.
+4. **Ontology stored in the graph** (`db.ontology.set` / `db.ontology.get` preview), so any agent opening a store can read its schema.
+5. **Vector index + graph traversal** (optional): local `BAAI/bge-m3` embeddings in a Relate `VECTOR INDEX` (`<client>/.search/`, git-ignored) seed graph traversals in `get_context(query=...)`.
+6. **MCP over the embedded store** ([`tools/mcp/`](tools/mcp/)): 10 tools (`get_schema`, `find_nodes`, `get_context`, `get_sources`, `inspect`, `add_node`, `add_value`, `link_node`, `update_node`, `get_sc_ontology`) with 64 KiB read budgets and cursors over read-only snapshots.
 
 ---
 
 ## Where the data lives
 
-- **Inspectable persistent Relate `1.6.0` store:** [`examples/demo-en/graph/`](examples/demo-en/graph/) (57 nodes, 211 relationships, 0 quote failures across 98 `SOURCED_FROM` + 105 domain links — **Southwest Airlines Dec 2022 Operations Case**, see [`examples/demo-en/README.md`](examples/demo-en/README.md)).
-- **Real public-domain verification CSVs:**
-  - [`examples/demo-en/evidence/samples/bts_southwest_dec2022_daily_origin.csv`](examples/demo-en/evidence/samples/bts_southwest_dec2022_daily_origin.csv) (`1,284` rows, official U.S. DOT BTS Dec 20–31, 2022 Southwest flights)
-  - [`examples/demo-en/evidence/samples/bts_dec2022_carrier_comparison.csv`](examples/demo-en/evidence/samples/bts_dec2022_carrier_comparison.csv) (`48` rows, `WN` vs `UA`/`DL`/`AA` storm benchmark)
-- **Zero-server offline views & Git diff:** [`examples/demo-en/view/index.html`](examples/demo-en/view/index.html), [`examples/demo-en/view/client.html`](examples/demo-en/view/client.html), [`examples/demo-en/graph.yaml`](examples/demo-en/graph.yaml).
+- **Persistent Relate store:** [`examples/demo-en/graph/`](examples/demo-en/graph/): 57 nodes, 211 relationships, 6 problems (2 ready for a POC), 22 open discovery gaps, 0 quote failures. Case notes: [`examples/demo-en/README.md`](examples/demo-en/README.md).
+- **Readable copy for git review:** [`examples/demo-en/graph.yaml`](examples/demo-en/graph.yaml) (written by `offdesk export`, never read back).
+- **Offline views:** [`examples/demo-en/view/index.html`](examples/demo-en/view/index.html) (open in any browser, no server).
+- **Public-domain evidence:** BTS flight data in [`examples/demo-en/evidence/samples/`](examples/demo-en/evidence/samples/) (1,284 + 48 rows).
+- **Your own client:** `offdesk init ./my-company` creates `./my-company/graph/`; raw recordings and chats stay in the git-ignored `raw/`.
 
 ---
 
 ## Setup and run
 
-**Prerequisites:** Python **3.13+** and [`uv`](https://docs.astral.sh/uv/) (or Node 18+ for `npx offdesk`, which wraps `uvx offdesk`). No Docker, no database server, no frontend build step.
+**Needs:** Python 3.13+ and [`uv`](https://docs.astral.sh/uv/). `npx offdesk` also needs Node 18+ (it runs `uvx offdesk` for you). No Docker, no database server, no build step.
 
-### 1. Try it right now with the included demo (zero API keys required)
-
-**Option A — One-command install via PyPI or npm:**
+### From the published package
 
 ```bash
-uvx offdesk demo                  # copies demo to ./offdesk-demo & opens local UI (http://127.0.0.1:8471)
-# or via npm (wraps uvx offdesk):
-npx offdesk demo
+uvx offdesk demo                     # copy the demo to ./offdesk-demo and open the live screen
+uvx offdesk demo --no-open           # same, without opening a browser (headless machines, agents)
+uvx offdesk demo --copy-only         # only copy; then use the terminal commands below
+uvx offdesk render offdesk-demo --stage   # where the work stands and the next step
+uvx offdesk render offdesk-demo --check   # the 22 discovery gaps
+uvx offdesk render offdesk-demo           # write offdesk-demo/view/index.html (open it in a browser)
+uvx offdesk doctor                   # check Python, relate-db, agent CLIs and optional keys
 ```
 
-Prefer **pure CLI / zero server** (no browser server at all)?
+### From a clone
 
 ```bash
-uvx offdesk demo --copy-only      # copies demo to ./offdesk-demo without starting any server
-uvx offdesk render offdesk-demo --stage
-uvx offdesk render offdesk-demo --check
-uvx offdesk export offdesk-demo
-open offdesk-demo/view/index.html # self-contained offline interactive SVG Company Map & Process Map
-```
-
-**Option B — From a git clone:**
-
-```bash
-git clone https://github.com/ToruAI/offdesk.git
-cd offdesk
+git clone https://github.com/ToruAI/offdesk.git && cd offdesk
 uv sync
-
-# Zero-server CLI inspection & offline map (no API keys needed)
-uv run offdesk render examples/demo-en --stage
 uv run offdesk render examples/demo-en --check
-uv run offdesk render examples/demo-en
-open examples/demo-en/view/index.html
-
-# Or launch the optional local Live UI
-uv run offdesk live examples/demo-en --open
+uv run offdesk live examples/demo-en --open        # live screen on http://127.0.0.1:8470
+uv run python -m unittest discover -s tests        # 120 tests, no keys needed
 ```
 
-Check your environment anytime:
+The repo's `.mcp.json` already connects the `offdesk` MCP server to `examples/demo-en`, and `.claude/skills/` and `.agents/skills/` link the three skills, so opening the folder in Claude Code or Codex is enough.
 
-```bash
-uvx offdesk doctor                # or: uv run offdesk doctor
-```
-
----
-
-### 2. Start fresh on your own company (without the demo)
-
-Initialize an empty company workspace with a durable Relate `graph/` store in one command:
+### Start on your own company
 
 ```bash
 uvx offdesk init ./my-company --name "Acme Logistics" --lang en
+uvx offdesk install-skills --client ./my-company   # skills for claude / agy / codex + ./.mcp.json
 ```
 
-Then choose your workflow:
-- **Terminal-first with your coding agent:** run `uvx offdesk install-skills --client ./my-company`, open your coding agent (`claude`, `agy`, or `codex`), and type `/fde` — the agent interviews you in compact 3–4 question batches, writes grounded proposals into `./my-company/graph/`, checks discovery gaps, and renders `./my-company/view/index.html`.
-- **Interactive local UI (optional, great for live client calls):** run `uvx offdesk live ./my-company --open`.
+Then type `/offdesk` in your coding agent (it interviews you in short batches and writes proposals into `./my-company/graph/`), or run `uvx offdesk live ./my-company --open`.
+
+### LLM provider, model and where to enter your key
+
+offdesk calls no LLM API itself. The agent chat and the skills run on **your own coding agent CLI**:
+
+| What | Provider and model | Where a judge enters a key |
+|---|---|---|
+| Live screen chat and analysis, terminal skills (default) | **Anthropic** through [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`). Tested with Claude Opus 5.5 (high and medium effort), Claude Sonnet 5.5 and Claude Fable 5.2. The chat uses Claude Code's default model; transcript analysis uses `sonnet`. Override in **Settings ⚙ → Model** or with `FDE_LIVE_MODEL` / `FDE_LIVE_ANALYSIS_MODEL`. | Any one of: `export ANTHROPIC_API_KEY=...`; paste it in the live screen **Settings ⚙ → Anthropic API key** (saved to `~/.claude/.env`, mode `0600`, passed only to the `claude` process); or sign in once with `claude`. |
+| Live screen chat, alternative | **Google** through Antigravity (`agy`). Tested with Gemini 4 Neon (high). Pick it in **Settings ⚙ → Agent backend** or run `offdesk live CLIENT --agent agy`; model via `FDE_LIVE_AGY_MODEL`. | One-time Google account sign-in by running `agy`. It does **not** read `GEMINI_API_KEY`; without the sign-in the chat waits. |
+| Terminal skills and MCP only | **OpenAI** Codex (`codex`) can use the skills and the MCP server in the terminal. It is not a backend of the live screen chat. | Codex's own sign-in or `OPENAI_API_KEY`. |
+| Live transcription (optional) | **ElevenLabs** Scribe realtime. | `export ELEVENLABS_API_KEY=...` or **Settings ⚙ → ElevenLabs API key** (same local file). The browser only gets short-lived single-use tokens. |
+
+**Without any key** you still get: the Relate graph, Cypher/Python queries, the MCP server, maps, problems, gaps, stage and POC readiness, the YAML export and the test suite.
+
+**Semantic search** (optional, no key, runs locally): `uv sync --extra search`, then `uv run --extra search offdesk search examples/demo-en` builds the index. The first run downloads the pinned `BAAI/bge-m3` model (about 2.3 GB); on Linux, PyTorch may also pull several GB of CUDA libraries. Without the index, MCP queries fall back to literal matching and say so.
 
 ---
 
-### 3. Connect coding agents, skills & API keys (for Judges)
+## The three agent skills
 
-#### What works with ZERO API keys
-- Inspecting the embedded Relate `1.6.0` store (`examples/demo-en/graph/`), running Cypher/Python queries, checking discovery gaps (`--check`), stage & POC readiness (`--stage`), exporting `graph.yaml`, starting the stdio MCP server (`offdesk mcp`), building the local BGE-M3 vector index (`offdesk search`), opening the offline interactive HTML map (`view/index.html`), browsing the Company Map / Process Map / Problems / To Ask tabs in the Live UI, and running the full 120-test suite.
+Agent-agnostic skills in [`skills/`](skills/) (Claude Code, Codex, Antigravity):
 
-#### LLM Provider, Model & Where to Enter Your API Key
-Interactive AI chat (in the Live UI) and terminal agent skills (`/fde`, `/fde-poc`, `/fde-eval`) run through your local coding agent CLI:
+| Skill | What it does |
+|---|---|
+| [`/offdesk`](skills/offdesk/SKILL.md) | Discovery: first intake (`start`), gap-driven visit questions (`questions`), transcript or notes → graph proposals (`after-visit`), the live screen (`live`). |
+| [`/offdesk-poc`](skills/offdesk-poc/SKILL.md) | Ranks problems by computed loss and POC readiness, walks the impact chain, locks `POC_SPEC.md` (scope, KPI, definition of done) and builds a POC fitted to the company. |
+| [`/offdesk-eval`](skills/offdesk-eval/SKILL.md) | Audits a built POC against the graph on six evidence-backed dimensions, runs it, and gives a verdict citing Relate UUIDs. |
 
-| Feature | Provider & Default Model | Where a judge enters their key |
-|---|---|---|
-| **Interactive AI Chat & Skills** (default) | **Anthropic Claude** via [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) (`claude`, default model configured by Claude Code, e.g. `claude-sonnet-4-6`; override in Live UI **Settings ⚙** or `FDE_LIVE_MODEL`) | Export `ANTHROPIC_API_KEY=sk-ant-...` in your shell, **or** paste it into Live UI **Settings (⚙) → Anthropic API key** (saved locally to `~/.claude/.env` mode `0600`), **or** sign in via `claude`. |
-| **Alternative coding agent CLIs** | **Antigravity** (`agy`, pass `--agent agy` or pick in Settings ⚙) or **OpenAI Codex** (`codex`, `OPENAI_API_KEY`) | Standard CLI auth / env var for that agent. |
-| **Optional Live Voice Transcription** (Live UI mic/call panel only) | **ElevenLabs Realtime Scribe** | Export `ELEVENLABS_API_KEY=sk_...` in your shell **or** paste it into Live UI **Settings (⚙) → ElevenLabs API key** (saved locally to `~/.claude/.env` mode `0600`). Not needed for maps, chat, or terminal skills. |
-
-> Never commit API keys to Git. `offdesk` never logs keys or sends them to the browser (for ElevenLabs, the local server issues short-lived single-use STT tokens only).
-
-#### Install all 3 agent skills + `.mcp.json` in one command
-
-```bash
-# Auto-detects Claude Code, Antigravity (agy), and Codex; writes ./.mcp.json for your client folder
-uvx offdesk install-skills --client ./offdesk-demo
-
-# Or target a specific agent (--target claude|agy|codex|all)
-uvx offdesk install-skills --target claude --client ./my-company
-```
-
-*(If you cloned this repo directly, `.claude/skills/` and `.mcp.json` are already pre-wired to `examples/demo-en/` for Claude Code.)*
-
-| Skill | Path | What it does |
-|---|---|---|
-| **`/fde`** | [`skills/fde/SKILL.md`](skills/fde/SKILL.md) | Full headless or live discovery cycle: grouped intake (`start`), gap-driven visit questions (`questions`), grounded graph proposals (`after-visit`), verification, auto-closing answered questions, and optional `fde live`. |
-| **`/fde-poc`** | [`skills/fde-poc/SKILL.md`](skills/fde-poc/SKILL.md) | Queries `<client>/graph/` via Relate MCP or Python, ranks problems by computed annual loss & POC readiness, walks the multi-hop impact chain, locks `POC_SPEC.md`, and builds a company-fitted runnable POC + tests. |
-| **`/fde-eval`** | [`skills/fde-eval/SKILL.md`](skills/fde-eval/SKILL.md) | Independently audits a built POC in a fresh session against `<client>/graph/` across 6 evidence-backed dimensions, executes the POC/tests, and outputs a verdict citing Relate UUIDs and observed outputs. |
-
-#### Manual MCP server configuration (for any MCP host)
+MCP for any other host:
 
 ```json
-{
-  "mcpServers": {
-    "fde": {
-      "command": "uvx",
-      "args": ["offdesk", "mcp", "/ABS/PATH/TO/CLIENT"]
-    }
-  }
-}
+{ "mcpServers": { "offdesk": { "command": "uvx", "args": ["offdesk", "mcp", "/ABS/PATH/TO/CLIENT"] } } }
 ```
 
 ---
 
-## Included Inspectable Demo (`examples/demo-en/`)
+## Terms
 
-**Southwest Airlines — Dec 2022 Operations Case** ([`examples/demo-en/README.md`](examples/demo-en/README.md)):
-- Built **100% organically by the FDE framework** from **unedited, public-domain U.S. Senate Commerce Committee Hearing transcripts** ([`S. Hrg. 118-487` / `CHRG-118shrg57391`](https://www.govinfo.gov/content/pkg/CHRG-118shrg57391/html/CHRG-118shrg57391.htm), Feb 9, 2023 — verbatim testimonies of SWAPA Pilots Union President Casey Murray, Southwest COO Andrew Watterson, Flyers' Rights President Paul Hudson, and live Senate cross-examination Q&A) independently verified against **real U.S. DOT Bureau of Transportation Statistics (BTS) Dec 2022 flight data**.
-- **57 Relate `1.6.0` nodes, 211 edges**, 0 quote failures: 6-step `FEEDS`-connected operational backbone (`Schedule Planning & Point-to-Point Network` → `Winter Hub Ramp & De-icing Ops` → `Flight Dispatch & Irregular Ops Recovery` → `Crew Scheduling & Reassignment` → `Flight Execution & Crew Duty` → `Customer Rebooking, Baggage & Refunds`), real systems (`The Baker`, `SkySolver`, `Crew Scheduling Phone System`, `Early Indicator Operational Dashboard`, `Customer Rebooking, Refund & Baggage Portal`), and 6 operational problems.
-- **2 POC-ready bottlenecks** with **BTS `data`-confirmed frequency** (`14,424` Carrier Code `A` cancellations = `86.4%` of `16,701` total vs `4.98%` peer storm average across United/Delta/American; `628–2,248` cancellations at DEN + MDW), while honestly keeping per-flight dollar unit cost (`$45k–$50k`) `stated / unverified` pending Finance/10-K verification.
-- **Non-append-only model evolution:** 1 disproven assumption (`verdict: artifact` — attributing the full `$820M` meltdown to weather, disproven by BTS cause codes showing `13.3%` Weather `B` vs `86.4%` Carrier `A` and `2,397` Carrier / `0` Weather on Dec 29) and 1 retired workaround (`Manual phone-based crew reassignment workaround`, `review: rejected`), plus 5 follow-up questions (`questions/2023-02-20-follow-up.md`) and 22 open discovery gaps.
+- **FDE (forward deployed engineer):** an engineer who works inside the client's company to find the problem worth solving and build the fix.
+- **Gap / `WIDEN` gap:** something the graph does not know yet (a missing number, owner, verification), or a department nobody has asked about.
+- **Basis:** where a number comes from: `stated` (someone said it), `estimate` (our own derivation), `document` or `data`. Only `document`/`data` can become `confirmed`.
+- **Verdict:** `unverified`, `confirmed` (checked by someone other than its author) or `artifact` (disproven, excluded from ranking).
+- **POC readiness:** a problem has a valued range, an owner and access to data, so a trial can be judged on numbers.
+- **Steering Center:** our deployment platform (not public yet; clients use it). A POC that is accepted moves there. `tools/sc_sync.py` shares `Entity` and `DataSource` nodes with it, while discovery-only nodes stay marked `fde_only`.
 
 ---
 
-## Architecture & Relate Capabilities
+## Architecture
 
 ```text
-  Interviews / Transcripts / Documents / Data Exports
-                          │
-                          ▼
-        ┌───────────────────────────────────┐
-        │  Embedded Relate Directory Store  │  <client>/graph/
-        │  • db.ontology.set (preview)      │  • NODE KEY constraints
-        │  • Atomic validated writes        │  • Short-lived read_only=True
-        │  • SOURCED_FROM quote checks      │  • Optional BGE-M3 VECTOR INDEX
-        └────────┬─────────────────┬────────┘
-                 │                 │
-      ┌──────────▼──────┐   ┌──────▼─────────────────┐
-      │  Stdio MCP      │   │  Python Domain Layer   │
-      │  tools/mcp/     │   │  tools/ontology/       │
-      │  • find_nodes   │   │  • Graph, AgentContext │
-      │  • get_context  │   │  • EngagementWorkflow  │
-      │  • get_sources  │   │  • ValueNode.annual_   │
-      │  • inspect      │   │    loss (computed)     │
-      │  • add/link/    │   └──────┬───────────┬─────┘
-      │    update_node  │          │           │
-      └────────┬────────┘          ▼           ▼
-               │          tools/render.py  tools/live/
-               ▼          (zero-server     (optional Live UI:
-      Coding Agents        Company Map +    chat, carousel,
-      /fde · /fde-poc      Process Map +    mic/call STT,
-      /fde-eval            Problems/Gaps)   map & tabs)
+  Interviews / transcripts / documents / data exports
+                        │
+                        ▼
+      ┌───────────────────────────────────┐
+      │  Embedded Relate directory store  │  <client>/graph/
+      │  ontology in the graph, NODE KEY  │  one writer, read-only readers
+      │  SOURCED_FROM quote checks        │  optional VECTOR INDEX (.search/)
+      └────────┬─────────────────┬────────┘
+               │                 │
+     ┌─────────▼───────┐  ┌──────▼─────────────────┐
+     │  stdio MCP      │  │  Python domain layer   │
+     │  tools/mcp/     │  │  tools/ontology/,      │
+     │  10 tools       │  │  tools/workflow.py     │
+     └────────┬────────┘  └──────┬───────────┬─────┘
+              ▼                  ▼           ▼
+     Coding agents        tools/render.py  tools/live/
+     /offdesk, -poc,      offline map,     live screen: chat,
+     -eval                gaps, stage      questions, transcript
 ```
 
-1. **Embedded Python database (`relate-db>=1.6.0`):** `Graph` ([tools/ontology/graph/graph.py](tools/ontology/graph/graph.py)) owns `relate.connect(path, read_only=...)`, registers our ontology via `CALL db.ontology.set($ontology)`, and enforces `NODE KEY` uniqueness.
-2. **Bounded, agent-ready reads ([tools/ontology/context.py](tools/ontology/context.py), [tools/mcp/reads.py](tools/mcp/reads.py)):** Two-hop neighborhood selection (`get_context`) and full-source pagination (`get_sources`) with strict 64 KiB budgets, opaque continuation cursors, retained read-only snapshots, and actionable validation errors.
-3. **In-process hybrid vector + graph search ([tools/search.py](tools/search.py)):** Optional pinned `BAAI/bge-m3` embeddings (`uv sync --extra search`, `offdesk search CLIENT`) stored in a rebuildable Relate `VECTOR INDEX` (`<client>/.search/`).
-4. **Computed valuation & POC readiness ([tools/workflow.py](tools/workflow.py)):** Annual losses computed in code (`frequency × cost_per_occurrence`) inheriting the weakest evidence basis (`stated` vs. `document`/`data`); prioritized depth + `WIDEN` discovery gaps and POC readiness gates.
-5. **Steering Center schema boundary (`fde_only`):** `tools/sc_sync.py` and MCP `get_sc_ontology` separate shared `Entity`/`DataSource` nodes from FDE-only discovery overlays.
+- `tools/ontology/`: `Graph`, node and relation validation, `ontology.yaml`, `AgentContext` (bounded reads).
+- `tools/workflow.py`: gaps, computed losses, POC readiness, stage.
+- `tools/mcp/`, `tools/search.py`, `tools/render.py` + `tools/map/`, `tools/live/`, `tools/export.py`, `tools/sc_sync.py`.
+- `guidelines/`: the agent's handbook (visits, evidence and value, verification, POC). `templates/client/`: a new client workspace.
+- `offdesk/`: the CLI (`uvx offdesk`); the wheel bundles the framework. `npm/`: the `npx offdesk` launcher. `tests/`: 120 tests.
 
----
-
-## Programmatic Python API Example
+### Python API
 
 ```python
 from tools.ontology.context import AgentContext
@@ -219,55 +193,43 @@ from tools.workflow import EngagementWorkflow
 
 with Graph(database=':memory:', read_only=False) as graph:
     source = graph.add_node('Visit 1', TYPES.SOURCE, {
-        'kind': 'interview',
-        'date': '2026-12-01',
-        'provenance': 'Synthetic example',
-        'consent': True,
-        'body': 'Rework costs us 48000 USD per year.',
+        'kind': 'interview', 'date': '2026-12-01', 'provenance': 'Synthetic example',
+        'consent': True, 'body': 'Rework costs us 48000 USD per year.',
     })
     problem = graph.add_node('Manual rework', TYPES.PROBLEM, {
-        'baseline': 'Reported annual rework cost',
-        'unit_of_occurrence': 'rework order',
+        'baseline': 'Reported annual rework cost', 'unit_of_occurrence': 'rework order',
     }, source=source.id, quote='Rework costs us 48000 USD per year.')
     value = graph.add_value(problem.id, 'annual_loss', {
-        'low': 48000, 'high': 48000, 'unit': 'USD/year',
-        'basis': 'stated', 'author': 'Elena',
+        'low': 48000, 'high': 48000, 'unit': 'USD/year', 'basis': 'stated', 'author': 'Elena',
     }, source=source.id, quote='Rework costs us 48000 USD per year.')
 
     page = AgentContext(graph).get_context(nodes=[problem.id])
     assert value.id in {node['id'] for node in page['nodes']}
-    assert EngagementWorkflow(graph).gaps()  # Valid evidence still reports missing owner & verification.
+    assert EngagementWorkflow(graph).gaps()  # valid evidence still reports a missing owner and verification
 ```
 
----
-
-## CLI Reference & Tests
+### CLI
 
 ```bash
-offdesk demo [DIR] [--copy-only]      # copy English demo and open Live UI (or --copy-only for zero-server CLI)
-offdesk init DIR [--name N] [--lang]  # create a fresh company workspace with an empty Relate graph/ store
-offdesk install-skills [--client DIR] # install /fde, /fde-poc, /fde-eval (+ .mcp.json) for claude/agy/codex
-offdesk live CLIENT [--agent claude|agy] [--port 8471] [--open]
+offdesk demo [DIR] [--no-open|--copy-only]   # copy the demo; open the live screen unless told not to
+offdesk init DIR [--name N] [--lang en|pl]   # new company workspace with an empty Relate graph
+offdesk install-skills [--target auto|claude|agy|codex|all] [--client DIR]
+offdesk live CLIENT [--agent claude|agy] [--port 8470] [--open] [--background]
 offdesk render CLIENT [--check|--stage|--mode client|--lang en|pl]
-offdesk export CLIENT                 # write deterministic read-only graph.yaml
-offdesk mcp CLIENT                    # start stdio Relate MCP server
-offdesk search CLIENT                 # build optional BGE-M3 Relate vector index (requires search extra)
-offdesk doctor [--pl]                 # check Python, relate-db, agent CLI, and optional API keys
-offdesk path                          # print bundled framework path
-
-# Run the full test suite (from a git clone)
-uv run python -m unittest discover -s tests
+offdesk export CLIENT                        # deterministic read-only graph.yaml
+offdesk mcp CLIENT                           # stdio MCP server
+offdesk search CLIENT                        # optional BGE-M3 index (needs the search extra)
+offdesk doctor [--pl]
+offdesk path                                 # where the bundled framework lives
 ```
 
 ---
 
-## Prior Work, Third-Party Data & AI Use (Contest Disclosure)
+## Prior work, third-party data and AI use (contest disclosure)
 
-- **Prior work:** `offdesk` grew out of our internal FDE framework. Before the contest period (Nov 4–11, 2026) it was a Markdown-based workspace with agent guidelines, a map renderer, and an early live screen; those commits remain in Git history with their original dates. Everything built on Relate was created during the contest period (Nov 13 – Dec 11, 2026): the embedded Relate directory store and ontology, write-time provenance checks, stdio MCP server, hybrid vector search, graph-backed Company Map / Process Map & Live UI, `/fde-poc` and `/fde-eval` skills, the public-domain Southwest Airlines demo, and the `offdesk` PyPI/npm packages.
-- **AI use:** Practically all of the code in this repository was written with AI coding agents (Claude Code, Codex, and Antigravity), directed, reviewed, and tested by us; the guidelines and skills were written the same way and refined through test visits. At runtime the framework uses AI in three places: interactive agent chat runs on the user's/judge's own coding agent CLI (`Claude Code` or `Antigravity`), optional live transcription uses ElevenLabs Scribe, and optional semantic search uses the open `BAAI/bge-m3` embedding model running locally. The voice-over in our demo video was generated with ElevenLabs.
-- **Third-party data:** `examples/demo-en/` uses U.S. Senate Hearing `S. Hrg. 118-487` (`govinfo.gov`) and U.S. DOT BTS On-Time Reporting Carrier Performance data (`transtats.bts.gov`), both U.S. government works in the public domain.
+- **Prior work.** offdesk grew out of our internal FDE toolkit. Before the contest (Nov 4–11, 2026) it was a Markdown-based workspace with agent guidelines, a map renderer and an early live screen, with no database, no graph and no tests; those commits keep their original dates in this history. The repository was developed privately and published on Dec 11, 2026. Everything built on Relate was made during the contest period, from Nov 13, 2026: the embedded graph store and ontology, write-time quote checks, the MCP server, semantic search, the graph-backed live screen and maps, the `/offdesk-poc` and `/offdesk-eval` skills, the public-domain demo and the `offdesk` packages.
+- **AI use.** Practically all code was written with AI coding agents (Claude Code, Codex, Antigravity), directed, reviewed and tested by us; the guidelines and skills were written the same way and refined in real client visits. At runtime the framework uses AI in three places: agent chat on your own Claude Code or Antigravity CLI, optional ElevenLabs Scribe transcription, and the optional local `BAAI/bge-m3` embedding model. The demo video voice-over was generated with ElevenLabs.
+- **Third-party data.** `examples/demo-en/` uses the U.S. Senate hearing *S. Hrg. 118-487* ([govinfo.gov](https://www.govinfo.gov/content/pkg/CHRG-118shrg57391/html/CHRG-118shrg57391.htm)) and U.S. DOT BTS on-time performance data ([transtats.bts.gov](https://www.transtats.bts.gov/)), both U.S. government works in the public domain. Names of witnesses and senators come from that public congressional record.
+- **Security.** The live server binds to `127.0.0.1`, checks the `Host` header, requires a per-run token for writes and renders maps in sandboxed iframes. Keys are stored locally with mode `0600` and never logged or sent to the browser. Client data belongs in separate per-client repositories; only the public-domain demo lives here.
 
-## Tech Stack & Security Notes
-
-- **Core:** Python 3.13+, `uv`, embedded [Relate by Neo4j](https://relatedb.ai/) (`relate-db>=1.6.0`), `mcp` Python SDK, `PyYAML`, `certifi`, optional `sentence-transformers` (`BAAI/bge-m3`), vanilla HTML/CSS/ES modules + inline SVG (zero frontend build step).
-- **Security:** The local live server binds strictly to `127.0.0.1`, validates the `Host` header, requires a per-run CSRF token (`X-FDE-Token`) for writes, and renders maps/tabs inside sandboxed iframes. Raw recordings, transcripts, and client chats stay in gitignored `raw/`; API keys are stored locally (`0600`) and never logged or sent to the browser. Client workspaces belong in separate per-client repositories; only public-domain demo material lives in this repo.
+*Relate and Neo4j are trademarks of Neo4j, Inc. We use the names only to identify the product. offdesk is an independent open-source project by ToruAI (Apache-2.0) and is not endorsed by Neo4j.*

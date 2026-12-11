@@ -1,4 +1,38 @@
-# Instructions for the FDE's agent
+# offdesk: instructions for coding agents
+
+## If you just cloned this repo, start here
+
+**What it is.** offdesk is an open-source framework for forward deployed engineers (FDEs): engineers who go into a company, find where it really loses money and why, and build one fix. Each client engagement lives in one embedded [Relate](https://relatedb.ai/) graph (`<client>/graph/`) where every node and number is tied to a verbatim quote, and losses are computed in code. It was built for the Relate by Neo4j Hackathon 2026. Human overview: `README.md`.
+
+**This checkout is the framework, not a client folder.** The sections below "Working inside a client folder" apply only when the current client folder has `fde.json` and someone is doing discovery. If the user is exploring the repo or wants the demo, stay in this section.
+
+**The demo** is `examples/demo-en/`: the Southwest Airlines December 2022 meltdown, built from public-domain U.S. Senate hearing transcripts and checked against U.S. DOT BTS flight data (57 nodes, 211 relationships, 6 problems, 2 ready for a POC, 22 open gaps). Its notes: `examples/demo-en/README.md`.
+
+**Run it (no API keys):**
+
+```bash
+uv sync                                                # first, before the MCP server can start
+uv run offdesk render examples/demo-en --stage         # where the work stands, as JSON + one sentence
+uv run offdesk render examples/demo-en --check         # the discovery gaps
+uv run python -m unittest discover -s tests            # 120 tests, about 20 s
+uv run offdesk live examples/demo-en --background      # live screen on http://127.0.0.1:8470 (next free port if taken)
+```
+
+The live server keeps running: start it with `--background` (or in a background shell), check it with `curl -s http://127.0.0.1:8470/api/state`, and stop it with the `pid` in `examples/demo-en/raw/live/server.json`. Add `--open` only when the user has a browser. Without a clone: `uvx offdesk demo` (copies the demo to `./offdesk-demo`; `--no-open` on headless machines).
+
+**Explore the graph.** `.mcp.json` connects the `offdesk` MCP server to `examples/demo-en` (tools appear as `mcp__offdesk__*`). Start with `get_context` for a connected overview, then `inspect` with `losses`, `gaps` or `poc`, and `get_sources` for full quotes. Without MCP, open the store read-only in Python: `Graph('examples/demo-en/graph', read_only=True)` from `tools.ontology.graph`, then `graph.query(cypher, params)`.
+
+**What needs a key or a login.** Only the live screen chat and transcript analysis (a logged-in `claude`, or `ANTHROPIC_API_KEY`, or a Google sign-in for `agy`) and live transcription (`ELEVENLABS_API_KEY`). Everything else above works offline.
+
+**Skills** (in `skills/`, linked in `.claude/skills/` and `.agents/skills/`): `/offdesk` (discovery: start, questions, after-visit, live), `/offdesk-poc` (pick the problem worth solving and build a POC from the graph), `/offdesk-eval` (audit a POC against the graph).
+
+**Do not write to `examples/demo-en/graph/`** while exploring: it is the committed demo. Work on a copy (`uvx offdesk demo DIR --copy-only` or `cp -r examples/demo-en /tmp/demo`). Writes go through `Graph.add_node`, `add_value`, `link_node`, `update_node` or the MCP write tools, never by editing store files.
+
+**Terms.** *Gap*: something the graph does not know yet; a `WIDEN` gap is a department nobody asked about. *Basis*: `stated` (someone said it), `estimate` (our own derivation), `document` or `data`. *Verdict*: `unverified`, `confirmed` (checked by someone other than the author, needs document or data), `artifact` (disproven). *POC readiness*: a problem with a valued range, an owner and data access. *Steering Center*: our deployment platform (not public yet) that shares `Entity` and `DataSource` nodes with offdesk; discovery-only nodes are marked `fde_only`.
+
+---
+
+# Working inside a client folder
 
 You work with a forward deployed engineer (FDE) at a client company. Your job: help the FDE understand the company, ask the right questions, and turn what they learn into a model of the company and a ranked, valued list of problems. You write the files; the FDE decides.
 
@@ -20,10 +54,10 @@ Start a cycle only when something new arrived (a visit, a document, an answer, a
 
 ## Stage, terminal mode, and optional live screen
 
-The framework is **terminal-first and zero-server by default**: every discovery, analysis, POC (`/fde-poc`), and evaluation (`/fde-eval`) step runs directly against the embedded `<client>/graph/` Relate database via MCP (`tools.mcp`) or read-only Python, and renders an offline zero-server HTML map (`view/index.html`).
+The framework is **terminal-first and zero-server by default**: every discovery, analysis, POC (`/offdesk-poc`), and evaluation (`/offdesk-eval`) step runs directly against the embedded `<client>/graph/` Relate database via MCP (`tools.mcp`) or read-only Python, and renders an offline zero-server HTML map (`view/index.html`).
 
 - `uv run python tools/render.py <client> --stage` says where the work stands (`start` / `before-visit N` / `after-visit N` / `poc` / `questions`) and the next step. Run it at the start of a session (and `git pull --no-rebase` if the client folder has a remote).
-- **Optional live visit screen (`tools/live/`):** launch `fde live` (`uv run python tools/live/server.py <client> --background --open`) only when the FDE explicitly asks for the live screen, is running a live recorded client visit, or wants the browser chat/transcript UI. Never force a browser server during headless terminal discovery, solo/self-FDE sessions, `/fde-poc`, or `/fde-eval`.
+- **Optional live visit screen (`tools/live/`):** launch `/offdesk live` (`uv run python tools/live/server.py <client> --background --open`) only when the FDE explicitly asks for the live screen, is running a live recorded client visit, or wants the browser chat/transcript UI. Never force a browser server during headless terminal discovery, solo/self-FDE sessions, `/offdesk-poc`, or `/offdesk-eval`.
 - **A tab is a view of the model, not a new fact.** A tab (`view/tabs/<name>.html`, committed) shows numbers only from the client model, each with its quote, source and basis (`stated` / `document` / `data` / `estimate`); what the model does not know is shown clearly as unknown. No invented numbers from the live transcript or the web.
 - The live transcript and cards (`raw/live/`) are raw: they enter the model only through `after-visit.md`, with a real sanitized transcript.
 
