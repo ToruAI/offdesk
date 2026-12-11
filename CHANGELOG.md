@@ -13,6 +13,7 @@ First public release under the name **offdesk** (Apache-2.0). Version numbers re
 - `offdesk` Python package with one command: `uvx offdesk demo` (copies the English demo client and opens the live screen), `live`, `render`, `export`, `mcp`, `search`, `doctor`, `path` and `--version`. The framework files (tools, guidelines, skills, templates, examples) ship inside the wheel.
 - `offdesk` npm package (`npm/`): a thin launcher that runs `uvx offdesk` pinned to the same version and explains how to install uv when it is missing.
 - LICENSE (Apache 2.0) and NOTICE.
+- README section on prior work, AI use and third-party data (contest disclosure).
 
 - offdesk wordmark logo (`assets/logo/offdesk-dark.*` for dark backgrounds, `offdesk-light.*` for light; SVG outlined, PNG transparent): "fde" stands on a small desk.
 - English demo case `examples/demo-en/` ("Southwest Airlines — Dec 2022 Operations Case") built organically by the FDE framework from verbatim public-domain U.S. Senate Hearing transcripts (`S. Hrg. 118-487` / `CHRG-118shrg57391`) and independently verified against real U.S. DOT BTS Dec 2022 flight datasets (`evidence/samples/bts_southwest_dec2022_daily_origin.csv`, `bts_dec2022_carrier_comparison.csv`), with 57 Relate `1.6.0` nodes, 211 edges, 6-step `FEEDS`-connected operational spine, 6 real systems (`The Baker`, `SkySolver`, etc.), 6 operational problems (2 POC-ready with BTS `data`-confirmed frequency), non-append-only evolution (`verdict: artifact` + `review: rejected`), 5 follow-up questions, `README.md`, `graph.yaml`, and rendered EN views.
@@ -36,6 +37,7 @@ First public release under the name **offdesk** (Apache-2.0). Version numbers re
 
 ### Removed
 
+- The Polish sample client `examples/sample-client/`; the English demo `examples/demo-en/` is the working example.
 - Internal-only material (sales knowledge notes, internal skills) is not part of the public repository; the `krs` and `transcribe` skills are optional and used when installed.
 
 ### Fixed

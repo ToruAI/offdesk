@@ -186,8 +186,6 @@ Or configure the same stdio command in Codex / Antigravity (`agy`) / any MCP hos
   - **2 POC-ready bottlenecks** with **BTS `data`-confirmed frequency** (`14,424` Carrier Code `A` cancellations = `86.4%` of `16,701` total vs `4.98%` peer storm average across United/Delta/American; `628–2,248` cancellations at DEN + MDW), while honestly keeping per-flight dollar unit cost (`$45k–$50k`) `stated`/`unverified` pending SEC 10-K / Finance audit.
   - Demonstrates **executive vs. frontline contradictions & non-append-only evolution**: 1 disproven assumption (`verdict: artifact` — attributing the full `$820M` meltdown to weather, disproven by BTS cause codes showing only `13.3%` Weather `B` vs `86.4%` Carrier `A` and `2,397` Carrier / `0` Weather on Dec 29) and 1 retired workaround (`Manual phone-based crew reassignment workaround`, `review: rejected`), plus 5 gap-driven follow-up questions in `questions/2023-02-20-follow-up.md` and 22 open discovery gaps.
   - Inspectable durable Relate `1.6.0` store in `examples/demo-en/graph/`, read-only `examples/demo-en/graph.yaml`, and rendered offline `examples/demo-en/view/index.html` & `view/client.html`.
-- **`examples/sample-client/` — Example Windows (Polish):**
-  - Fictional Polish window-manufacturing workspace with computed annual loss (`120 000–270 000 PLN/yr`).
 
 ---
 
@@ -248,6 +246,14 @@ with Graph(database=':memory:', read_only=False) as graph:
 ```bash
 uv run python -m unittest discover -s tests
 ```
+
+---
+
+## Prior Work and AI Use (Contest Disclosure)
+
+- **Prior work.** offdesk grew out of our internal FDE framework. Before the contest period (Nov 4–11, 2026) it was a Markdown-based workspace with agent guidelines, a map renderer and a first live screen; those commits are in the history with their original dates. Everything built on Relate was built during the contest period, from Nov 13, 2026 onwards: the embedded graph store and ontology, write-time provenance checks, the MCP server, semantic search, the graph-backed live screen and maps, the English demo on public-domain data, and the `offdesk` packages.
+- **AI use.** We used AI coding agents (Claude Code, Codex, Antigravity) throughout development. People designed and reviewed every change and are responsible for the result.
+- **Third-party data.** The demo uses U.S. Senate hearing transcripts (govinfo.gov) and U.S. DOT BTS flight data, both U.S. government works in the public domain.
 
 ---
 

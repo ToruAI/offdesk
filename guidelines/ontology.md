@@ -24,7 +24,7 @@ All nodes start with `review: proposed`. Use `update_node` for FDE review (`appr
 
 Initialize a client graph through the API when you have real evidence to record. Don't commit empty codec files or create a parallel model tree. Use short-lived `Graph(path, read_only=True)` connections for existing stores. An absent store can be represented by disposable `Graph()` for a start/read operation; a corrupt existing store must surface an error.
 
-Close the writer before committing the complete `graph/` directory. Ignore only the transient writer lease `.relate.writer`; never the write-ahead log (WAL), the `.relate.lock` role markers, or other persistence files: a clone without them cannot be opened. Don't hand-edit Relate's storage files. `examples/sample-client/` ("Example Windows", fictional) is a working graph with its `graph.yaml` export; read it as an example, never copy its people or quotes into a client graph.
+Close the writer before committing the complete `graph/` directory. Ignore only the transient writer lease `.relate.writer`; never the write-ahead log (WAL), the `.relate.lock` role markers, or other persistence files: a clone without them cannot be opened. Don't hand-edit Relate's storage files. `examples/demo-en/` is a working graph with its `graph.yaml` export; read it as an example, never copy its people or quotes into a client graph.
 
 ## Public Python API
 

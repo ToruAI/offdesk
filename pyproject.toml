@@ -76,6 +76,5 @@ packages = ["offdesk"]
 "templates" = "offdesk/framework/templates"
 "assets" = "offdesk/framework/assets"
 "examples/demo-en" = "offdesk/framework/examples/demo-en"
-"examples/sample-client" = "offdesk/framework/examples/sample-client"
 "AGENTS.md" = "offdesk/framework/AGENTS.md"
 "CLAUDE.md" = "offdesk/framework/CLAUDE.md"
