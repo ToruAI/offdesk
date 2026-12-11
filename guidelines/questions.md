@@ -28,7 +28,7 @@ Goal of this visit: <one sentence: what we want to know after it>
 - closes when: <what answer fills the gap, e.g. "a number per week + who counts it">
 - gap: PROBLEM_UUID (powroty na poprawki) → baseline
 - why it matters: without the baseline we cannot say how much is lost
-- technique: <name from internal/knowledge, e.g. "commercial insight" / "liczba za przymiotnikiem">
+- technique: <name of the technique, e.g. "commercial insight" / "liczba za przymiotnikiem">
 - status: (after the visit) answered / partly / not asked
 
 ## Widen
@@ -53,4 +53,4 @@ Put the three questions that matter most first; a visit often ends early. If som
 - **Do not suggest the answer and do not pitch a solution** during diagnosis. "Is it about 20%?", "I heard that…", "you, Danuta or the owner?" are suggestions; "what share?", "who decides?" are questions. Check every question you write against this before saving.
 - **Check identity.** When someone names a person, system or report, ask enough to be sure it is the same one we already have ("the Excel Paweł keeps — is that the returns sheet?"). Two names for one thing is a common error in the model.
 
-For more techniques and phrasings: grep `internal/knowledge/challenger/` for the situation (e.g. "dlaczego teraz", "wątpliwość", "decydent", "pytania otwarte"). Name the technique in the question file so the FDE learns it.
+Name the technique in the question file so the FDE learns it.

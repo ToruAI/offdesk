@@ -4,16 +4,13 @@
       "Bash(uv run --script tools/doctor.py:*)",
       "Bash(uv run python:*)",
       "Bash(uv run --project /*/framework python *)",
-      "Bash(uv run --script internal/skills/transcribe/transcribe.py:*)",
-      "Bash(python3 internal/skills/krs/scripts/:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(git pull:*)",
-      "Bash(git push)",
-      "Bash(uv run --with playwright python internal/skills/krs/scripts/:*)"
+      "Bash(git push)"
     ]
   }
 }

@@ -19,7 +19,7 @@ Find the client folder: the current directory if it has `fde.json`; otherwise as
   4. Continue with the step the stage names (`start` → `start.md`; `before-visit` → question file; `after-visit` → `after-visit.md`; `poc` → `poc.md`; `questions` → `questions.md`).
   Stop the screen: `kill <pid>` with the pid from `<client>/raw/live/server.json`.
 - **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/demo-en/` ("Southwest Airlines — Dec 2022 Operations Case", built from public-domain U.S. Senate hearing transcripts + U.S. DOT BTS data) is a working example graph with its `graph.yaml` export, not a template.
-- **fde after-visit** → `<root>/guidelines/after-visit.md` (transcription: the `transcribe` skill).
+- **fde after-visit** → `<root>/guidelines/after-visit.md` (transcription: a `transcribe` skill, if installed).
 - **fde questions** → `<root>/guidelines/questions.md` (first visit: `<root>/guidelines/first-visit.md`).
 - **fde poc** → `<root>/guidelines/poc.md` (or run `/fde-poc` and `/fde-eval` directly from the terminal).
 - **show the map** → the "Company map" tab on the live screen (or refresh static HTML with `uv run python tools/render.py <client>` → `view/index.html`; client version: `--mode client` → `view/client.html`).

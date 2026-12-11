@@ -45,9 +45,9 @@ The framework is **terminal-first and zero-server by default**: every discovery,
 
 Types, relations and fields: `guidelines/ontology.md`. Companies, people, processes, systems and the like are `Entity` nodes with a `category`; the same `Entity` and `DataSource` nodes are shared with Steering Center (`tools.sc_sync`, MCP `get_sc_ontology`), so link problems to them instead of creating a second node. Authoring examples: `templates/nodes/README.md`. The only model store is `<client>/graph/`, a native Relate directory. Use `tools.ontology.graph.Graph` and enums from `tools.ontology.enums`; nodes have stable UUID `.id`, display `.name`, and `.properties`. Sources require full `body`, `kind`, `date`, `provenance`, and interview consent. Values use `HAS_VALUE`, not nested dictionaries; `baseline` and `unit_of_occurrence` stay on the problem. Never multiply frequency by cost yourself or store the product as `annual_loss`: code computes it (MCP `inspect` with `losses`). Read through short-lived `Graph(path, read_only=True)` contexts. No Markdown model loading, `--json` export, or legacy importer exists. `uv run python -m tools.export <client>` writes `<client>/graph.yaml`, a read-only YAML copy of all nodes (with source bodies) and relationships for Git review; nothing reads it back, so never edit it by hand. `examples/sample-client/` ("Example Windows", fictional) is a working example graph with its `graph.yaml`, not a template.
 
-## Sales knowledge (internal)
+## Sales technique
 
-When writing questions or reviewing how a conversation went, use `internal/knowledge/` (Challenger method notes). Search it with grep for the situation at hand; quote the technique you used in the question file. It helps an engineer ask like a good seller; it never replaces facts.
+When writing questions or reviewing how a conversation went, name the conversation technique you use (for example "commercial insight" from the Challenger method, or "a number instead of an adjective") in the question file. It helps an engineer ask like a good seller; it never replaces facts.
 
 ## relate
 
