@@ -2,7 +2,7 @@
 
   offdesk demo [DIR] [--copy-only]      copy the English demo to DIR (default ./offdesk-demo) and open the live screen
   offdesk init DIR [--name N] [--lang]  initialize a new company workspace with an empty Relate graph/ store
-  offdesk install-skills [OPTIONS]      install /fde, /fde-poc, /fde-eval skills (+ optional .mcp.json) for your agent
+  offdesk install-skills [OPTIONS]      install /offdesk, /offdesk-poc, /offdesk-eval skills (+ optional .mcp.json) for your agent
   offdesk live CLIENT [...]             live screen for a client folder (tools/live/server.py)
   offdesk render CLIENT [...]           offline HTML company map, --check, --stage (tools/render.py)
   offdesk export CLIENT                 read-only YAML export of the client graph
@@ -26,7 +26,7 @@ from . import __version__
 
 SCRIPTS = {'live': 'tools/live/server.py', 'render': 'tools/render.py', 'doctor': 'tools/doctor.py'}
 MODULES = {'export': 'tools.export', 'mcp': 'tools.mcp', 'search': 'tools.search'}
-SKILL_NAMES = ('fde', 'fde-poc', 'fde-eval')
+SKILL_NAMES = ('offdesk', 'offdesk-poc', 'offdesk-eval')
 
 
 def framework_dir() -> Path:
@@ -145,7 +145,7 @@ def _skill_targets(target: str, project: bool, home: Path, cwd: Path) -> list[tu
 
 def install_skills(fw: Path, args: list[str], *, home: Path | None = None, cwd: Path | None = None) -> None:
     p = argparse.ArgumentParser(prog='offdesk install-skills',
-                                description='Install /fde, /fde-poc, and /fde-eval skills into your coding agent.')
+                                description='Install /offdesk, /offdesk-poc, and /offdesk-eval skills into your coding agent.')
     p.add_argument('--target', choices=('auto', 'claude', 'agy', 'codex', 'all'), default='auto',
                    help='Which coding agent to install into (default: auto-detect)')
     p.add_argument('--project', action='store_true',
@@ -193,7 +193,7 @@ def install_skills(fw: Path, args: list[str], *, home: Path | None = None, cwd: 
                 entry = {'command': 'uv', 'args': ['run', '--directory', str(fw), 'python', '-m', 'tools.mcp', str(client_path)]}
             else:
                 entry = {'command': 'uvx', 'args': ['offdesk', 'mcp', str(client_path)]}
-            servers['fde'] = entry
+            servers['offdesk'] = entry
             existing['mcpServers'] = servers
             mcp_path.write_text(json.dumps(existing, indent=2) + '\n', encoding='utf-8')
             print(f'offdesk: wrote Relate MCP config for {client_path.name} -> {mcp_path}')

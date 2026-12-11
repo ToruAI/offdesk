@@ -1,27 +1,27 @@
 ---
-name: fde
-description: Forward deployed engineer work at a client company — "fde live" (check stage + launch the live screen for visits), "fde start" (new client interview, registry lookup, website, first map and questions), "fde after-visit" (recording or notes → transcript → graph proposals → review session → map), "fde questions" (gap-driven visit questions), or working in any client folder with fde.json.
+name: offdesk
+description: offdesk discovery for forward deployed engineers (FDEs) at a client company — "/offdesk live" (check stage + launch the live screen for visits), "/offdesk start" (new client interview, registry lookup, website, first map and questions), "/offdesk after-visit" (recording or notes → transcript → graph proposals → review session → map), "/offdesk questions" (gap-driven visit questions), or working in any client folder with fde.json. Also use when someone asks what offdesk is or how to run its demo.
 ---
 
-# FDE
+# offdesk
 
 The framework root is returned by `offdesk path` (or `uvx offdesk path`), or two folders above this file when running from a checkout (`readlink -f` on this skill's directory, then `../..`). Read `<root>/AGENTS.md` first and follow it; it holds the cycle and the rules. Open a guideline only when its step comes.
 
-Find the client folder: the current directory if it has `fde.json`; otherwise ask the FDE which client, and look in `<root>/clients/`, where `<root>` is `root` in `~/.config/toru/config.json` (default `~/ToruAI`).
+Find the client folder: the current directory if it has `fde.json`; otherwise ask the FDE which client folder to use (any folder containing `fde.json`). No client yet? Try the bundled demo (`offdesk demo`, or `examples/demo-en/` in a checkout) or create one with `offdesk init <dir>`.
 
 ## Commands
 
-- **fde live** — launch the interactive live screen for client discovery and visits. Use Python 3.13+ and project dependencies (`uv sync` once). Run these commands from `<root>`:
+- **/offdesk live** — launch the interactive live screen for client discovery and visits. Use Python 3.13+ and project dependencies (`uv sync` once). Run these commands from `<root>`:
   0. `uv run python tools/doctor.py` — setup check (`claude` or `agy` CLI, Python/uv, optional ElevenLabs key, ffmpeg, Chrome). If a line says `ERROR`, help fix it first; `WARN` lines can wait. Never print API keys.
   1. `uv run python tools/render.py <client> --stage` — one JSON line and one sentence: stage (`start`, `before-visit`, `after-visit`, `poc`, `questions`), visit number, next command. Share that summary with the FDE.
   2. `uv run python tools/live/server.py <client> --background --open` — starts the live screen detached (or reuses the running one), opens it in the browser and prints its link.
   3. Give the FDE the link (`http://localhost:<port>`) and note they can work on the page or stay in the terminal — both operate on the same Relate graph store.
   4. Continue with the step the stage names (`start` → `start.md`; `before-visit` → question file; `after-visit` → `after-visit.md`; `poc` → `poc.md`; `questions` → `questions.md`).
   Stop the screen: `kill <pid>` with the pid from `<client>/raw/live/server.json`.
-- **fde start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/demo-en/` ("Southwest Airlines — Dec 2022 Operations Case", built from public-domain U.S. Senate hearing transcripts + U.S. DOT BTS data) is a working example graph with its `graph.yaml` export, not a template.
-- **fde after-visit** → `<root>/guidelines/after-visit.md` (transcription: a `transcribe` skill, if installed).
-- **fde questions** → `<root>/guidelines/questions.md` (first visit: `<root>/guidelines/first-visit.md`).
-- **fde poc** → `<root>/guidelines/poc.md` (or run `/fde-poc` and `/fde-eval` directly from the terminal).
+- **/offdesk start** → `<root>/guidelines/start.md`. Copy `<root>/templates/client/` to the new client folder (remove `.gitkeep` files as folders fill). Author the native `<client>/graph/` store through `tools.ontology.graph.Graph`; see `<root>/templates/nodes/README.md`. `<root>/examples/demo-en/` ("Southwest Airlines — Dec 2022 Operations Case", built from public-domain U.S. Senate hearing transcripts + U.S. DOT BTS data) is a working example graph with its `graph.yaml` export, not a template.
+- **/offdesk after-visit** → `<root>/guidelines/after-visit.md` (transcription: a `transcribe` skill, if installed).
+- **/offdesk questions** → `<root>/guidelines/questions.md` (first visit: `<root>/guidelines/first-visit.md`).
+- **/offdesk poc** → `<root>/guidelines/poc.md` (or run `/offdesk-poc` and `/offdesk-eval` directly from the terminal).
 - **show the map** → the "Company map" tab on the live screen (or refresh static HTML with `uv run python tools/render.py <client>` → `view/index.html`; client version: `--mode client` → `view/client.html`).
 
 When the user invokes discovery commands purely from the terminal without asking for the live visit UI (including **solo / self-FDE sessions** where the agent acts as the FDE helping the user map their own or a target company), stay completely headless in the console:

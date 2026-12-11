@@ -92,7 +92,7 @@ def visit_files(client):
     return {'recordings': sorted(recordings), 'questions': sorted(questions)}
 
 
-def stage(client, lang='pl'):
+def stage(client, lang='en'):
     """Inspect the graph and filesystem visit artifacts without creating a store."""
     with open_graph(client) as graph:
         return EngagementWorkflow(graph).stage(lang=lang, **visit_files(client))

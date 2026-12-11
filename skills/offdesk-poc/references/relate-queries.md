@@ -1,6 +1,6 @@
 # Reading a Client's Relate Graph (MCP & Python CLI)
 
-Use **MCP** when the `fde` MCP server is connected to your agent; otherwise use **Python CLI** (`uv run --project <FRAMEWORK> python -c ...`). Both read the exact same native `<client>/graph/` Relate database.
+Use **MCP** when the `offdesk` MCP server is connected to your agent; otherwise use **Python CLI** (`uv run --project <FRAMEWORK> python -c ...`). Both read the exact same native `<client>/graph/` Relate database.
 
 ## Option A: MCP tools (`tools.mcp`)
 

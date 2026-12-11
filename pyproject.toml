@@ -17,7 +17,7 @@ classifiers = [
 dependencies = [
     "certifi>=2026.10.23",
     "mcp>=1.0,<2",
-    "relate-db>=1.6.0",
+    "relate-db>=1.6.0,<1.7",
     "pyyaml>=6.0",
 ]
 
@@ -45,7 +45,7 @@ pattern = "(?P<version>[^\\s]+)"
 exclude = ["**/__pycache__", "**/*.pyc", "**/raw/**", "**/.relate.writer", "**/.cypherlite.writer"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/.claude"]
+exclude = ["/.claude", "/.agents"]
 skip-excluded-dirs = true
 include = [
     "/offdesk",

@@ -32,14 +32,13 @@ Meetings there are no longer about accepting finished work. They are about new t
 
 ## Principles
 
-- **Soft where the work happens.** The model must be quick to change. This is a place for prototyping: something useful appears here and now, in the meeting. The working form is Markdown.
+- **Soft where the work happens.** The model must be quick to change. This is a place for prototyping: something useful appears here and now, in the meeting. The working form is an embedded Relate graph per client, committed to git with a readable `graph.yaml` export.
 - **Interoperable with Steering Center.** Steering Center uses a stricter form of the same knowledge. Moving from one to the other, in both directions, must be easy.
 - **Every number shows where it comes from.** Source, quote, and how sure we are. This does not change.
 - **The agent proposes, the person decides.** This does not change either.
 
 ## Open questions
 
-- Which part of the ontology is published with the framework and which part stays with ToruAI.
-- How the model is stored. A graph store with a Markdown form (Relate) is being evaluated on the branch `feat/relatedb`; nothing is decided.
+- Which part of the ontology is published with the framework and which part stays in Steering Center.
 - Whether a problem should also record who is waiting for it and when it counts as solved, so that it is clear when a prototype has closed it.
 - Problems and the description of the company live in one model for now.

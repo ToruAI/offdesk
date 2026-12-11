@@ -463,11 +463,11 @@ nodes:
   type: value
   name: cost_per_occurrence
   author: Casey — SWAPA Pilots Union President
-  basis: stated
+  basis: estimate
   high: 50000
   kind: cost_per_occurrence
   low: 45000
-  note: 'Derived by combining testimony-reported $820M pre-tax meltdown impact (SWAPA table; Forbes $825M) with BTS-verified 16,701 cancelled flights ($49,099/flight; conservative range $45,000–$50,000). Kept stated/unverified until SEC 10-K / internal finance ledger verifies direct per-flight cost breakdown (lost revenue vs refunds/reimbursements vs crew overtime). Computed Dec 2022 carrier-attributed loss: $649.08M–$721.20M.'
+  note: 'Derived by combining testimony-reported $820M pre-tax meltdown impact (SWAPA table; Forbes $825M) with BTS-verified 16,701 cancelled flights ($49,099/flight; conservative range $45,000–$50,000). Kept unverified until SEC 10-K / internal finance ledger verifies direct per-flight cost breakdown (lost revenue vs refunds/reimbursements vs crew overtime). Computed Dec 2022 carrier-attributed loss: $649.08M–$721.20M. Basis set to estimate: the per-flight figure is our own derivation, not a number anyone stated.'
   review: approved
   unit: USD / cancelled flight (implied $820M ÷ 16,701 BTS flights ≈ $49,099)
   verdict: unverified
@@ -475,11 +475,11 @@ nodes:
   type: value
   name: cost_per_occurrence
   author: Casey — SWAPA Pilots Union President
-  basis: stated
+  basis: estimate
   high: 50000
   kind: cost_per_occurrence
   low: 45000
-  note: 'Same conservative $45,000–$50,000 per cancelled flight unit cost derived from testimony-reported $820M total pre-tax impact ÷ 16,701 BTS flights ($49,099/flight). Kept stated/unverified pending SEC 10-K / station-level financial audit. Computed Dec 2022 DEN+MDW impact: $28.26M–$112.40M (1,613 Carrier A flights at DEN/MDW overlap with network Carrier A loss).'
+  note: 'Same conservative $45,000–$50,000 per cancelled flight unit cost derived from testimony-reported $820M total pre-tax impact ÷ 16,701 BTS flights ($49,099/flight). Kept unverified pending SEC 10-K / station-level financial audit. Computed Dec 2022 DEN+MDW impact: $28.26M–$112.40M (1,613 Carrier A flights at DEN/MDW overlap with network Carrier A loss). Basis set to estimate: the per-flight figure is our own derivation, not a number anyone stated.'
   review: approved
   unit: USD / cancelled flight (implied $820M ÷ 16,701 BTS flights ≈ $49,099)
   verdict: unverified

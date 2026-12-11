@@ -13,20 +13,20 @@ else:
 DATE_RE = re.compile(r'(\d{4}-\d{2}-\d{2})')
 STAGE_TEXT = {
     'pl': {
-        'start': ('Etap: start. Nowy klient: krótki wywiad (guidelines/start.md) — nazwa firmy, KRS lub NIP, strona, kto nas zaprosił i po co.', 'fde start'),
-        'after-visit': ('Etap: po wizycie {visit}. Jest nagranie bez transkrypcji ({files}): następny krok to transkrypcja, propozycje do modelu i sesja z FDE.', 'fde after-visit'),
-        'before-visit': ('Etap: przed wizytą {visit} ({date}). Pytania czekają w {file}; {focus}', 'fde questions'),
-        'poc': ('Etap: POC. Problem „{title}” spełnia warunki z guidelines/poc.md: następny krok to opis próby, którą klient przyjmie albo odrzuci na liczbach.', 'fde poc'),
-        'questions': ('Etap: między wizytami. Nie ma pytań na następną wizytę: następny krok to lista pytań (pogłębić i poszerzyć).', 'fde questions'),
+        'start': ('Etap: start. Nowy klient: krótki wywiad (guidelines/start.md) — nazwa firmy, KRS lub NIP, strona, kto nas zaprosił i po co.', '/offdesk start'),
+        'after-visit': ('Etap: po wizycie {visit}. Jest nagranie bez transkrypcji ({files}): następny krok to transkrypcja, propozycje do modelu i sesja z FDE.', '/offdesk after-visit'),
+        'before-visit': ('Etap: przed wizytą {visit} ({date}). Pytania czekają w {file}; {focus}', '/offdesk questions'),
+        'poc': ('Etap: POC. Problem „{title}” spełnia warunki z guidelines/poc.md: następny krok to opis próby, którą klient przyjmie albo odrzuci na liczbach.', '/offdesk poc'),
+        'questions': ('Etap: między wizytami. Nie ma pytań na następną wizytę: następny krok to lista pytań (pogłębić i poszerzyć).', '/offdesk questions'),
         'focus1': 'na pierwszej wizycie najważniejsza jest ścieżka jednego zamówienia (guidelines/first-visit.md).',
         'focusN': 'dopytaj o brakujące liczby i dokumenty, poszerz o działy, o które nikt nie pytał (guidelines/questions.md).',
     },
     'en': {
-        'start': ('Stage: start. New workspace: quick intake (guidelines/start.md) — company & website, role & key people, biggest suspected pain, and existing material.', 'fde start'),
-        'after-visit': ('Stage: after visit {visit}. A recording has no transcript yet ({files}): next is the transcript, model proposals and the session with the FDE.', 'fde after-visit'),
-        'before-visit': ('Stage: before visit {visit} ({date}). Questions wait in {file}; {focus}', 'fde questions'),
-        'poc': ('Stage: POC. Problem "{title}" meets guidelines/poc.md: next is a trial the client can accept or reject on numbers.', 'fde poc'),
-        'questions': ('Stage: between visits. No questions for the next visit yet: next is the question list (deepen and widen).', 'fde questions'),
+        'start': ('Stage: start. New workspace: quick intake (guidelines/start.md) — company & website, role & key people, biggest suspected pain, and existing material.', '/offdesk start'),
+        'after-visit': ('Stage: after visit {visit}. A recording has no transcript yet ({files}): next is the transcript, model proposals and the session with the FDE.', '/offdesk after-visit'),
+        'before-visit': ('Stage: before visit {visit} ({date}). Questions wait in {file}; {focus}', '/offdesk questions'),
+        'poc': ('Stage: POC. Problem "{title}" meets guidelines/poc.md: next is a trial the client can accept or reject on numbers.', '/offdesk poc'),
+        'questions': ('Stage: between visits. No questions for the next visit yet: next is the question list (deepen and widen).', '/offdesk questions'),
         'focus1': 'at the first visit the path of one order matters most (guidelines/first-visit.md).',
         'focusN': 'ask for missing numbers and documents, widen to departments nobody asked about (guidelines/questions.md).',
     },
@@ -135,7 +135,7 @@ class EngagementWorkflow:
                 out.append(readiness)
         return out
 
-    def stage(self, *, recordings=(), questions=(), lang='pl'):
+    def stage(self, *, recordings=(), questions=(), lang='en'):
         """Choose start > after-visit > before-visit > POC > questions, without filesystem I/O."""
         text = STAGE_TEXT.get(lang, STAGE_TEXT['en'])
         nodes = self._stage_nodes()

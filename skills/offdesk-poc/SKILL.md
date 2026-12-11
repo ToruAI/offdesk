@@ -1,13 +1,13 @@
 ---
-name: fde-poc
-description: Build a company-fitted Proof of Concept (POC) directly from a client's FDE Relate graph (`<client>/graph/`). Use when the user says "/fde-poc", "fde-poc", "build a POC", "design a POC", "pick a problem for POC", or wants an agent (Claude Code, Codex, Antigravity/agy) to read a client's Relate graph, clarify scope/KPI/DoD, and build a POC grounded in the company's real processes, systems, data sources, and quotes.
+name: offdesk-poc
+description: Build a company-fitted Proof of Concept (POC) directly from a client's FDE Relate graph (`<client>/graph/`). Use when the user says "/offdesk-poc", "offdesk-poc", "build a POC", "design a POC", "pick a problem for POC", or wants an agent (Claude Code, Codex, Antigravity/agy) to read a client's Relate graph, clarify scope/KPI/DoD, and build a POC grounded in the company's real processes, systems, data sources, and quotes.
 ---
 
 # FDE POC — Building from the Relate Graph
 
 Use the client's Relate graph (`<client>/graph/`) as the single source of truth to choose, design, and build a Proof of Concept that fits the real company — its actual workflows, people, systems, data formats, and constraints.
 
-This skill is **agent-agnostic** (works in Claude Code, Codex, and Antigravity `agy`). Read `<client>/graph/` through the `fde` MCP server when configured, or via short-lived read-only Python queries using `tools.ontology.graph.Graph` (see [references/relate-queries.md](references/relate-queries.md)).
+This skill is **agent-agnostic** (works in Claude Code, Codex, and Antigravity `agy`). Read `<client>/graph/` through the `offdesk` MCP server when configured, or via short-lived read-only Python queries using `tools.ontology.graph.Graph` (see [references/relate-queries.md](references/relate-queries.md)).
 
 ## Locate the client graph
 
@@ -45,7 +45,7 @@ Write a short `POC_SPEC.md` in the POC workspace capturing:
 - Client & target problem UUID (+ verbatim symptom quote)
 - Impact chain summary (processes, systems, `DataSource`s, owner, decider)
 - Scope (in / out), architecture choice, and real data contract
-- Measurable KPI, baseline, threshold, and automated/manual verification checks for `/fde-eval`
+- Measurable KPI, baseline, threshold, and automated/manual verification checks for `/offdesk-eval`
 - Explicit assumptions and open graph gaps
 
 ### 4. Build the POC fitted to the company
@@ -53,6 +53,6 @@ Write a short `POC_SPEC.md` in the POC workspace capturing:
 - Include runnable verification tests/scripts using realistic fixtures grounded in the client's quotes and `DataSource`s.
 - Keep PII rules intact: no real client surnames, emails, phones, or raw client secrets committed to git.
 
-### 5. Record proposals in Relate (optional) & run `/fde-eval`
+### 5. Record proposals in Relate (optional) & run `/offdesk-eval`
 - Only if the user wants the POC recorded back into `<client>/graph/`: create `solution` (`ADDRESSES` → problem) and `trial` (`TESTS` → solution) nodes with `review: proposed` and real `source` citations via MCP or `Graph.add_node`/`link_node`, then re-render and export (`tools/render.py`, `tools.export`). Never self-approve nodes or confirm values.
-- Next step: run **`/fde-eval`** against the built POC and `<client>/graph/` to verify problem-solution fit, operational fit, data grounding, and DoD before showing anything to the client.
+- Next step: run **`/offdesk-eval`** against the built POC and `<client>/graph/` to verify problem-solution fit, operational fit, data grounding, and DoD before showing anything to the client.

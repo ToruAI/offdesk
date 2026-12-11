@@ -44,11 +44,11 @@ class ReleaseTest(unittest.TestCase):
                 cwd=work,
             )
             for rel in ('.claude/skills', '.gemini/config/skills', '.codex/skills'):
-                for sk in ('fde', 'fde-poc', 'fde-eval'):
+                for sk in ('offdesk', 'offdesk-poc', 'offdesk-eval'):
                     self.assertTrue((fake_home / rel / sk / 'SKILL.md').is_file())
             mcp = json.loads((work / '.mcp.json').read_text(encoding='utf-8'))
-            self.assertIn('fde', mcp['mcpServers'])
-            self.assertIn(str(client.resolve()), mcp['mcpServers']['fde']['args'])
+            self.assertIn('offdesk', mcp['mcpServers'])
+            self.assertIn(str(client.resolve()), mcp['mcpServers']['offdesk']['args'])
 
 
 if __name__ == '__main__':

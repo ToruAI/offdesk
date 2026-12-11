@@ -140,12 +140,12 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.app.claude_help = '--permission-prompts'
         self.app.repo = self.client.parent
         tools = asyncio.run(create_server(self.client).list_tools())
-        expected_mcp = {f'mcp__fde__{tool.name}' for tool in tools}
+        expected_mcp = {f'mcp__offdesk__{tool.name}' for tool in tools}
         for client in (self.client, self.client / 'another client'):
             self.app.client = client
             cmd = self.app.chat_cmd({'session_id': 'test-session', 'started': False})
             config = json.loads(cmd[cmd.index('--mcp-config') + 1])
-            self.assertEqual(config, {'mcpServers': {'fde': {
+            self.assertEqual(config, {'mcpServers': {'offdesk': {
                 'command': sys.executable,
                 'args': ['-m', 'tools.mcp', str(client.resolve())],
                 'env': {'PYTHONPATH': str(server.FRAMEWORK)},
@@ -165,15 +165,15 @@ class WorkspaceLiveTests(unittest.TestCase):
         map_cmd = self.app.chat_cmd({'session_id': 'map-s', 'started': False}, scope='map')
         map_allowed = map_cmd[map_cmd.index('--allowedTools') + 1:map_cmd.index('--disallowedTools')]
         map_denied = map_cmd[map_cmd.index('--disallowedTools') + 1:map_cmd.index('--mcp-config')]
-        self.assertIn('mcp__fde__link_node', map_allowed)
-        self.assertNotIn('mcp__fde__add_node', map_allowed)
+        self.assertIn('mcp__offdesk__link_node', map_allowed)
+        self.assertNotIn('mcp__offdesk__add_node', map_allowed)
         self.assertIn('Edit', map_denied)
         self.assertIn('Bash(*render.py * --out*)', map_denied)
         tab_cmd = self.app.chat_cmd({'session_id': 'tab-s', 'started': False}, scope='tab-overview')
         tab_allowed = tab_cmd[tab_cmd.index('--allowedTools') + 1:tab_cmd.index('--disallowedTools')]
         tab_denied = tab_cmd[tab_cmd.index('--disallowedTools') + 1:tab_cmd.index('--mcp-config')]
         self.assertIn(f'Edit({self.app.client_rel()}/view/tabs/overview.html)', tab_allowed)
-        self.assertNotIn('mcp__fde__link_node', tab_allowed)
+        self.assertNotIn('mcp__offdesk__link_node', tab_allowed)
         self.assertIn('Bash(git *)', tab_denied)
         self.assertIn('Bash(*render.py * --out*)', tab_denied)
 
@@ -199,7 +199,7 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.assertIn('--safe-mode', cmd)
         self.assertNotIn('--mcp-config', cmd)
         self.assertNotIn('--allowedTools', cmd)
-        self.assertFalse(any('mcp__fde__' in arg for arg in cmd))
+        self.assertFalse(any('mcp__offdesk__' in arg for arg in cmd))
 
     def test_analysis_propagates_graph_errors_without_llm(self):
         self.app.claude = 'unused'
