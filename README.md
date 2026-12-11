@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/offdesk-dark.svg">
-    <img alt="offdesk" src="assets/logo/offdesk-light.svg" width="420">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo/offdesk-light.svg">
+    <img alt="offdesk" src="assets/logo/offdesk-dark.svg" width="420">
   </picture>
 </p>
 
