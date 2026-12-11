@@ -13,6 +13,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Changed
 
+- A loss computed from a frequency that is not per year (for example one outage) is labelled as not annualized instead of "per year" (`per_year: false` in `inspect` losses); the Southwest demo shows its December 2022 losses that way.
 - Skills renamed to `/offdesk`, `/offdesk-poc` and `/offdesk-eval`, and the MCP server to `offdesk` (tools appear as `mcp__offdesk__*`).
 - Everything a user sees defaults to English: live-screen errors and startup notes, stage sentences, map labels; Polish stays available through the language switch.
 - `relate-db` pinned below 1.7, so a new Relate release cannot break the published package.

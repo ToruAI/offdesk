@@ -719,7 +719,7 @@
     const jumpProcess = D.nodes.some((x) => x.category === 'process')
       ? `<button type="button" class="jump-btn" data-jump-process="${esc(n.id)}">${esc(U.show_on_process || 'Process map')}</button>` : '';
     $('info').innerHTML = `<button class="x" type="button" aria-label="${esc(U.close)}">×</button><h2>${esc(n.name)}</h2><small>${esc(type)}</small>`
-      + (n.amount ? `<p><small>${esc(U.value_kinds.annual_loss)}</small><br><span class="amount">${esc(n.amount)}</span></p>` : '')
+      + (n.amount ? `<p><small>${esc(n.amount_label || U.value_kinds.annual_loss)}</small><br><span class="amount">${esc(n.amount)}</span></p>` : '')
       + [...new Set([n.description, n.summary].filter(Boolean))].map((t) => `<p>${esc(t)}</p>`).join('')
       + (n.symptom ? `<blockquote>„${esc(n.symptom)}”</blockquote>` : '')
       + jumpProcess

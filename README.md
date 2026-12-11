@@ -62,7 +62,7 @@ Here the relationships are the point, and they span several hops. One chain from
 So an agent can answer "which costly problem touches which step, in which system, and who decides?" by walking the graph, not by keyword search. Three rules make the numbers honest:
 
 - **No claim without a quote.** A write is rejected unless its `SOURCED_FROM` quote exists verbatim in the source node's body.
-- **Losses are computed, never typed in.** Annual loss = frequency × cost per occurrence, calculated in code, and it inherits the weakest evidence basis of its parts (`estimate` < `stated` < `document`/`data`).
+- **Losses are computed, never typed in.** Annual loss = frequency per year × cost per occurrence, calculated in code (when a frequency counts one event instead of a year, the screen says the loss is not annualized), and it inherits the weakest evidence basis of its parts (`estimate` < `stated` < `document`/`data`).
 - **The model evolves instead of only growing.** Disproven assumptions keep `verdict: artifact`; retired workarounds keep `review: rejected`.
 
 <p align="center"><img alt="offdesk company map of the Southwest demo graph" src="assets/screenshots/company-map.png" width="900"></p>

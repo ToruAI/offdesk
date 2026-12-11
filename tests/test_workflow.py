@@ -213,3 +213,16 @@ class WorkflowTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LossPeriodTest(unittest.TestCase):
+    def test_frequency_without_year_is_not_an_annual_loss(self):
+        from tools.ontology.nodes.valuation import ValueNode
+        cost = {'id': 'c', 'low': 10, 'high': 20, 'unit': 'USD/order', 'basis': 'stated'}
+        yearly = ValueNode.annual_loss({'cost_per_occurrence': cost, 'frequency': {
+            'id': 'f', 'low': 5, 'high': 5, 'unit': 'orders/year', 'basis': 'data'}})
+        event = ValueNode.annual_loss({'cost_per_occurrence': cost, 'frequency': {
+            'id': 'f', 'low': 5, 'high': 5, 'unit': 'orders in the December 2022 outage', 'basis': 'data'}})
+        self.assertTrue(yearly['per_year'])
+        self.assertFalse(event['per_year'])
+        self.assertEqual((event['low'], event['high']), (50, 100))

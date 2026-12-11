@@ -1,4 +1,5 @@
 import math
+import re
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +11,7 @@ BASIS = {'stated', 'document', 'data', 'estimate'}
 WEAKEST_FIRST = ('estimate', 'stated', 'document', 'data')
 VERDICT = {'unverified', 'confirmed', 'artifact'}
 VALUE_KEYS = ('frequency', 'cost_per_occurrence', 'annual_loss', 'annual_gain')
+PER_YEAR = re.compile(r'year|annual|/\s*yr\b|\brok|rocz', re.IGNORECASE)
 
 
 def number(value):
@@ -159,7 +161,9 @@ class ValueNode(Node):
         if not all(cls.has_range(part) and part['low'] >= 0 and part.get('basis') in WEAKEST_FIRST for part in parts):
             return None
         frequency, cost = parts
-        # ponytail: trusts that frequency is per year, as evidence-and-value.md requires; units are free text.
+        # Units are free text: a frequency whose unit names no year is counted over some other period
+        # (one event, one month), so the product is a loss for that period, not an annual one.
+        per_year = bool(PER_YEAR.search(str(frequency.get('unit', ''))))
         return {
             'kind': 'annual_loss', 'low': frequency['low'] * cost['low'], 'high': frequency['high'] * cost['high'],
             'unit': f'{cost["unit"]} × {frequency["unit"]}',
@@ -167,6 +171,7 @@ class ValueNode(Node):
             'verdict': 'confirmed' if all(part.get('verdict') == 'confirmed' for part in parts) else 'unverified',
             'review': 'approved' if all(part.get('review') == 'approved' for part in parts) else 'proposed',
             'computed_from': [part['id'] for part in parts],
+            'per_year': per_year,
         }
 
     @classmethod

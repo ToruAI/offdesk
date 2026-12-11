@@ -46,7 +46,7 @@ LABELS = {
         'empty': 'Model jest pusty. Mapa pojawi się po pierwszych węzłach.', 'no_problems': 'Brak problemów.',
         'no_gaps': 'Brak luk.', 'loss_unknown': 'jeszcze nieznana', 'whole_company': 'Cała firma',
         'gaps_intro': 'Tego jeszcze nie wiemy. Agent układa z tego pytania na wizytę.',
-        'only': {'stated': 'z rozmowy', 'estimate': 'z szacunku agenta'}, 'none': 'nieznane', 'pending': 'w trakcie weryfikacji', 'per_year': 'rocznie',
+        'only': {'stated': 'z rozmowy', 'estimate': 'z szacunku agenta'}, 'none': 'nieznane', 'pending': 'w trakcie weryfikacji', 'per_year': 'rocznie', 'per_period': 'w liczonym okresie (częstość nie jest roczna)', 'period_loss': 'Strata, nie roczna',
         'annual_loss': 'Roczna strata', 'annual_gain': 'Możliwy zysk rocznie', 'frequency': 'Częstość',
         'cost_per_occurrence': 'Koszt jednego wystąpienia', 'baseline': 'Punkt odniesienia',
         'unit_of_occurrence': 'Jedno wystąpienie to', 'evidence': 'Skąd to wiemy',
@@ -98,7 +98,7 @@ LABELS = {
         'show_on_map': 'Show on graph', 'show_on_process': 'Process map',
         'empty': 'The model is empty. The map appears with the first nodes.', 'no_problems': 'No problems yet.',
         'no_gaps': 'No gaps.', 'loss_unknown': 'unknown', 'whole_company': 'Whole company',
-        'gaps_intro': 'What we do not know yet. The agent turns this into questions for the visit.', 'none': 'unknown', 'pending': 'being verified', 'per_year': 'per year',
+        'gaps_intro': 'What we do not know yet. The agent turns this into questions for the visit.', 'none': 'unknown', 'pending': 'being verified', 'per_year': 'per year', 'per_period': 'for the counted period (frequency is not per year)', 'period_loss': 'Loss, not annualized',
         'annual_loss': 'Annual loss', 'annual_gain': 'Possible annual gain', 'frequency': 'Frequency',
         'cost_per_occurrence': 'Cost per occurrence', 'baseline': 'Baseline',
         'unit_of_occurrence': 'One occurrence is', 'evidence': 'How we know',
@@ -149,7 +149,7 @@ def fmt(e, mode, L):
     amount = num(e['low']) if e['low'] == e['high'] else f'{num(e["low"])}–{num(e["high"])}'
     unit = str(e.get('unit', ''))
     if e.get('computed_from'):  # "PLN/visit × visits/year" reads as "PLN per year"
-        unit = f'{unit.replace("/", " ").split()[0]} {L["per_year"]}'
+        unit = f'{unit.replace("/", " ").split()[0]} {L["per_year"] if e.get("per_year", True) else L["per_period"]}'
     return f'{amount} {unit}'
 
 
@@ -216,6 +216,10 @@ def render(client, graph, mode, lang):
         loss = losses[problem]
         return f'<span class="amount">{esc(fmt(loss, mode, L))}</span>' if loss else f'<span class="muted">{L["loss_unknown"]}</span>'
 
+    def loss_label(problem):
+        loss = losses[problem]
+        return L['annual_loss'] if not loss or loss.get('per_year', True) else L['period_loss']
+
     def card(problem, rank):
         rows = ''
         for kind in VALUE_KEYS:
@@ -242,7 +246,7 @@ def render(client, graph, mode, lang):
         return (f'<article class="card" data-id="{esc(problem["id"])}">'
                 f'<h2><span class="prob-title"><span class="rank">#{rank}</span>'
                 f'<button type="button" data-node="{esc(problem["id"])}">{esc(problem["name"])}</button></span>'
-                f'<span class="{loss_cls}"><small>{L["annual_loss"]}</small>{amount(problem["id"])}</span></h2>'
+                f'<span class="{loss_cls}"><small>{loss_label(problem["id"])}</small>{amount(problem["id"])}</span></h2>'
                 f'{symptom}'
                 + (f'<div class="pill-row">{pills}</div>' if pills else '')
                 + actions
@@ -312,6 +316,7 @@ def render(client, graph, mode, lang):
             'journey_step': n.get('journey_step'), 'symptom': n.get('symptom', ''),
             'access': n.get('access', ''), 'influence': n.get('influence', ''), 'definition': n.get('definition', ''),
             'amount': fmt(loss, mode, L) if loss else None,
+            'amount_label': L['annual_loss'] if not loss or loss.get('per_year', True) else L['period_loss'],
             'loss_low': loss['low'] if loss else None,
             'sources': citations.get(i, []),
             'gaps': node_gaps.get(i, []),
