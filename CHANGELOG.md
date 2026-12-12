@@ -4,6 +4,12 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-12
+
+### Fixed
+
+- README screenshots and the demo GIF no longer ship inside the Python package: the download drops from 7.6 MB to 0.7 MB.
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixed

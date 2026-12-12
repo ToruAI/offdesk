@@ -1,6 +1,6 @@
 {
   "name": "offdesk",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Evidence-backed company graphs for forward deployed engineers, on Relate. Thin wrapper that runs the offdesk Python package through uvx.",
   "bin": { "offdesk": "bin/offdesk.js" },
   "files": ["bin/", "README.md"],

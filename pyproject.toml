@@ -45,7 +45,7 @@ pattern = "(?P<version>[^\\s]+)"
 exclude = ["**/__pycache__", "**/*.pyc", "**/raw/**", "**/.relate.writer", "**/.cypherlite.writer"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/.claude", "/.agents"]
+exclude = ["/.claude", "/.agents", "/assets/screenshots"]
 skip-excluded-dirs = true
 include = [
     "/offdesk",
@@ -74,7 +74,7 @@ packages = ["offdesk"]
 "guidelines" = "offdesk/framework/guidelines"
 "skills" = "offdesk/framework/skills"
 "templates" = "offdesk/framework/templates"
-"assets" = "offdesk/framework/assets"
+"assets/logo" = "offdesk/framework/assets/logo"
 "examples/demo-en" = "offdesk/framework/examples/demo-en"
 "AGENTS.md" = "offdesk/framework/AGENTS.md"
 "CLAUDE.md" = "offdesk/framework/CLAUDE.md"
