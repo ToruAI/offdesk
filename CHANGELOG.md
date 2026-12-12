@@ -4,7 +4,9 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
-### Changed
+## [0.2.1] - 2026-12-12
+
+### Fixed
 
 - Losses on the map, the process view and the problem ranking read as short amounts ($649–721M instead of 649 080 000–721 200 000 USD); the exact value stays in the problem details.
 
