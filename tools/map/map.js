@@ -107,7 +107,7 @@
     } else if (it.isProb) {
       const font = '500 10.5px', subFont = '600 9.5px', maxW = 156;
       it.lines = wrap(n.name, font, maxW, 1);
-      it.sub = n.amount ? clip(n.amount, subFont, maxW) : '';
+      it.sub = n.amount_short ? clip(n.amount_short, subFont, maxW) : '';
       const contentW = Math.max(96, ...it.lines.map((l) => textWidth(l, font)), it.sub ? textWidth(it.sub, subFont) : 0);
       it.w = Math.min(180, Math.round(contentW + 20));
       it.h = 10 + it.lines.length * 13 + (it.sub ? 11 : 0);

@@ -153,6 +153,40 @@ def fmt(e, mode, L):
     return f'{amount} {unit}'
 
 
+CURRENCY_SIGNS = {'USD': '$', 'EUR': '€', 'GBP': '£'}
+SCALES = {'en': ((1e9, 'B'), (1e6, 'M'), (1e3, 'k')), 'pl': ((1e9, ' mld'), (1e6, ' mln'), (1e3, ' tys.'))}
+
+
+def fmt_short(e, mode, L, lang):
+    """A loss for tight places such as map tiles: $649–721M. The exact value stays in fmt()."""
+    full = fmt(e, mode, L)
+    if full in (L['none'], L['pending']) or e['low'] < 0:
+        return full
+    lang = lang if lang in SCALES else 'en'
+
+    def scale(x):
+        # 999 600 rounds to 1M, not 1000k
+        return next(((size, mark) for size, mark in SCALES[lang] if float(f'{x:.3g}') >= size), (1, ''))
+
+    def num(x, size):
+        text = f'{float(f"{x / size:.3g}"):g}'
+        return text.replace('.', ',') if lang == 'pl' else text
+
+    (low_size, low_mark), (high_size, high_mark) = scale(e['low']), scale(e['high'])
+    if e['low'] and e['low'] / high_size >= 0.1:  # one shared scale reads best: $0.9–1.2M
+        low_size, low_mark = high_size, high_mark
+    low, high = num(e['low'], low_size), num(e['high'], high_size)
+    if low == high and low_mark == high_mark:
+        amount = f'{high}{high_mark}'
+    else:
+        amount = f'{low}{low_mark if low_mark != high_mark and e["low"] else ""}–{high}{high_mark}'
+    unit = (str(e.get('unit', '')).replace('/', ' ').split() or [''])[0]
+    sign = CURRENCY_SIGNS.get(unit)
+    amount = f'{sign}{amount}' if sign and lang == 'en' else f'{amount} {unit}'.strip()
+    # a one-off loss must not read as an annual one
+    return f'{amount}{"/rok" if lang == "pl" else "/yr"}' if e.get('computed_from') and e.get('per_year', True) else amount
+
+
 def render(client, graph, mode, lang):
     """Build presentation collections directly from graph queries; never export a model snapshot."""
     L = {**LABELS.get(lang, LABELS['en'])}
@@ -214,7 +248,7 @@ def render(client, graph, mode, lang):
 
     def amount(problem):
         loss = losses[problem]
-        return f'<span class="amount">{esc(fmt(loss, mode, L))}</span>' if loss else f'<span class="muted">{L["loss_unknown"]}</span>'
+        return f'<span class="amount" title="{esc(fmt(loss, mode, L))}">{esc(fmt_short(loss, mode, L, lang))}</span>' if loss else f'<span class="muted">{L["loss_unknown"]}</span>'
 
     def loss_label(problem):
         loss = losses[problem]
@@ -316,6 +350,7 @@ def render(client, graph, mode, lang):
             'journey_step': n.get('journey_step'), 'symptom': n.get('symptom', ''),
             'access': n.get('access', ''), 'influence': n.get('influence', ''), 'definition': n.get('definition', ''),
             'amount': fmt(loss, mode, L) if loss else None,
+            'amount_short': fmt_short(loss, mode, L, lang) if loss else None,
             'amount_label': L['annual_loss'] if not loss or loss.get('per_year', True) else L['period_loss'],
             'loss_low': loss['low'] if loss else None,
             'sources': citations.get(i, []),

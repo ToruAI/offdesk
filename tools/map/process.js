@@ -165,7 +165,7 @@
     const sols = solOf(p.id).length;
     const nq = (p.sources || []).length;
     const strong = p.loss_low != null || (adj.get(p.id)?.length || 0) >= 3 ? ' strong' : '';
-    return `<button type="button" class="p-pin${strong}${cls(p)}" data-ref="${esc(p.id)}">${p.amount ? `<span class="amt">${esc(p.amount)}</span>` : ''}<span class="what">${esc(p.name)}</span><span class="meta">${nq ? `<span>${esc(P.quotes || 'quotes')}: ${nq}</span>` : ''}${sols ? `<span class="idea">${esc(P.idea || 'solution')}</span>` : ''}</span></button>`;
+    return `<button type="button" class="p-pin${strong}${cls(p)}" data-ref="${esc(p.id)}">${p.amount ? `<span class="amt">${esc(p.amount_short)}</span>` : ''}<span class="what">${esc(p.name)}</span><span class="meta">${nq ? `<span>${esc(P.quotes || 'quotes')}: ${nq}</span>` : ''}${sols ? `<span class="idea">${esc(P.idea || 'solution')}</span>` : ''}</span></button>`;
   };
   cols.forEach((i) => {
     const items = problems.filter((p) => colOf(p) === i).sort(rankProb).map(pinHtml).join('');
@@ -224,7 +224,7 @@
     const score = p.loss_low ?? ((adj.get(p.id)?.length || 1) * 10);
     const st = nodeSteps.get(p.id) || [];
     const stepName = st.length ? steps[st[0]].name : '';
-    return `<button type="button" class="p-row" data-go="${esc(p.id)}"><span class="rk">${i + 1}</span><span class="nm">${esc(p.name)}</span><span class="amt${p.amount ? '' : ' none'}">${esc(p.amount || P.no_value || U.none)}</span><span class="p-meter"><i style="width:${Math.min(100, (score / maxScore) * 100).toFixed(1)}%"></i></span><span class="p-tags">${stepName ? `<span class="p-tag">${esc(stepName)}</span>` : ''}${p.sources?.length ? `<span class="p-tag">${esc(P.quotes || 'quotes')}: ${p.sources.length}</span>` : ''}</span></button>`;
+    return `<button type="button" class="p-row" data-go="${esc(p.id)}"><span class="rk">${i + 1}</span><span class="nm">${esc(p.name)}</span><span class="amt${p.amount ? '' : ' none'}">${esc(p.amount_short || P.no_value || U.none)}</span><span class="p-meter"><i style="width:${Math.min(100, (score / maxScore) * 100).toFixed(1)}%"></i></span><span class="p-tags">${stepName ? `<span class="p-tag">${esc(stepName)}</span>` : ''}${p.sources?.length ? `<span class="p-tag">${esc(P.quotes || 'quotes')}: ${p.sources.length}</span>` : ''}</span></button>`;
   }).join('')}</div>` : '';
   const solHtml = solutions.length ? `<div class="p-ledger"><h3>${esc(P.ideas || 'Solutions')}</h3><p class="sub">${esc(P.ideas_sub || '')}</p>${solutions.map((s, i) => {
     const targets = domain.filter((e) => e.r === 'ADDRESSES' && e.s === s.id).map((e) => byId.get(e.t)).filter(Boolean);
