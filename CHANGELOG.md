@@ -4,6 +4,10 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Changed
+
+- New demo video (1:59) and GIF at the top of the README: https://www.youtube.com/watch?v=hBcfSjxa1Dg. The README also says which voices in it are AI-generated.
+
 ## [0.2.2] - 2026-12-12
 
 ### Fixed
