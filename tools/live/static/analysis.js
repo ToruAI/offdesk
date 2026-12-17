@@ -88,6 +88,8 @@ async function sourceOfQuote() { // a quote can stand in another conversation th
   if (sid && !D.src[sid]) D.src[sid] = await req(`sources/${sid}`);
 }
 
+const same = (a, b) => JSON.stringify(a === '' ? null : a ?? null) === JSON.stringify(b === '' ? null : b ?? null); // empty is empty
+
 /** Keep decided proposals at their place in the pager and notice what the agent corrected. */
 function takeProposals(list) {
   const before = new Map(D.props.map((p) => [p.id, p])), now = new Set(list.map((p) => p.id));
@@ -99,9 +101,11 @@ function takeProposals(list) {
     for (const k of new Set(['name', ...Object.keys(old.fields), ...Object.keys(p.fields)])) {
       const [a, b] = k === 'name' ? [old.title, p.title] : [old.fields[k], p.fields[k]];
       if (k === 'name' && p.type === 'value') continue;
-      if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) diff[k] = [diff[k] ? diff[k][0] : a, b];
+      if (same(a, b)) continue;
+      const first = diff[k] ? diff[k][0] : a;
+      if (same(first, b)) delete diff[k]; else diff[k] = [first, b];
     }
-    if (Object.keys(diff).length) corrected.set(p.id, diff);
+    if (Object.keys(diff).length) corrected.set(p.id, diff); else corrected.delete(p.id);
   }
   const next = list.map((p) => p.id);
   for (const id of order) {
@@ -218,7 +222,7 @@ function activeQuote() {
 }
 const HIDDEN = new Set(['low', 'high', 'unit', 'kind', 'basis', 'author', 'category', 'relation', 'type', 'summary', 'description', 'created_at', 'updated_at', 'fde_only', 'data', 'name']);
 const shown = (k, v) => (v === null || v === undefined || v === '' ? `<span class="muted">${L().empty}</span>` : esc(k === 'stage' ? L().stages[v] || v : k === 'category' ? typeName(v) : Array.isArray(v) ? v.join(', ') : typeof v === 'number' ? number(v) : v));
-const changes = (c) => Object.entries(c).sort(([a], [b]) => (b === 'name') - (a === 'name')).map(([k, [a, b]]) => `<div class="an-chg"><div><b>${L().was} · ${esc(L().fields[k] || k)}</b>${shown(k, a)}</div><div><b>${L().now}</b>${shown(k, b)}</div></div>`).join('');
+const changes = (c) => Object.entries(c).filter(([, [a, b]]) => !same(a, b)).sort(([a], [b]) => (b === 'name') - (a === 'name')).map(([k, [a, b]]) => `<div class="an-chg"><div><b>${L().was} · ${esc(L().fields[k] || k)}</b>${shown(k, a)}</div><div><b>${L().now}</b>${shown(k, b)}</div></div>`).join('');
 
 const btn = (name, a, text, cls = '', off = false) => `<button type="button" class="btn ${cls}" data-an="${name}" data-a="${esc(a)}"${off || V.busy ? ' disabled' : ''}>${esc(text)}</button>`;
 const lnk = (name, a, text, cls = '') => `<button type="button" class="an-lnk ${cls}" data-an="${name}" data-a="${esc(a)}">${esc(text)}</button>`;
