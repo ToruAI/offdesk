@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>offdesk</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/hosted.css">
+</head>
+<body class="door">
+<main class="door-box">
+  <header class="door-head">
+    <img src="/static/logo.svg" alt="ToruAI" width="68" height="23">
+    <form id="logoutForm" method="post" action="/logout">
+      <input type="hidden" name="token" id="logoutToken">
+      <button class="btn ghost small" type="submit" data-i18n="signOut">Sign out</button>
+    </form>
+  </header>
+  <h1 data-i18n="pickClient">Pick a client</h1>
+  <p class="door-note" id="clientNote" role="status" hidden></p>
+  <nav id="clientList"></nav>
+</main>
+<script type="module" src="/static/pages.js"></script>
+</body>
+</html>

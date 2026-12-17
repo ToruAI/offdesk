@@ -1,0 +1,13 @@
+/* sign-in page and client list of `offdesk serve` (colors and buttons come from app.css) */
+.door { display: grid; place-items: center; min-height: 100%; height: auto; padding: 24px 16px; }
+.door-box { width: min(380px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 22px; }
+.door-head { display: flex; align-items: center; justify-content: space-between; }
+.door h1 { font-size: 19px; margin: 18px 0 14px; }
+.door label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 5px; }
+.door input[type="password"] { width: 100%; border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px 12px; background: var(--bg); color: var(--fg); font: 16px var(--font); margin-bottom: 14px; }
+.door .btn.primary { width: 100%; justify-content: center; padding: 11px; }
+.door-error { color: var(--rec); font-size: 13px; margin: 0 0 12px; }
+.door-note { background: var(--muted); border-radius: 8px; padding: 9px 12px; font-size: 13px; margin: 0 0 12px; overflow-wrap: anywhere; }
+#clientList { display: grid; gap: 8px; }
+.client-row { justify-content: space-between; padding: 13px 14px; font-size: 14.5px; text-decoration: none; }
+.client-row small { color: var(--rec); font-weight: 600; }

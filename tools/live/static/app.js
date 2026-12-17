@@ -3,13 +3,16 @@
 // and company map + custom tabs. Plain ES module, no build step.
 import { startStt } from './stt.js';
 import { COPILOT_I18N, createCopilot } from './copilot.js';
+import { startBuffer, resumePending, untilSent, keepAwake, canRecordCalls, audioMime } from './audio-buffer.js';
+import { HOSTED_I18N } from './hosted-i18n.js';
 
+const BASE = document.documentElement.dataset.base || ''; // '/c/<folder>' under `offdesk serve` (hosted.js), empty locally
 let TOKEN = document.querySelector('meta[name="fde-token"]').content;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+  get(k, d) { try { const v = localStorage.getItem(BASE + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(BASE + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
 // ---------- EN / PL i18n ----------
@@ -160,7 +163,7 @@ const I18N = {
   },
 };
 
-for (const l of ['en', 'pl']) Object.assign(I18N[l], COPILOT_I18N[l]);
+for (const l of Object.keys(I18N)) Object.assign(I18N[l], COPILOT_I18N[l], HOSTED_I18N[l]);
 
 const S = {
   lang: 'en', settings: null, stage: null, suggestions: [], prompts: [], qIdx: 0, qFilter: 'all', cards: new Map(), tabs: [],
@@ -195,7 +198,7 @@ async function api(path, body, method = 'POST', _retried = false) {
     return api(path, body, method, true);
   }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(d.error || `HTTP ${r.status}`), { status: r.status });
   return d;
 }
 
@@ -218,9 +221,8 @@ function applyLang() {
   document.documentElement.lang = S.lang;
   document.title = `${L.appTitle} · ${$('client').textContent || ''}`;
   document.querySelectorAll('[data-i18n]').forEach((el2) => { const k = el2.dataset.i18n; if (L[k]) el2.textContent = L[k]; });
-  $('audioMode').options[0].textContent = L.audioMic;
-  $('audioMode').options[1].textContent = L.audioCall;
-  $('audioMode').options[2].textContent = L.audioRaw;
+  const modes = { mic: L.audioMic, call: L.audioCall, 'mic-raw': L.audioRaw };
+  for (const o of $('audioMode').options) o.textContent = modes[o.value];
   $('analyzeLbl').textContent = L.analyze;
   $('newConvLbl').textContent = L.newConv;
   $('searchLbl').textContent = L.search;
@@ -441,7 +443,7 @@ function renderTabs(tabs, announce) {
     if (!pane) {
       pane = document.createElement('div'); pane.className = 'pane pane-frame'; pane.dataset.pane = `t:${t.name}`; pane.hidden = true;
       pane.innerHTML = `<div class="framehead"><h3></h3><span class="meta"></span><span class="acts"><button class="btn small" data-act="reload" type="button">${esc(L.reload)}</button><button class="btn small" data-act="delete" type="button">${esc(L.deleteFile)}</button></span></div><div class="frame-wrap"><iframe sandbox="allow-scripts" title=""></iframe></div>`;
-      pane.querySelector('[data-act="reload"]').addEventListener('click', () => { pane.querySelector('iframe').src = `/view/tabs/${encodeURIComponent(t.name)}?v=${Date.now()}`; });
+      pane.querySelector('[data-act="reload"]').addEventListener('click', () => { pane.querySelector('iframe').src = `${BASE}/view/tabs/${encodeURIComponent(t.name)}?v=${Date.now()}`; });
       pane.querySelector('[data-act="delete"]').addEventListener('click', () => deleteTab(t.name));
       panes.appendChild(pane);
       const sc = scopeOf(`t:${t.name}`);
@@ -450,7 +452,7 @@ function renderTabs(tabs, announce) {
     pane.querySelector('h3').textContent = t.title;
     pane.querySelector('.meta').textContent = `view/tabs/${t.name}`;
     const frame = pane.querySelector('iframe'); frame.title = t.title;
-    if (frame.dataset.v !== String(t.mtime)) { frame.dataset.v = String(t.mtime); frame.src = `/view/tabs/${encodeURIComponent(t.name)}?v=${t.mtime}`; }
+    if (frame.dataset.v !== String(t.mtime)) { frame.dataset.v = String(t.mtime); frame.src = `${BASE}/view/tabs/${encodeURIComponent(t.name)}?v=${t.mtime}`; }
   }
   tabs.forEach((t) => S.seenTabs.add(`${t.name}:${t.mtime}`));
   if (announce && fresh.length) { const t = fresh[fresh.length - 1]; show(`t:${t.name}`); toast(`${t.title}`); }
@@ -518,7 +520,7 @@ window.addEventListener('message', async (ev) => {
     catch (e) { reply({ ok: false, error: e.message }); toast(e.message); }
   }
 });
-function reloadMap() { $('mapFrame').src = `/view/index.html?v=${Date.now()}`; }
+function reloadMap() { $('mapFrame').src = `${BASE}/view/index.html?v=${Date.now()}`; }
 
 // ---------- conversations sidebar ----------
 function activeConvObj() {
@@ -1132,7 +1134,9 @@ function syncLive() { document.body.classList.toggle('live-hidden', store.get('f
 syncLive();
 $('liveHide').addEventListener('click', () => setLive(true));
 $('liveShow').addEventListener('click', () => setLive(false));
+if (!canRecordCalls()) $('audioMode').querySelector('[value="call"]').remove();
 $('audioMode').value = store.get('fde-audio-mode', 'call');
+if (!$('audioMode').value) $('audioMode').value = 'mic';
 $('audioMode').addEventListener('change', () => store.set('fde-audio-mode', $('audioMode').value));
 
 function setRecUi() {
@@ -1199,6 +1203,18 @@ async function captureAudioStream(mode) {
   return { stream: dest.stream, rawTracks, mixCtx, sides: [{ who: 'Mikrofon', stream: micStream }, { who: 'Komputer', stream: callStream }] };
 }
 
+function audioState(s) {
+  const L = T(), el2 = $('liveFoot');
+  const note = { offline: L.audioWaiting(s.waiting), 'signed-out': L.audioWaiting(s.waiting), refused: L.audioRefused(s.error) }[s.status];
+  el2.classList.toggle('warn', !!note);
+  if (note) el2.textContent = note; else el2.innerHTML = L.liveFoot;
+}
+const audioLink = (onState) => ({ token: () => TOKEN, refresh: refreshToken, onState });
+function sendLeftAudio(client) {
+  resumePending((rec) => rec.base === BASE && rec.client === client,
+    audioLink((s) => { audioState(s); if (s.status === 'done') toast(T().audioSent); })).catch(() => undefined);
+}
+
 async function startRec() {
   $('rec').disabled = true;
   let captured;
@@ -1211,18 +1227,17 @@ async function startRec() {
   try { rec = await api('/api/recording/start', { consent: true, who }); }
   catch (e) { rawTracks.forEach((t) => t.stop()); if (mixCtx) mixCtx.close().catch(() => {}); toast(e.message); setRecUi(); return; }
   const t0 = performance.now();
-  const L = { stamp: rec.stamp, stream, rawTracks, mixCtx, t0, chain: Promise.resolve(), spanChain: Promise.resolve(), lastAnalysis: Date.now() };
+  const L = { stamp: rec.stamp, stream, rawTracks, mixCtx, t0, lastAnalysis: Date.now() };
   local = L; S.recording = rec;
   if (S.transcriptStamp !== rec.stamp) { S.transcriptStamp = rec.stamp; $('lines').innerHTML = ''; }
-  const mime = ['audio/webm;codecs=opus', 'audio/webm'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+  L.awake = keepAwake();
+  rawTracks[0].addEventListener('ended', () => { if (local === L) toast(T().micEnded, 15000); });
+  const mime = audioMime();
+  if (!mime) toast(T().noRecorder, 8000);
   if (mime) {
+    L.audio = startBuffer({ base: BASE, client: S.settings.client_folder, stamp: L.stamp, type: mime.includes('mp4') ? 'mp4' : 'webm', ...audioLink(audioState) });
     L.mr = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 64000 });
-    L.mr.ondataavailable = (e) => {
-      if (!e.data.size) return;
-      L.chain = L.chain.then(() => fetch(`/api/recording/audio?stamp=${encodeURIComponent(L.stamp)}`, {
-        method: 'POST', headers: { 'X-FDE-Token': TOKEN, 'Content-Type': 'application/octet-stream' }, body: e.data,
-      })).catch((err) => toast(err.message));
-    };
+    L.mr.ondataavailable = (e) => { if (e.data.size) L.audio.add(e.data); };
     L.mr.start(5000);
   }
   const partials = sides.map(() => ''), states = sides.map(() => ({ status: 'connecting' }));
@@ -1245,7 +1260,8 @@ async function startRec() {
     token: () => api('/api/stt-token', {}).then((d) => d.token),
     onSpan: (s) => { if (i === 1) callHeard.push(s); const prev = chains[i]; chains[i] = prev.then(async () => {
       if (sides.length === 2 && i === 0) { await new Promise((ok) => setTimeout(ok, 1500)); const own = stripEcho(s); if (!words(own).length) return null; s = { ...s, text: own }; }
-      return api('/api/recording/transcript', { stamp: L.stamp, spans: [{ ...s, text: label(i, s.text) }] }); }).catch((e) => toast(e.message)); },
+      const span = { ...s, text: label(i, s.text), id: crypto.randomUUID() };
+      return untilSent(() => api('/api/recording/transcript', { stamp: L.stamp, spans: [span] })); }).catch((e) => toast(e.message)); },
     onPartial: (text) => { partials[i] = text; showPartial(partials.map((p, k) => (p ? label(k, p) : '')).filter(Boolean).join('  |  ')); },
     onState: (st) => { states[i] = st; sttState([...states].sort((a, b) => worst.indexOf(a.status) - worst.indexOf(b.status))[0]); if (sides.length === 2 && states.every((x) => x.status === 'live')) $('sttStatus').textContent = 'na żywo · 2 tory'; },
   }));
@@ -1262,14 +1278,15 @@ async function startRec() {
 async function stopRec() {
   const L = local; if (!L) return;
   $('rec').disabled = true; $('recLabel').textContent = T().recStopping;
-  try { await L.stt.stop(); } catch {}
+  try { await Promise.race([L.stt.stop(), new Promise((ok) => setTimeout(ok, 8000))]); } catch {}
   if (L.mr && L.mr.state !== 'inactive') await new Promise((resolve) => { L.mr.addEventListener('stop', resolve, { once: true }); L.mr.stop(); });
-  await L.chain; await L.spanChain;
+  const sent = L.audio ? await L.audio.finish(10000) : null; // the buffer closes the recording on the server itself
+  L.awake();
   (L.rawTracks || L.stream.getTracks()).forEach((t) => t.stop());
   if (L.mixCtx) await L.mixCtx.close().catch(() => {});
   clearInterval(L.clock); local = null;
-  try { await api('/api/recording/stop', { stamp: L.stamp }); } catch (e) { toast(e.message); }
-  showPartial(''); toast(T().recSaved(L.stamp), 6000); setRecUi();
+  if (sent === null) { try { await api('/api/recording/stop', { stamp: L.stamp }); } catch (e) { toast(e.message); } }
+  showPartial(''); toast(sent === false ? T().audioLater(L.audio.waiting()) : T().recSaved(L.stamp), 6000); setRecUi();
 }
 window.addEventListener('beforeunload', (e) => { if (local) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -1334,6 +1351,7 @@ async function load() {
   if ($('mapFrame').src !== 'about:blank' || st.map) reloadMap();
   for (const sc of st.busy_scopes || []) if (!isChatScope(sc)) sideFor(sc)?.start();
   setRecUi();
+  sendLeftAudio(st.settings?.client_folder);
   if (document.fonts) document.fonts.ready.then(scrollChat);
   requestAnimationFrame(scrollChat);
   return st;

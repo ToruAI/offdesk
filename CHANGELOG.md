@@ -13,6 +13,8 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 - Live screen: the goal of the conversation is visible and editable above the chat. It starts from the visit plan and follows what you type in the chat (with undo); questions and web checks serve it.
 - Live screen: companies, numbers, products and claims from the call are checked on the web in the background. A fact shows up with its source, confidence and one sentence on why it matters; what does not serve the goal goes to a folded list. "check X" in the chat starts a check, and the chat itself can search the web. One switch turns all of it off. Only a short search phrase leaves the computer, never the transcript or the goal.
 - Settings: separate models for questions, spotting and web checks (default `sonnet`, `haiku`, `sonnet`), and today's estimated cost of this background work on the screen.
+- `offdesk serve`: the live screen on your own server, behind a sign-in, with a list of clients and a separate state for each. Comes with a Dockerfile and a Compose file; the agent on the server has no shell and sees only its client's folder. Guide: `docs/self-hosting.md`.
+- Recording from a phone's browser, with the microphone. Safari versions without WebM record MP4 (`raw/<date>-<hhmm>.m4a`).
 - With BlackHole installed and the Mac playing through a Multi-Output Device, the call audio is captured without the browser's share dialog. Without BlackHole the dialog still opens.
 
 ### Fixed
@@ -20,6 +22,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 - A call recording no longer starts silently with the microphone only: if the call audio is missing, the screen says why and does not record. During a recording the status shows when the call side is silent.
 - Words from the speakers picked up by the microphone are removed from the microphone track.
 - A recording saved as a source under a different date than its file name no longer keeps the stage at "after visit".
+- Audio no longer disappears when the connection breaks during a recording. It is kept in the browser until the server confirms the whole recording, then the rest is sent without repeats, also after a reload.
 
 ### Changed
 

@@ -130,7 +130,7 @@ git clone https://github.com/ToruAI/offdesk.git && cd offdesk
 uv sync
 uv run offdesk render examples/demo-en --check
 uv run offdesk live examples/demo-en --open        # live screen on http://127.0.0.1:8470 or the next free port
-uv run python -m unittest discover -s tests        # 144 tests, no keys needed
+uv run python -m unittest discover -s tests        # 215 tests, no keys needed
 ```
 
 In Claude Code the clone is pre-wired: `.mcp.json` connects the `offdesk` MCP server to `examples/demo-en` and `.claude/skills/` links the three skills. For Codex or Antigravity, run `uv run offdesk install-skills --target codex --client examples/demo-en` (or `--target agy`) and add the same MCP command to that agent's config.
@@ -217,7 +217,7 @@ MCP for any other host:
 - `tools/workflow.py`: gaps, computed losses, POC readiness, stage.
 - `tools/mcp/`, `tools/search.py`, `tools/render.py` + `tools/map/`, `tools/live/`, `tools/export.py`, `tools/sc_sync.py`.
 - `guidelines/`: the agent's handbook (visits, evidence and value, verification, POC). `templates/client/`: a new client workspace.
-- `offdesk/`: the CLI (`uvx offdesk`); the wheel bundles the framework. `npm/`: the `npx offdesk` launcher. `tests/`: 144 tests.
+- `offdesk/`: the CLI (`uvx offdesk`); the wheel bundles the framework. `npm/`: the `npx offdesk` launcher. `tests/`: 215 tests.
 
 ### Python API
 
@@ -251,6 +251,7 @@ offdesk demo [DIR] [--no-open|--copy-only]   # copy the demo; open the live scre
 offdesk init DIR [--name N] [--lang en|pl]   # new company workspace with an empty Relate graph
 offdesk install-skills [--target auto|claude|agy|codex|all] [--client DIR]
 offdesk live CLIENT [--agent claude|agy] [--port 8470] [--open] [--background]
+offdesk serve CLIENTS_DIR --url https://...     # the live screen on your own server, with a sign-in: docs/self-hosting.md
 offdesk render CLIENT [--check|--stage|--mode client|--lang en|pl]
 offdesk export CLIENT                        # deterministic read-only graph.yaml
 offdesk mcp CLIENT                           # stdio MCP server

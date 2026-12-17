@@ -14,7 +14,7 @@
 uv sync                                                # first, before the MCP server can start
 uv run offdesk render examples/demo-en --stage         # where the work stands, as JSON + one sentence
 uv run offdesk render examples/demo-en --check         # the discovery gaps
-uv run python -m unittest discover -s tests            # 144 tests, about 20 s
+uv run python -m unittest discover -s tests            # 215 tests, about 25 s
 uv run offdesk live examples/demo-en --background      # live screen; its URL and pid go to raw/live/server.json
 ```
 
@@ -58,6 +58,7 @@ The framework is **terminal-first and zero-server by default**: every discovery,
 
 - `uv run python tools/render.py <client> --stage` says where the work stands (`start` / `before-visit N` / `after-visit N` / `poc` / `questions`) and the next step. Run it at the start of a session (and `git pull --no-rebase` if the client folder has a remote).
 - **Optional live visit screen (`tools/live/`):** launch `/offdesk live` (`uv run python tools/live/server.py <client> --background --open`) only when the FDE explicitly asks for the live screen, is running a live recorded client visit, or wants the browser chat/transcript UI. Never force a browser server during headless terminal discovery, solo/self-FDE sessions, `/offdesk-poc`, or `/offdesk-eval`.
+- **On a server:** `offdesk serve CLIENTS_DIR` is the same screen behind a sign-in, for a computer or a phone: `docs/self-hosting.md`. Only when the FDE asks for it.
 - **A tab is a view of the model, not a new fact.** A tab (`view/tabs/<name>.html`, committed) shows numbers only from the client model, each with its quote, source and basis (`stated` / `document` / `data` / `estimate`); what the model does not know is shown clearly as unknown. No invented numbers from the live transcript or the web.
 - The live transcript and cards (`raw/live/`) are raw: they enter the model only through `after-visit.md`, with a real sanitized transcript.
 

@@ -4,6 +4,7 @@
   offdesk init DIR [--name N] [--lang]  initialize a new company workspace with an empty Relate graph/ store
   offdesk install-skills [OPTIONS]      install /offdesk, /offdesk-poc, /offdesk-eval skills (+ optional .mcp.json) for your agent
   offdesk live CLIENT [...]             live screen for a client folder (tools/live/server.py)
+  offdesk serve CLIENTS_DIR [...]       the live screen on your own server, behind a sign-in (docs/self-hosting.md)
   offdesk render CLIENT [...]           offline HTML company map, --check, --stage (tools/render.py)
   offdesk export CLIENT                 read-only YAML export of the client graph
   offdesk mcp CLIENT                    stdio MCP server bound to the client graph
@@ -24,7 +25,7 @@ from pathlib import Path
 
 from . import __version__
 
-SCRIPTS = {'live': 'tools/live/server.py', 'render': 'tools/render.py', 'doctor': 'tools/doctor.py'}
+SCRIPTS = {'live': 'tools/live/server.py', 'serve': 'tools/live/hosted.py', 'render': 'tools/render.py', 'doctor': 'tools/doctor.py'}
 MODULES = {'export': 'tools.export', 'mcp': 'tools.mcp', 'search': 'tools.search'}
 SKILL_NAMES = ('offdesk', 'offdesk-poc', 'offdesk-eval')
 

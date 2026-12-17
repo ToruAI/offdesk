@@ -41,6 +41,7 @@ from tools import workspace  # noqa: E402  (read-only graph access and visit art
 from tools import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 from tools.live.copilot import Copilot  # noqa: E402  (goal, current questions, web checks in the background)
 from tools.live.analysis_api import AnalysisApi  # noqa: E402  (analysis mode after a conversation)
+from tools.live import audio_chunks  # noqa: E402  (recorded audio over a connection that can break)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
 STAMP_RE = re.compile(r'^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$')
@@ -186,9 +187,12 @@ def save_elevenlabs_key(key):
     return save_env_key('ELEVENLABS_API_KEY', key)
 
 
+KEEP_ENV = set()  # CLAUDE* variables the agent CLI may see (tools/live/hosted.py keeps its login token)
+
+
 def child_env():
     """Environment for agent CLI children: without parent Claude Code vars, with saved ANTHROPIC_API_KEY if present."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE')}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE') or k in KEEP_ENV}
     if not env.get('ANTHROPIC_API_KEY'):
         key = load_env_key('ANTHROPIC_API_KEY')
         if key:
@@ -760,7 +764,7 @@ class Live:
             stamp = datetime.now().strftime('%Y-%m-%d-%H%M')
             n = 2
             base = stamp
-            while (self.live / f'{stamp}.jsonl').exists():
+            while audio_chunks.taken(self, stamp):
                 stamp, n = f'{base}-{n}', n + 1
             at = now_iso()
             self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'consent', 'at': at, 'who': who or None,
@@ -801,7 +805,7 @@ class Live:
                 self.recording = None
         self.copilot.flush()
         threading.Thread(target=self.remux, args=(stamp,), daemon=True).start()
-        self.hub.send('recording', None)
+        self.hub.send('recording', self.recording)  # another recording may be running by now
         self.hub.send('stage', self.stage())
 
     def clear_transcript(self):
@@ -824,7 +828,7 @@ class Live:
         """MediaRecorder writes WebM without a duration; a copy through ffmpeg (if present) adds it."""
         src = self.client / 'raw' / f'{stamp}.webm'
         ff = shutil.which('ffmpeg')
-        if not ff or not src.exists():
+        if not ff or not src.exists() or not audio_chunks.complete(self, stamp):
             return
         tmp = src.with_suffix('.tmp.webm')
         r = subprocess.run([ff, '-y', '-loglevel', 'error', '-i', str(src), '-c', 'copy', str(tmp)], capture_output=True, timeout=600)
@@ -1505,7 +1509,8 @@ def token_from_elevenlabs(key):
 
 def make_handler(app):
     statics = {'app.js': 'text/javascript', 'stt.js': 'text/javascript', 'app.css': 'text/css',
-               'copilot.js': 'text/javascript', 'copilot.css': 'text/css'}
+               'copilot.js': 'text/javascript', 'copilot.css': 'text/css',
+               'audio-buffer.js': 'text/javascript', 'hosted-i18n.js': 'text/javascript'}
     analysis = AnalysisApi(app)
 
     class H(BaseHTTPRequestHandler):
@@ -1741,6 +1746,8 @@ def make_handler(app):
                     stamp = qs.get('stamp', '')
                     if not STAMP_RE.match(stamp):
                         return self.send(400, {'error': 'stamp'})
+                    if 'offset' in qs:
+                        return self.send(*audio_chunks.append(app, stamp, qs['offset'], qs.get('type', 'webm'), self.body()))
                     data = self.body()
                     with (app.client / 'raw' / f'{stamp}.webm').open('ab') as f:
                         f.write(data)
@@ -1750,9 +1757,15 @@ def make_handler(app):
                     stamp = str(b.get('stamp', ''))
                     if not STAMP_RE.match(stamp):
                         return self.send(400, {'error': 'stamp'})
-                    return self.send(200, {'ok': True, 'added': app.add_spans(stamp, b.get('spans') or [])})
+                    return self.send(200, {'ok': True, 'added': app.add_spans(stamp, audio_chunks.new_spans(app, stamp, b.get('spans') or []))})
                 if path == '/api/recording/stop':
-                    stamp = str(self.json_body().get('stamp', ''))
+                    b = self.json_body()
+                    stamp = str(b.get('stamp', ''))
+                    if not STAMP_RE.match(stamp):
+                        return self.send(400, {'error': 'stamp'})
+                    missing = audio_chunks.finish(app, stamp, b.get('bytes'))
+                    if missing:
+                        return self.send(*missing)
                     app.stop_recording(stamp)
                     return self.send(200, {'ok': True})
             except BlockingIOError as e:
