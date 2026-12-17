@@ -137,7 +137,7 @@ class Recordings:
             return {}
         active = (getattr(self.app, 'recording', None) or {}).get('stamp')
         links = getattr(self.app, 'follow_links', True)
-        files = [f for f in sorted(self.raw.rglob('*')) if f.is_file() and self.dir not in f.parents and '.tmp.' not in f.name
+        files = [f for f in sorted(self.raw.rglob('*')) if f.is_file() and self.dir not in f.parents and self.raw / 'library' not in f.parents and '.tmp.' not in f.name
                  and (links or not f.is_symlink())]
         audio = [f for f in files if f.suffix.lower() in workspace.AUDIO]
         stems = {f.stem for f in audio}
@@ -194,13 +194,18 @@ class Recordings:
         path = f.with_name(f'{f.stem}-TRANSKRYPCJA.txt.json')
         return path if path.is_file() else None
 
-    def _live_consent(self, f):
-        path = self.raw / 'live' / f'{f.stem}.jsonl'
+    def live_consent(self, stamp):
+        """The first line of a live recording: when the consent was noted, by whom, and in which thread."""
+        path = self.raw / 'live' / f'{stamp}.jsonl'
         try:
             first = json.loads(path.read_text(encoding='utf-8').splitlines()[0])
         except (OSError, IndexError, json.JSONDecodeError):
             return None
-        return {'at': first.get('at'), 'who': first.get('who')} if first.get('type') == 'consent' else None
+        return first if first.get('type') == 'consent' else None
+
+    def _live_consent(self, f):
+        first = self.live_consent(f.stem)
+        return {'at': first.get('at'), 'who': first.get('who')} if first else None
 
     def _sources(self):
         with workspace.open_graph(self.client) as graph:

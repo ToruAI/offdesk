@@ -41,6 +41,8 @@ from tools import workspace  # noqa: E402  (read-only graph access and visit art
 from tools import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 from tools.live.copilot import Copilot  # noqa: E402  (goal, current questions, web checks in the background)
 from tools.live.analysis_api import AnalysisApi  # noqa: E402  (analysis mode after a conversation)
+from tools.live.analysis_common import ApiError  # noqa: E402
+from tools.live.library import Library  # noqa: E402  (client sources and which thread uses which)
 from tools.live import audio_chunks  # noqa: E402  (recorded audio over a connection that can break)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
@@ -94,6 +96,7 @@ Client folder: {client} (relative to the working directory). Follow AGENTS.md an
 - When the FDE asks to visualize something, write ONE self-contained HTML file {client}/view/tabs/<kebab-case-name>.html: inline CSS and JS, no external requests, <title> = short tab name, CSS `color-scheme: light dark`. The screen opens it as a tab automatically. Numbers ONLY from the client graph/, each with its quote, source and basis shown (stated / document / data / agent estimate); show unknowns clearly as unknown, never guessed.
 - Read and author the graph through the offdesk MCP tools, never edit graph/ storage files. Start with get_context (connected nodes and evidence); use find_nodes for compact name/alias lookup and get_sources for full source text. Follow next_cursor for context/source pages and coverage.sources_cursor for incomplete attached sources; find_nodes uses next_offset. Use get_schema before writing unfamiliar node types, and inspect for gaps, poc, stage or losses. Annual loss comes only from inspect losses: never multiply frequency by cost yourself and never store the product. Use add_node/add_value/link_node/update_node for evidence-backed proposals; cite source UUIDs and exact quotes. You cannot approve nodes or confirm values: trusted FDE review uses the existing Python Graph.update_node API outside MCP. Editing approved or rejected content returns it to proposed; material value edits invalidate verification. Do not bypass these rules with shell or file tools. MCP is not a sandbox while those permissions remain available.
 - MCP writes close their graph connections before returning; paginated reads retain bounded, expiring read-only snapshots until their cursors finish. Finish writes before rendering with `{python} {framework}/tools/render.py {client}` or Git commits; commit durable snapshots and WAL together, never lease/lock files. Writer conflicts are errors: release the other writer rather than retrying blindly. No renderer JSON export exists. Do not test tabs with scripts: the FDE reviews them on screen.
+- Material the FDE attached to the thread comes in a message as [attached to this thread ...]. It is there to answer from, with the title of the material as the source. It is not new information from the FDE: never record it as a source, propose nodes from it or mark questions answered on its basis, unless the FDE asks for that in the message; then follow the usual rules (a conversation enters the graph only through the after-visit step). Use only what this thread has attached, even when other files of the client are within reach; say so when the answer is in none of them.
 - The live transcript ({client}/raw/live/*.md) is raw: read only its tail when needed. It enters the model only through the after-visit step, with a real transcript.
 - Whenever the FDE shares new information in chat (or submits an answer to an open question) that answers any open question in `{client}/questions/*.md` or closes a Relate graph gap:
   1. Immediately record the answer as a graph-native `source` (`kind: "note"` or `"interview"`, `review: "proposed"`) and propose the matching node/value/link update via the offdesk MCP tools, and update `- status: answered` in `{client}/questions/*.md` if present.
@@ -757,9 +760,18 @@ class Live:
     def spans(self, path):
         return [x for x in self.read_jsonl(path) if x.get('type') == 'span'] if path else []
 
-    def start_recording(self, consent, who):
+    @property
+    def library(self):
+        if '_library' not in self.__dict__:
+            self._library = Library(self)
+        return self._library
+
+    def start_recording(self, consent, who, scope='main'):
+        """`scope` is the thread the recording is started from: the meeting will belong to it."""
         if not consent:
             raise ValueError('Participant consent is required before recording.')
+        if not is_chat_scope(scope) or not self.conversation(scope):
+            scope = 'main'
         with self.lock:
             stamp = datetime.now().strftime('%Y-%m-%d-%H%M')
             n = 2
@@ -767,13 +779,13 @@ class Live:
             while audio_chunks.taken(self, stamp):
                 stamp, n = f'{base}-{n}', n + 1
             at = now_iso()
-            self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'consent', 'at': at, 'who': who or None,
+            self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'consent', 'at': at, 'who': who or None, 'scope': scope,
                                                               'text': 'participants consented to recording'})
             (self.live / f'{stamp}.md').write_text(
                 f'# Live transcript {stamp}\n\nRecording consent: yes, noted at {at[11:19]}'
                 f'{" (" + who + ")" if who else ""}.\nAudio: raw/{stamp}.webm. Without speaker diarization: '
                 f'run the transcribe skill after the meeting for speaker labels.\n\n', encoding='utf-8')
-            self.recording = {'stamp': stamp, 'started': at}
+            self.recording = {'stamp': stamp, 'started': at, 'scope': scope}
         self.hub.send('recording', self.recording)
         return self.recording
 
@@ -803,6 +815,7 @@ class Live:
             if self.recording and self.recording['stamp'] == stamp:
                 self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'stop', 'at': now_iso()})
                 self.recording = None
+        self.library.attach_recording(stamp)
         if not self.recording:  # the last piece of an older recording must not cut the one running now
             self.copilot.flush()
         threading.Thread(target=self.remux, args=(stamp,), daemon=True).start()
@@ -944,6 +957,8 @@ class Live:
             self.conversations_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding='utf-8')
             for kind in ('chat', 'session'):
                 self.scope_file(cid, kind).unlink(missing_ok=True)
+        if cid != 'main':
+            self.library.forget_thread(cid)
         self.hub.send('conversations', items)
         self.hub.send('chat_cleared', {'scope': cid})
         return {'ok': True, 'deleted': cid, 'conversations': items}
@@ -1073,7 +1088,24 @@ class Live:
         with self.lock:
             return sorted(k for k, v in self.chat_procs.items() if v)
 
-    def start_chat(self, text, auto=False, scope='main'):
+    def seen_message(self, msg_id):
+        """True when this message is already here: a second click or a repeated request sends nothing."""
+        if not msg_id:
+            return False
+        with self.lock:
+            seen = self.__dict__.setdefault('_msg_ids', set())
+            if msg_id in seen:
+                return True
+            seen.add(msg_id)
+            return False
+
+    def forget_message(self, msg_id):
+        with self.lock:
+            self.__dict__.setdefault('_msg_ids', set()).discard(msg_id)
+
+    def start_chat(self, text, auto=False, scope='main', context=None):
+        """`context` is what the FDE had in front of them when they pressed send (chat_context): it belongs to this
+        message only. Without it the agent gets the sources attached to the thread now."""
         backend = self.active_backend()
         if not getattr(self, backend, None):
             raise RuntimeError(
@@ -1087,15 +1119,32 @@ class Live:
             if auto and self.chat_log(scope):
                 return False
             self.chat_procs[scope] = 'starting'
+        try:
+            context = self.chat_context(scope) if context is None else context
+        except Exception:
+            with self.lock:
+                self.chat_procs.pop(scope, None)
+            raise
         entry = {'role': 'user', 'text': text, 'at': now_iso(), 'scope': scope}
+        if context.get('materials'):
+            entry['sources'] = [{'ref': m['ref'], 'title': m['title'], 'kind': m['kind']} for m in context['materials']]
         self.append_jsonl(self.scope_file(scope, 'chat'), entry)
         self._auto_title_conversation(scope, text)
         self.hub.send('chat_user', entry)
-        threading.Thread(target=self._run_chat, args=(text, scope), daemon=True).start()
+        threading.Thread(target=self._run_chat, args=(text, scope, context), daemon=True).start()
         return True
 
-    def _run_chat(self, text, scope='main'):
-        prompt = self.context_line(scope) + '\n\n' + text
+    def chat_context(self, scope, screen='', sources=None):
+        """Everything one message carries besides its text, read at once. `sources` is the list the page showed."""
+        return {'screen': screen, 'materials': self.library.snapshot(scope, sources) if is_chat_scope(scope) else []}
+
+    def chat_prompt(self, text, scope, context, sess):
+        """(prompt, what the agent session has read once it gets this prompt)."""
+        attached, given = self.library.prompt(context.get('materials') or [], sess.get('given')) if is_chat_scope(scope) else ('', {})
+        head = self.context_line(scope) + (context.get('screen') or '')
+        return '\n\n'.join(x for x in (head, attached, text) if x), given
+
+    def _run_chat(self, text, scope='main', context=None):
         reply, cost, error = '', None, None
         steps, thinking_buf = [], []
         t0 = time.time()
@@ -1106,6 +1155,7 @@ class Live:
         try:
             for attempt in range(2):
                 sess = self.session(scope)
+                prompt, given = self.chat_prompt(text, scope, context or {}, sess)
                 if backend == 'agy':
                     cmd = self.agy_chat_cmd(sess, prompt, scope)
                     proc = subprocess.Popen(cmd, cwd=self.repo, env=child_env(), stdin=subprocess.DEVNULL,
@@ -1127,7 +1177,7 @@ class Live:
                     if backend == 'agy':
                         ev = m.get('event')
                         if ev == 'init' and m.get('conversation_id'):
-                            sess['agy_conversation_id'] = m['conversation_id']
+                            sess.update(agy_conversation_id=m['conversation_id'], given=given)
                             self.save_session(sess, scope)
                         elif ev == 'step_update':
                             su = m.get('step_update') or {}
@@ -1159,8 +1209,8 @@ class Live:
                                 reply = res.get('response') or ''
                         continue
                     t = m.get('type')
-                    if t == 'system' and m.get('subtype') == 'init' and not sess['started']:
-                        sess['started'] = True
+                    if t == 'system' and m.get('subtype') == 'init' and (not sess['started'] or given != (sess.get('given') or {})):
+                        sess.update(started=True, given=given)  # the session has the message from here on
                         self.save_session(sess, scope)
                     elif t == 'stream_event':
                         ev = m.get('event') or {}
@@ -1208,6 +1258,7 @@ class Live:
                     low = (error + err).lower()
                     if backend == 'agy' and ('not found' in low or 'conversation' in low) and sess.get('agy_conversation_id'):
                         sess.pop('agy_conversation_id', None)
+                        sess.pop('given', None)
                         self.save_session(sess, scope)
                         continue
                     if backend == 'claude':
@@ -1376,6 +1427,8 @@ class Live:
                    'other': self.signature([self.client / 'questions'], '*.md'),
                    'view': self.signature([self.client / 'view'], 'index.html')}
         if current['model'] != last['model']:
+            if last['model'] is not None:
+                self.hub.send('library', {'what': 'graph'})
             st = self.stage()
             self.hub.send('stage', st)
             self.hub.send('suggestions', self.suggested_questions(st))
@@ -1512,6 +1565,7 @@ def make_handler(app):
     statics = {'app.js': 'text/javascript', 'stt.js': 'text/javascript', 'app.css': 'text/css',
                'copilot.js': 'text/javascript', 'copilot.css': 'text/css',
                'audio-buffer.js': 'text/javascript', 'hosted-i18n.js': 'text/javascript'}
+    statics.update({f.name: 'text/css' if f.suffix == '.css' else 'text/javascript' for f in STATIC.glob('ux-*')})
     analysis = AnalysisApi(app)
     statics.update({'analysis.js': 'text/javascript', 'analysis-i18n.js': 'text/javascript', 'analysis.css': 'text/css'})
 
@@ -1578,6 +1632,8 @@ def make_handler(app):
                 return self.send(200, (STATIC / path[8:]).read_bytes(), statics[path[8:]] + '; charset=utf-8')
             if path.startswith('/api/analysis/'):
                 return analysis.serve(self, 'GET')
+            if path.startswith('/api/library/'):
+                return app.library.serve(self, 'GET')
             if path == '/api/state':
                 if app.setup:  # something was missing: look again, it may be installed by now
                     threading.Thread(target=app.check_setup, daemon=True).start()
@@ -1662,6 +1718,8 @@ def make_handler(app):
             path, qs = u.path, dict(p.split('=', 1) for p in u.query.split('&') if '=' in p)
             if path.startswith('/api/analysis/'):
                 return analysis.serve(self, 'POST')
+            if path.startswith('/api/library/'):
+                return app.library.serve(self, 'POST')
             try:
                 if path == '/api/questions/answer':
                     b = self.json_body()
@@ -1669,9 +1727,16 @@ def make_handler(app):
                     answer = str(b.get('answer', '')).strip()
                     card_id = b.get('card_id') or None
                     scope = str(b.get('scope') or 'main')
+                    to_chat = answer and b.get('send_to_chat', True)
+                    context = analysis.chat_context(app.check_scope(scope), b) if to_chat else None
+                    if app.seen_message(b.get('msg_id')):
+                        return self.send(200, {'ok': True, 'duplicate': True})
+                    if to_chat and scope in app.busy_scopes():  # nothing is marked answered when the answer cannot be sent
+                        app.forget_message(b.get('msg_id'))
+                        raise BlockingIOError('Agent is still responding. Wait or click Stop.')
                     res = app.mark_question_answered(question, answer, source='manual', card_id=card_id)
                     started = False
-                    if answer and b.get('send_to_chat', True):
+                    if to_chat:
                         if app.lang == 'en':
                             msg = (f'Answer to open question "{question}":\n{answer}\n\n'
                                    'Record this as a graph-native source (review: proposed), propose matching Relate graph updates, '
@@ -1680,7 +1745,7 @@ def make_handler(app):
                             msg = (f'Odpowiedź na otwarte pytanie „{question}”:\n{answer}\n\n'
                                    'Zapisz to jako źródło w grafie Relate (review: proposed), zaproponuj aktualizację powiązanych węzłów/luk '
                                    'i oznacz to pytanie jako odpowiedziane w questions/*.md.')
-                        started = app.start_chat(msg[:20000], False, scope)
+                        started = app.start_chat(msg[:20000], False, scope, context)
                     return self.send(200, {'ok': True, 'answered': res, 'started': started})
                 if path == '/api/settings':
                     return self.send(200, app.update_settings(self.json_body()))
@@ -1705,9 +1770,16 @@ def make_handler(app):
                     if not text:
                         return self.send(400, {'error': 'empty message'})
                     scope = str(b.get('scope') or 'main')
-                    if not b.get('auto') and is_chat_scope(scope) and app.copilot.on_message(text, app.check_scope(scope)):
-                        return self.send(202, {'ok': True, 'started': True})
-                    started = app.start_chat(text[:20000], bool(b.get('auto')), scope)
+                    context = analysis.chat_context(app.check_scope(scope), b)  # checked before anything is written or started
+                    if app.seen_message(b.get('msg_id')):
+                        return self.send(202, {'ok': True, 'started': False, 'duplicate': True})
+                    try:
+                        if not b.get('auto') and is_chat_scope(scope) and app.copilot.on_message(text, scope, context):
+                            return self.send(202, {'ok': True, 'started': True})
+                        started = app.start_chat(text[:20000], bool(b.get('auto')), scope, context)
+                    except Exception:
+                        app.forget_message(b.get('msg_id'))
+                        raise
                     return self.send(202, {'ok': True, 'started': started})
                 if path == '/api/goal':
                     b = self.json_body()
@@ -1743,7 +1815,7 @@ def make_handler(app):
                     return self.send(200, {'token': token_from_elevenlabs(key)})
                 if path == '/api/recording/start':
                     b = self.json_body()
-                    return self.send(200, app.start_recording(b.get('consent') is True, str(b.get('who') or '')[:120]))
+                    return self.send(200, app.start_recording(b.get('consent') is True, str(b.get('who') or '')[:120], str(b.get('scope') or 'main')))
                 if path == '/api/recording/audio':
                     stamp = qs.get('stamp', '')
                     if not STAMP_RE.match(stamp):
@@ -1770,8 +1842,10 @@ def make_handler(app):
                         return self.send(*missing)
                     app.stop_recording(stamp)
                     return self.send(200, {'ok': True})
+            except ApiError as e:
+                return self.send(e.status, e.payload())
             except BlockingIOError as e:
-                return self.send(409, {'error': str(e)})
+                return self.send(409, {'error': str(e), 'code': 'busy'})
             except (ValueError, RuntimeError) as e:
                 return self.send(400, {'error': str(e)})
             return self.send(404, {'error': 'not found'})

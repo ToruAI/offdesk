@@ -84,10 +84,10 @@ class HostedLive(live.Live):
         return [*super().chat_cmd(sess, scope), '--restricted', '--strict-mcp-config', '--tools', ','.join(FILE_TOOLS),
                 '--add-dir', *FRAMEWORK_TEXTS]
 
-    def start_chat(self, text, auto=False, scope='main'):
+    def start_chat(self, text, auto=False, scope='main', context=None):
         if self.claude and not self.supports('--restricted'):
             raise RuntimeError('This server needs a newer Claude Code (with --restricted). Rebuild the image or run `claude update`.')
-        return super().start_chat(text, auto, scope)
+        return super().start_chat(text, auto, scope, context)
 
 
 class Clients:
@@ -108,7 +108,7 @@ class Clients:
 
     @staticmethod
     def _inside(p):
-        return not any((p / d).is_symlink() for d in ('raw', 'raw/live', 'raw/analysis', 'view', 'view/tabs', 'view/index.html',
+        return not any((p / d).is_symlink() for d in ('raw', 'raw/live', 'raw/analysis', 'raw/library', 'raw/library/files', 'view', 'view/tabs', 'view/index.html',
                                                       'graph', 'questions', 'fde.json'))
 
     def listing(self):

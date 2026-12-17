@@ -263,21 +263,19 @@ class ProposalTests(Case):
         self.assertEqual(BODY[quote['place']['start']:quote['place']['end']], 'było „sto dwadzieścia” zwrotów – każdy')
         self.assertEqual(self.api.proposals.list(source='other'), [])
 
-    def test_chat_agent_is_told_once_what_is_open_on_the_screen(self):
+    def test_what_is_open_on_the_screen_goes_with_one_message_only(self):
         self.propose()
-        self.app.live = self.client / 'raw'
         item = next(i for i in self.api.proposals.list() if i['item'] == 'node')
-        self.api.post(['focus'], {'scope': 'main', 'source_id': self.source, 'proposal_id': item['id']})
-        self.assertNotIn('analysis mode', self.app.context_line('map'))  # another chat
-        line = self.app.context_line('main')
+        seen = {'scope': 'main', 'source_id': self.source, 'proposal_id': item['id']}
+        line = self.api.chat_context('main', {'context': seen})['screen']
         for text in (self.source, item['id'], item['title'], item['quotes'][0]['text'], 'update_node', 'you cannot'):
             self.assertIn(text, line)
-        self.assertNotIn('analysis mode', self.app.context_line('main'))  # the next message may be about something else
-        self.api.post(['focus'], {'scope': 'main', 'source_id': 'gone', 'proposal_id': 'gone'})
-        self.assertNotIn('analysis mode', self.app.context_line('main'))
-        with patch('tools.live.analysis_api.FOCUS_SECONDS', -1):
-            self.api.post(['focus'], {'source_id': self.source})
-        self.assertNotIn('analysis mode', self.app.context_line('main'))
+        self.assertEqual(self.api.chat_context('main', {})['screen'], '')  # nothing is remembered for the next message
+        for change, code in (({'scope': 'conv-1'}, 'context_scope'), ({'source_id': 'gone'}, 'context_gone'),
+                             ({'proposal_id': 'gone'}, 'context_gone'), ({'proposal_id': 7}, 'context')):
+            with self.assertRaises(ApiError) as stopped:
+                self.api.chat_context('main', {'context': {**seen, **change}})
+            self.assertEqual(stopped.exception.code, code)
 
     def test_place_agrees_with_the_graph_rule_for_quotes(self):
         for quote in ('Subiekt', 'SUBIEKT.\n', 'było "sto', 'nie ma tego', '', 'zwrotów - każdy', 'Anna:  Zwroty'):

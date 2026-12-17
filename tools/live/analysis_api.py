@@ -4,7 +4,6 @@ Endpoints and payloads: tools/live/README.md, section "Analysis mode".
 """
 import json
 import re
-import time
 from datetime import date
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -13,12 +12,10 @@ from tools.live.analysis_common import ApiError, read_json
 from tools.live.proposals import Proposals
 from tools.live.proposer import Proposer
 from tools.live.question_files import QuestionFiles
-from tools.live.transcripts import Recordings
 
 PREFIX = '/api/analysis/'
 AUDIO_TYPES = {'.m4a': 'audio/mp4', '.mp4': 'audio/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.webm': 'audio/webm',
                '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.aac': 'audio/aac', '.flac': 'audio/flac', '.aiff': 'audio/aiff'}
-FOCUS_SECONDS = 30  # the screen sends it right before the message
 OPEN_PROPOSAL = ('Open proposal, waiting for the FDE\'s decision ({what}): {data} '
                  'When the FDE says "this", "it" or "the proposal", they mean this one. Answer from the text of its source (get_sources), '
                  'with the time and the speaker. When they ask for a correction, change this very node with update_node (for a number: '
@@ -30,13 +27,10 @@ OPEN_PROPOSAL = ('Open proposal, waiting for the FDE\'s decision ({what}): {data
 class AnalysisApi:
     def __init__(self, app):
         self.app = app
-        self.recordings = Recordings(app)
+        self.recordings = app.library.recordings  # one object, so both lists know what is being transcribed
         self.questions = QuestionFiles(app)
         self.agent = Proposer(app, self.questions)
         self.proposals = Proposals(app, busy=self.agent.busy)
-        self.open = None  # what the FDE has on the screen: used by the next chat message, then forgotten
-        if line := getattr(app, 'context_line', None):
-            app.context_line = lambda scope='main': line(scope) + self.on_screen(scope)
 
     def serve(self, handler, method):
         """Answer one request of the screen's HTTP handler; the handler already checked host and token."""
@@ -96,9 +90,6 @@ class AnalysisApi:
                 if body.get('questions_file'):  # the list used in this conversation gets its day
                     saved['questions_file'] = self.questions.set_date(body['questions_file'], saved['date'])['name']
                 return saved
-            case ['focus']:
-                self.open = {**body, 'until': time.monotonic() + FOCUS_SECONDS}
-                return {'ok': True}
             case ['run']:
                 return {'run': self.agent.start(body.get('source_id'), confirm=body.get('confirm') is True)}
             case ['run', 'stop']:
@@ -115,14 +106,19 @@ class AnalysisApi:
                 return self.questions.set_date(name, body.get('date'))
         raise ApiError(404, 'not_found', 'not found')
 
-    def on_screen(self, scope):
+    def chat_context(self, scope, body):
+        """What a chat message carries, from the request that brings its text: the thread, the sources shown as attached
+        and the open conversation and proposal. One request, so a click made later cannot change it."""
+        seen = body.get('context') or {}
+        if not isinstance(seen, dict) or any(not isinstance(v, (str, type(None))) for v in seen.values()):
+            raise ApiError(400, 'context', 'context must be an object with ids.')
+        if seen.get('scope', scope) != scope:
+            raise ApiError(409, 'context_scope', 'The open material belongs to another thread.')
+        return self.app.chat_context(scope, self.on_screen(seen), body.get('sources'))
+
+    def on_screen(self, seen):
         """The open conversation and proposal, for the chat agent: "where is this from?" needs to know what "this" is."""
-        seen = self.open
-        if not seen or seen.get('scope', 'main') != scope:
-            return ''
-        self.open = None
-        if time.monotonic() > seen['until']:
-            return ''
+        gone = ApiError(409, 'context_gone', 'What was open on the screen has changed in the meantime.')
         parts = []
         try:
             if seen.get('source_id'):
@@ -134,9 +130,11 @@ class AnalysisApi:
                 parts.append(f'Open recording: {self.recordings.rel(f)}; not saved as a source yet, so it is not evidence.'
                              + (f' Its transcript: {draft}' if draft.is_file() else ' It has no transcript yet.'))
         except ApiError:
-            pass  # removed in the meantime
-        item = next((i for i in self.proposals.list() if i['id'] == seen['proposal_id']), None) if seen.get('proposal_id') else None
-        if item:
+            raise gone from None
+        if seen.get('proposal_id'):
+            item = next((i for i in self.proposals.list(seen.get('source_id')) if i['id'] == seen['proposal_id']), None)
+            if not item:
+                raise gone
             data = {'title': item['title'], 'type': item['type'], 'fields': item['fields'], 'change_before_after': item['change'],
                     'problem': item['problem'], 'ends': item.get('ends'),
                     'links': [{'relation': link['relation'], 'outgoing': link['outgoing'], 'other': link['other'],

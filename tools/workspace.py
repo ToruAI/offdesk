@@ -91,7 +91,8 @@ def visit_files(client):
     recordings = []
     raw = client / 'raw'
     if raw.is_dir():
-        files = [f for f in sorted(raw.rglob('*')) if f.is_file()]
+        # raw/library holds material added on the screen: it is never a visit
+        files = [f for f in sorted(raw.rglob('*')) if f.is_file() and raw / 'library' not in f.parents]
         audio_stems = {f.stem for f in files if f.suffix.lower() in AUDIO}
         for f in files:
             live = f.parent.name == 'live' and re.fullmatch(r'\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?\.jsonl', f.name) and f.stem not in audio_stems

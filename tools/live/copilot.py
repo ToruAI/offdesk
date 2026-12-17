@@ -849,21 +849,21 @@ class Copilot:
     def wants_check(self, text):
         return bool(CHECK_RE.match(text)) and len(text) <= 300 and self.enabled and not self.ready()
 
-    def on_message(self, text, scope):
+    def on_message(self, text, scope, context=None):
         """An FDE chat message. True when it is handled here ("check X") instead of by the chat agent."""
         if self.wants_check(text):
-            self.spawn(self.answer_check, text, scope)
+            self.spawn(self.answer_check, text, scope, context)
             return True
         if not self.ready():
             self.spawn(self.update_goal_from_chat, text)
         return False
 
-    def answer_check(self, text, scope):
+    def answer_check(self, text, scope, context=None):
         error = None
         try:
             added = self.request_terms(text)
             if added is None:  # about the FDE's own material: an ordinary chat message
-                self.app.start_chat(text, False, scope)
+                self.app.start_chat(text, False, scope, context)
                 return
         except (BlockingIOError, RuntimeError, ValueError) as exc:
             added, error = [], str(exc)
