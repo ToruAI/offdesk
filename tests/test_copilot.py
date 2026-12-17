@@ -1,5 +1,7 @@
 """Network-free checks of the live copilot: goal, current questions and isolated web research."""
 import json
+import os
+import sys
 import tempfile
 import threading
 import time
@@ -188,6 +190,22 @@ class CopilotTests(unittest.TestCase):
             self.assertIsNone(self.c.clean_term(term, kind, [said]), term)
         self.assertEqual(self.c.clean_term(' "Flourline Ltd York" ', 'company', [said]), 'Flourline Ltd York')
         self.assertEqual(self.c.clean_term('Crumb Bakery Leeds', 'company', [], manual=True), 'Crumb Bakery Leeds')  # the FDE asked
+
+    def test_slow_and_cancelled_processes_are_killed(self):
+        cmd = [sys.executable, '-c', 'import time; time.sleep(30)']
+        with patch.object(self.c, 'env', return_value=dict(os.environ)):
+            t0 = time.time()
+            self.assertIsNone(self.c.run(cmd, '', 0.5))
+            out = []
+            t = threading.Thread(target=lambda: out.append(self.c.run(cmd, '', 25)))
+            t.start()
+            while not self.c.procs:
+                time.sleep(0.02)
+            self.c.cancel()
+            t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertFalse(self.c.procs)
+        self.assertLess(time.time() - t0, 10)
 
     def test_spotter_cannot_leak_the_goal_or_check_what_the_fde_said(self):
         self.c.set_goal('A way in with Panelio for hotels')
