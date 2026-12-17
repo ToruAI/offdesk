@@ -3,6 +3,7 @@
 import * as app from './app.js';
 import { openMeeting, openWaiting, isOpen, backTo, meetings } from './analysis.js';
 import { library, openLibrary, redraw, titleOf } from './ux-library.js';
+import { screen } from './storage.js';
 
 const { $, T, S, store, toast } = app;
 
@@ -19,7 +20,7 @@ $('themeBtn').addEventListener('click', () => setTheme(dark() ? 'light' : 'dark'
 system.addEventListener('change', () => bar());
 
 // ---------- settings that concern this browser only ----------
-const prefs = () => ({ open: store.get('fde-trans-open', true), size: store.get('fde-trans-size', '13.5') });
+const prefs = () => ({ open: screen.get('fde-trans-open', true), size: screen.get('fde-trans-size', '13.5') });
 const applySize = () => document.documentElement.style.setProperty('--talk-size', `${prefs().size}px`);
 function fillSettings() {
   $('setTheme').value = document.documentElement.dataset.theme || '';
@@ -28,7 +29,7 @@ function fillSettings() {
 for (const id of ['openSettings', 'agentBadge']) $(id).addEventListener('click', fillSettings);
 $('settingsForm').addEventListener('submit', () => {
   setTheme($('setTheme').value);
-  store.set('fde-trans-open', $('setTransOpen').checked); store.set('fde-trans-size', $('setTransSize').value);
+  screen.set('fde-trans-open', $('setTransOpen').checked); screen.set('fde-trans-size', $('setTransSize').value);
   applySize();
 });
 applySize();

@@ -1,5 +1,6 @@
 """Own a Relate connection and persist ontology changes atomically."""
 
+import hashlib
 import os
 from contextlib import contextmanager
 from pathlib import Path
@@ -50,6 +51,7 @@ class Graph:
     def __init__(self, database: str | Path = ':memory:', *, read_only: bool = False):
         self._conn = relate.connect(str(database), read_only=read_only)
         self._read_only = read_only
+        self._depth = 0
         try:
             if not read_only:
                 if self.ontology() != canonical_ontology():
@@ -248,6 +250,52 @@ class Graph:
         return result
 
 
+    def state(self, nodes: list[str]) -> tuple[dict, dict]:
+        """Everything stored about these nodes and their links, to compare or to bring back with restore().
+
+        Nodes: id -> type and properties, with the body of a source as a digest. Links: (source, target, relation,
+        source_id, quote) -> properties.
+        """
+        found = {}
+        for row in self.query('MATCH (n:FdeNode) WHERE n.id IN $ids RETURN n', {'ids': nodes}):
+            node = node_from_record(row['n'])
+            body = node.properties.get('body')
+            found[node.id] = {**node.properties, 'type': str(node.type),
+                              **({'body': hashlib.sha256(body.encode()).hexdigest()} if isinstance(body, str) else {})}
+        links = {}
+        for row in self.query('MATCH (a:FdeNode)-[r]->(b:FdeNode) WHERE a.id IN $ids OR b.id IN $ids '
+                              'RETURN a.id AS source, b.id AS target, type(r) AS relation, properties(r) AS properties', {'ids': nodes}):
+            properties = dict(row['properties'])
+            links[(row['source'], row['target'], row['relation'], properties.get('source_id'), properties.get('quote'))] = properties
+        return found, links
+
+    def restore(self, nodes: dict[str, dict], links: list[tuple[tuple, dict]]) -> None:
+        """Give back earlier properties (None removes one). Only for values that state() read from this store."""
+        with self._transaction():
+            for node, changes in nodes.items():
+                if 'body' in changes:
+                    raise ValueError('The body of a source is not restored')
+                current = self._get(node)
+                new_type = TYPES(changes.get('type', current.type))
+                self.query('MATCH (n:FdeNode {id: $id}) REMOVE n:$($old_type) SET n:$($type) SET n += $properties',
+                           {'id': node, 'old_type': current.type, 'type': new_type,
+                            'properties': {key: value for key, value in changes.items() if key != 'type'}})
+            for (source, target, relation, source_id, quote), changes in links:
+                rows = self.query('MATCH (a:FdeNode {id: $source})-[r]->(b:FdeNode {id: $target}) WHERE type(r) = $relation '
+                                  "AND coalesce(r.source_id, '') = coalesce($source_id, '') AND coalesce(r.quote, '') = coalesce($quote, '') "
+                                  'SET r += $properties RETURN 1 AS found',
+                                  {'source': source, 'target': target, 'relation': relation, 'source_id': source_id,
+                                   'quote': quote, 'properties': changes})
+                if not rows:
+                    raise ValueError('Link must exist in this store')
+            for node in nodes:  # what was valid before may depend on something decided since
+                restored = self._get(node)
+                errors = restored.validate_properties(restored.properties)
+                if errors:
+                    raise ValueError('; '.join(errors))
+                if isinstance(restored, ValueNode):
+                    self._value_update(restored)
+
     @staticmethod
     def _link_review(review):
         if review is not None and review not in REVIEW:
@@ -271,9 +319,14 @@ class Graph:
 
     @contextmanager
     def _transaction(self):
+        """Commit on leaving the outermost block; a write inside another transaction joins it."""
         if self._read_only:
             raise relate.OperationalError('Graph is read-only')
+        if self._depth:
+            yield
+            return
         self._conn.autocommit = False
+        self._depth = 1
         try:
             yield
             self._conn.commit()
@@ -281,7 +334,12 @@ class Graph:
             self._conn.rollback()
             raise
         finally:
+            self._depth = 0
             self._conn.autocommit = True
+
+    def transaction(self):
+        """Several writes as one: all of them are stored, or none."""
+        return self._transaction()
 
     def _get(self, node):
         rows = self.query('MATCH (n:FdeNode {id: $id}) RETURN n', {'id': node})

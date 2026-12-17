@@ -2,6 +2,8 @@
 import http.client
 import json
 import os
+import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -283,6 +285,20 @@ class HostedTests(unittest.TestCase):
         self.assertEqual(list((self.root / 'beta' / 'raw').glob('*.*')), [])
         for path in ('/api/state', '/view/index.html', '/api/events'):  # no address without a client
             self.assertEqual(self.ask('GET', path, cookie=who[0]).status, 404)
+
+    def test_the_browser_gets_an_identifier_of_the_client_and_no_path(self):
+        cookie, _ = self.signed_in()
+        pages = {slug: self.ask('GET', f'/c/{slug}/', cookie=cookie).text for slug in ('acme', 'beta')}
+        ids = {slug: re.search(r'name="fde-client" content="([0-9a-f]{20})"', page).group(1) for slug, page in pages.items()}
+        self.assertNotEqual(ids['acme'], ids['beta'])
+        again = server.Live.client_id.func(Mock(client=self.root / 'acme', live=self.root / 'acme' / 'raw' / 'live'))
+        self.assertEqual(again, ids['acme'])  # the same after a restart
+        shutil.copytree(self.root / 'acme', self.top / 'copy' / 'acme')  # a copy under the same name is another client
+        copy = self.top / 'copy' / 'acme'
+        self.assertNotEqual(server.Live.client_id.func(Mock(client=copy, live=copy / 'raw' / 'live')), ids['acme'])
+        state = self.ask('GET', '/c/acme/api/state', cookie=cookie).text
+        for text in (*pages.values(), state, self.ask('GET', '/c/acme/api/settings', cookie=cookie).text):
+            self.assertNotIn(str(self.root), text)
 
     def test_paths_cannot_leave_the_clients_folder(self):
         who = self.signed_in()

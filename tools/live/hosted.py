@@ -71,6 +71,9 @@ class HostedLive(live.Live):
         self.repo = client  # never a parent with .git or .claude: that folder holds other clients
         self.agy, self.agent_backend = None, 'claude'  # agy has no switch that takes its tools away
 
+    def shown_folder(self):
+        return self.client.name  # where the folders are on the server is nobody's business in a browser
+
     def scope_tools(self, scope):
         tools, mode, deny = super().scope_tools(scope)
         # file tools work in the working directory without a rule; a bare rule would open the whole disk

@@ -5,16 +5,12 @@
 // the open proposal. Data: /api/analysis/ (tools/live/README.md). State is in V and D, draw() turns it into HTML.
 import * as app from './app.js';
 import { TEXT } from './analysis-i18n.js';
+import { BASE, store as keep, tabStore } from './storage.js';
 
 const { $, esc, toast } = app;
-const BASE = document.documentElement.dataset.base || ''; // '/c/<folder>' under `offdesk serve`, empty locally
 const MAX_UPLOAD = 50_000_000;
 const AUDIO = '.m4a,.mp3,.wav,.webm,.ogg,.opus,.mp4,.aac,.flac,.aiff';
 const L = () => TEXT[app.S.lang] || TEXT.en;
-const keep = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem(BASE + k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(BASE + k, JSON.stringify(v)); } catch { /* private mode */ } },
-};
 
 const saved = keep.get('fde-analysis', {});
 const V = { // what is on the screen
@@ -23,7 +19,26 @@ const V = { // what is on the screen
   form: null, hl: null, ed: null, redo: null, dlg: null, qfile: null, more: new Set(), busy: false, uploading: false, stopping: false,
 };
 const D = { ready: false, error: null, ov: null, recs: [], props: [], busy: false, files: [], next: null, draft: {}, src: {}, deb: {}, run: {}, q: null };
-const typed = new Map(); // corrections being written: proposal id -> {field: text}; they survive the chat, the server and moving on
+/** Corrections being written. They survive the chat, the server, moving on and a reload of the page. Each belongs to one
+ *  version of one proposal (`rev`); when the proposal changed since, the text waits until the FDE asks for it. */
+const texts = (p) => JSON.stringify([p.title, p.fields]);
+const typed = {
+  key: (p) => `fix:${p.id}:${p.rev || ''}`,
+  get: (p) => tabStore.get(typed.key(p), null)?.fields,
+  set: (p, fields) => tabStore.set(typed.key(p), { fields, texts: texts(p) }),
+  begun: (p) => Object.keys(typed.get(p) || {}).some((k) => k !== 'why'),
+  delete: (id) => tabStore.keys().filter((k) => k.startsWith(`fix:${id}:`)).forEach((k) => tabStore.remove(k)),
+  earlier: (p) => tabStore.keys().find((k) => k.startsWith(`fix:${p.id}:`) && k !== typed.key(p)),
+  /** The same words under a new version (only its links changed), or just a reason for rejecting: the text goes along. Otherwise false. */
+  follow(p) {
+    const k = typed.earlier(p), old = k && tabStore.get(k, null);
+    if (!old) return true;
+    if (old.texts !== texts(p) && Object.keys(old.fields).some((x) => x !== 'why')) return false;
+    tabStore.remove(k); if (!typed.get(p)) typed.set(p, old.fields);
+    return true;
+  },
+  recall(p) { const k = typed.earlier(p), old = tabStore.get(k, null); tabStore.remove(k); if (old) typed.set(p, old.fields); },
+};
 const decided = new Map(); // proposals decided since the page was opened: id -> {item, decision, reason}
 const corrected = new Map(); // proposals the agent changed while they were waiting: id -> {field: [before, after]}
 let order = [], mapVersion = 1, lastHit = '', origin = null, allMeetings = false; // origin: {scope, pane, place} the meeting was opened from
@@ -40,7 +55,8 @@ async function req(path, body, raw = false) {
     if (r.status === 403 && body !== undefined && await app.refreshToken()) r = await send(); // the server was restarted
   } catch { throw Object.assign(new Error(L().errors.offline), { code: 'offline' }); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(L().errors[d.code] || d.error || `HTTP ${r.status}`), { code: d.code, data: d });
+  const known = L().errors[d.code];
+  if (!r.ok) throw Object.assign(new Error((typeof known === 'function' ? known(d) : known) || d.error || `HTTP ${r.status}`), { code: d.code, data: d });
   return d;
 }
 
@@ -98,6 +114,7 @@ function takeProposals(list) {
   const before = new Map(D.props.map((p) => [p.id, p])), now = new Set(list.map((p) => p.id));
   for (const p of list) {
     decided.delete(p.id);
+    if (!typed.follow(p) && V.form === 'fix' && V.prop === p.id) V.form = null; // the new version first, the text on request
     const old = before.get(p.id);
     if (!old || old.rev === p.rev) continue;
     const diff = { ...corrected.get(p.id) };
@@ -126,7 +143,7 @@ async function act(fn) {
   V.busy = true; draw();
   try { await fn(); } catch (e) {
     toast(e.message, 6000);
-    if (['stale', 'decided', 'source_cited', 'no_recording', 'no_source', 'no_questions'].includes(e.code)) { D.draft = {}; await refresh(); }
+    if (['stale', 'decided', 'source_cited', 'no_recording', 'no_source', 'no_questions', 'changed_since', 'undone', 'reopen'].includes(e.code)) { D.draft = {}; await refresh(); }
   } finally { V.busy = false; draw(); }
 }
 
@@ -244,7 +261,7 @@ function fixForm(p) {
   const t = L(), can = (k) => p.editable.includes(k), id = (k) => `f-${k}-${p.id}`;
   const val = (k) => (k === 'name' ? p.title : p.fields[k]);
   const field = (k) => {
-    const v = typed.get(p.id)?.[k] ?? val(k), label = `<label class="an-lbl" for="${id(k)}">${esc(t.fields[k] || k)}</label>`;
+    const v = typed.get(p)?.[k] ?? val(k), label = `<label class="an-lbl" for="${id(k)}">${esc(t.fields[k] || k)}</label>`;
     if (k === 'category' || k === 'stage') {
       const all = k === 'stage' ? Object.entries(t.stages) : ['company', 'department', 'person', 'process', 'system', 'service', 'metric', 'money_flow', 'object'].map((c) => [c, typeName(c)]);
       return `<div>${label}<select class="an-in" id="${id(k)}" data-f="${k}" data-keep>${all.map(([c, n]) => `<option value="${c}"${c === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
@@ -256,7 +273,7 @@ function fixForm(p) {
   const main = ['name', 'summary'].filter(can);
   return [...main, ...Object.keys(p.fields).filter((k) => can(k) && !main.includes(k) && p.fields[k] !== null && k !== 'kind')].map(field).join('');
 }
-const whyForm = (id) => { const t = L(); return `<div><label class="an-lbl" for="why-${esc(id)}">${t.why}</label><input class="an-in" id="why-${esc(id)}" data-why data-keep placeholder="${esc(t.whyPh)}" value="${esc(typed.get(id)?.why || '')}"></div><div class="an-row">${t.whys.map((w) => `<button type="button" class="btn small" data-an="why" data-a="${esc(w)}">${esc(w)}</button>`).join('')}</div>`; };
+const whyForm = (id, p = { id }) => { const t = L(); return `<div><label class="an-lbl" for="why-${esc(id)}">${t.why}</label><input class="an-in" id="why-${esc(id)}" data-why data-keep placeholder="${esc(t.whyPh)}" value="${esc(typed.get(p)?.why || '')}"></div><div class="an-row">${t.whys.map((w) => `<button type="button" class="btn small" data-an="why" data-a="${esc(w)}">${esc(w)}</button>`).join('')}</div>`; };
 
 /** Every proposal of this meeting with its state; a click opens it, also a decided one. */
 function overviewList(e) {
@@ -282,18 +299,18 @@ function proposalView(e) {
   const body = [f.summary, f.description].filter((x, n, a) => x && a.indexOf(x) === n && !p.change?.summary && !fixed?.summary).map((x) => `<p class="an-sum">${esc(x)}</p>`).join('');
   const rest = Object.entries(f).filter(([k, v]) => !HIDDEN.has(k) && v !== null && v !== '' && !(k === 'stage' && v === 'open') && t.fields[k] && !p.change?.[k] && !fixed?.[k]);
   const controls = d
-    ? `<div class="an-row"><span class="an-tag ${d.decision === 'approve' ? 'g' : 'n'}">${d.decision === 'approve' ? t.approved : `${t.rejected}${d.reason ? `: ${esc(d.reason)}` : ''}`}</span>${d.decision === 'approve' && f.verdict !== 'confirmed' && p.type === 'value' ? `<span class="an-tag w">${t.stillUnverified}</span>` : ''}${p.item === 'link' ? '' : lnk('undo', p.id, t.undo)}</div>`
+    ? `<div class="an-row"><span class="an-tag ${d.decision === 'approve' ? 'g' : 'n'}">${d.decision === 'approve' ? t.approved : `${t.rejected}${d.reason ? `: ${esc(d.reason)}` : ''}`}</span>${d.decision === 'approve' && f.verdict !== 'confirmed' && p.type === 'value' ? `<span class="an-tag w">${t.stillUnverified}</span>` : ''}${lnk('undo', p.id, t.undo)}</div>`
     : V.form === 'fix' ? `<div class="an-row">${btn('fixGo', p.id, t.fixGo, 'primary big', D.busy)}${btn('form', '', t.cancel, 'ghost')}</div>`
       : V.form === 'reject' ? `<div class="an-row">${btn('reject', p.id, t.reject, 'no big', D.busy)}${btn('form', '', t.cancel, 'ghost')}</div>`
-        : `<div class="an-row">${btn('approve', p.id, t.approve, 'primary big', D.busy)}${p.editable.length ? btn('form', 'fix', t.fix, 'big', D.busy) : ''}${btn('form', 'reject', t.reject, 'no big', D.busy)}</div>`;
+        : `<div class="an-row">${btn('approve', p.id, t.approve, 'primary big', D.busy)}${p.editable.length ? btn('form', 'fix', typed.begun(p) ? t.fixMore : t.fix, 'big', D.busy) : ''}${btn('form', 'reject', t.reject, 'no big', D.busy)}</div>`;
   return `<div class="an-body" data-sc="p-${esc(p.id)}"><div class="an-one"><div class="an-pager"><button type="button" class="an-ib" data-an="go" data-a="-1" aria-label="${t.prev}">‹</button><span>${t.of(i + 1, all.length)}</span><button type="button" class="an-ib" data-an="go" data-a="1" aria-label="${t.nextOne}">›</button><span class="an-grow"></span>${minor > 1 && !D.busy ? lnk('minor', '', t.minor(minor)) : ''}${all.length > 1 ? lnk('summary', '', t.summary) : ''}</div>
-    ${blocked}${cut}<div class="an-row"><span class="an-tag">${esc(typeName(p.type))}${p.change ? `, ${t.change}` : ''}</span>${fixed ? `<span class="an-tag g">${t.fixedByAgent}</span>` : ''}</div><h3>${esc(title(p))}</h3>
+    ${blocked}${cut}${!d && typed.earlier(p) ? `<div class="an-note"><p>${t.fixOld}</p><div class="an-row">${btn('recall', p.id, t.fixRecall, 'small')}${btn('dropFix', p.id, t.fixDrop, 'small ghost')}</div></div>` : ''}<div class="an-row"><span class="an-tag">${esc(typeName(p.type))}${p.change ? `, ${t.change}` : ''}</span>${fixed ? `<span class="an-tag g">${t.fixedByAgent}</span>` : ''}</div><h3>${esc(title(p))}</h3>
     ${p.type === 'value' && p.problem ? `<p class="muted an-of">${t.problem}: ${esc(p.problem.name)}</p>` : ''}
     ${p.type === 'value' ? `<div class="an-row"><span class="an-tag n">${t.basis[f.basis] || esc(f.basis || '')}</span><span class="an-tag ${p.verdict === 'confirmed' ? 'g' : 'w'}">${t.verdict[p.verdict] || esc(p.verdict || '')}</span></div>` : ''}
     ${p.first_hand === false && p.type === 'responsibility' ? `<div class="an-row"><span class="an-tag w">${t.secondHand}</span></div>` : ''}
     ${V.form === 'fix' ? '' : `${fixed ? changes(fixed) : ''}${p.change ? changes(Object.fromEntries(Object.entries(p.change).filter(([k]) => !fixed?.[k]))) : ''}${body}`}
     ${p.links.length ? `<div class="an-row">${chips(p)}</div>` : ''}${quotesOf(p).map((q, n) => cite(q, n, e)).join('')}${V.form === 'fix' ? '' : `${rest.length ? `<dl class="an-dl">${rest.map(([k, v]) => `<dt>${esc(t.fields[k])}</dt><dd>${shown(k, v)}</dd>`).join('')}</dl>` : ''}`}
-    ${d ? '' : V.form === 'fix' ? `<div class="an-form">${fixForm(p)}</div>` : V.form === 'reject' ? `<div class="an-form">${whyForm(p.id)}</div>` : ''}</div></div><div class="an-foot">${controls}</div>`;
+    ${d ? '' : V.form === 'fix' ? `<div class="an-form">${fixForm(p)}</div>` : V.form === 'reject' ? `<div class="an-form">${whyForm(p.id, p)}</div>` : ''}</div></div><div class="an-foot">${controls}</div>`;
 }
 
 // ---------- the other steps ----------
@@ -624,7 +641,7 @@ async function decide(id, decision, extra = {}) {
   for (const other of results[0].also || []) { const p = D.props.find((x) => x.id === other); if (p && !decided.has(other)) decided.set(other, { item: p, decision, reason: decision === 'reject' ? L().withProblem : undefined }); }
   corrected.delete(id); typed.delete(id);
   if (V.prop === was) { V.prop = nextAfter(id, e); V.form = null; V.hl = null; }
-  toast(`${decision === 'approve' ? L().approved : L().rejected}: ${title(item)}`.slice(0, 90), 7000, ...(item.item === 'link' ? [] : [L().undo, () => A.undo(id)]));
+  toast(`${decision === 'approve' ? L().approved : L().rejected}: ${title(item)}`.slice(0, 90), 7000, L().undo, () => A.undo(`d:${results[0].decision_id}`));
   await refresh();
 }
 async function transcribe(confirm) {
@@ -711,6 +728,8 @@ const A = {
   go: (n) => { const e = entry(), all = listed(e.sid), i = all.indexOf(pick(e)); V.prop = all[(i + Number(n) + all.length) % all.length].id; V.form = null; V.hl = null; draw(); sourceOfQuote().then(draw); },
   form: (k) => { if (!k) typed.delete(openProposal()?.id); V.form = k || null; draw(); document.querySelector('.an-form .an-in')?.focus(); },
   why: (w) => { const x = document.querySelector('[data-why]'); x.value = w; keepTyped(x); x.focus(); },
+  recall: (id) => { typed.recall(D.props.find((p) => p.id === id)); V.form = 'fix'; draw(); document.querySelector('.an-form .an-in')?.focus(); },
+  dropFix: (id) => { typed.delete(id); draw(); },
   approve: (id) => act(() => decide(id, 'approve')),
   fixGo: (id) => {
     const item = D.props.find((p) => p.id === id), out = {};
@@ -725,21 +744,34 @@ const A = {
     act(() => decide(id, 'approve', { changes: out }));
   },
   reject: (id) => { const x = document.querySelector('.an-form [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(() => decide(id, 'reject', { reason })); },
-  undo: (id) => act(async () => { await req('proposals/decide', { decisions: [{ id, decision: 'reopen' }] }); decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); if (openProposal() || V.step === 'props') { V.prop = id; V.form = null; V.sum = false; } toast(L().undone, 2600); await refresh(); if (V.dlg) await showDecisions(); }),
+  undo: (what) => act(async () => { // 'd:' one decision, 'b:' a group approved together, otherwise the last decision on this element
+    const [kind, key] = /^[db]:/.test(what) ? [what[0], what.slice(2)] : ['', what];
+    const back = kind ? await req('proposals/undo', kind === 'd' ? { decision_id: key } : { batch: key }) : (await req('proposals/decide', { decisions: [{ id: key, decision: 'reopen' }] })).results[0];
+    for (const { id } of back.restored) { decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); }
+    const first = back.restored[0].id;
+    if (openProposal() || V.step === 'props') { V.prop = first; V.form = null; V.sum = false; }
+    toast(back.status_only ? L().undoneStatus : L().undone, back.status_only ? 8000 : 2600);
+    await refresh();
+    for (const { id, changes } of back.restored) { // what the FDE had corrected is a text to go on with, not something to write again
+      const p = changes && D.props.find((x) => x.id === id); if (!p) continue;
+      typed.set(p, Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v ?? '']))); if (openProposal()?.id === id) V.form = 'fix';
+    }
+    if (V.dlg) await showDecisions();
+  }),
   quote: (i) => { V.hl = quotesOf(openProposal())[i]; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); sourceOfQuote().then(draw); },
   inTalk: (i) => { V.hl = quotesOf(openProposal())[i]; openPanel('ctx'); sourceOfQuote().then(draw); },
   linkQuote: (id) => { V.hl = openProposal().links.find((l) => l.id === id).quote; openPanel('ctx'); sourceOfQuote().then(draw); },
   debQuote: (i) => { const d = D.deb[entry().sid].debrief, x = i === '-1' ? d.worked : d.improve[i]; V.hl = { text: x.quote, place: x.place, source_id: entry().sid }; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); },
   debTalk: (i) => { A.debQuote(i); openPanel('ctx'); },
   unlink: (id) => { const l = openProposal().links.find((x) => x.id === id); V.dlg = () => { const t = L(); return `<h3>${t.unlinkH}</h3><p>${esc((l.outgoing ? t.rel : t.relIn)[l.relation] || l.relation)}: <b>${esc(l.other.name)}</b></p>${whyForm(id)}<div class="an-row">${btn('unlinkGo', id, t.reject, 'no')}${btn('closeDlg', '', t.cancel, 'ghost')}</div>`; }; draw(); document.querySelector('.an-dlg [data-why]').focus(); },
-  unlinkGo: (id) => { const x = document.querySelector('.an-dlg [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(async () => { await req('proposals/reject-link', { id, reason }); V.dlg = null; V.hl = null; toast(L().unlinked, 2600); await refresh(); }); },
+  unlinkGo: (id) => { const x = document.querySelector('.an-dlg [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(async () => { const done = await req('proposals/reject-link', { id, reason }); V.dlg = null; V.hl = null; toast(L().unlinked, 7000, L().undo, () => A.undo(`d:${done.decision_id}`)); await refresh(); }); },
   minor: () => { const e = entry(); V.dlg = () => { const t = L(); return `<h3>${t.minorH}</h3>${waiting(e.sid).filter((p) => p.minor).map((p) => `<label class="an-ck"><input type="checkbox" checked id="mi-${esc(p.id)}" data-minor="${esc(p.id)}" data-keep><span><b>${esc(title(p))}</b><br><span class="muted">${esc(typeName(p.type))}${p.change ? `, ${t.change}` : ''}${p.quotes[0]?.text ? ` · ${quoted(esc(p.quotes[0].text))}` : ''}</span></span></label>`).join('')}<div class="an-row">${btn('minorGo', '', t.minorGo, 'primary')}${btn('closeDlg', '', t.cancel, 'ghost')}</div>`; }; draw(); },
   minorGo: () => { const ids = [...document.querySelectorAll('[data-minor]:checked')].map((x) => x.dataset.minor); if (!ids.length) return; act(async () => {
-    const items = ids.map((id) => D.props.find((p) => p.id === id)), { results } = await req('proposals/decide', { decisions: items.map((p) => ({ id: p.id, rev: p.rev, decision: 'approve' })) });
+    const items = ids.map((id) => D.props.find((p) => p.id === id)), { results, batch } = await req('proposals/decide', { decisions: items.map((p) => ({ id: p.id, rev: p.rev, decision: 'approve' })) });
     results.filter((r) => r.ok).forEach((r) => decided.set(r.id, { item: items.find((p) => p.id === r.id), decision: 'approve' }));
     V.dlg = null; V.prop = null; V.hl = null;
     const bad = results.filter((r) => !r.ok && r.code !== 'decided').length;
-    toast(bad ? L().notAll(bad) : L().approvedN(results.length)); await refresh();
+    toast(bad ? L().notAll(bad) : L().approvedN(results.length), 7000, ...(bad < results.length ? [L().undo, () => A.undo(batch ? `b:${batch}` : `d:${results[0].decision_id}`)] : [])); await refresh();
   }); },
   decisions: () => act(showDecisions),
   // questions
@@ -751,8 +783,8 @@ const A = {
 async function showDecisions() {
   const { decisions } = await req('decisions'), last = new Map();
   decisions.forEach((d) => { if (!last.has(d.id)) last.set(d.id, d); });
-  const items = [...last.values()].filter((d) => d.decision !== 'reopen');
-  V.dlg = () => { const t = L(); return `<h3>${t.lastDecisions}</h3>${items.map((d) => `<div class="an-dec"><span><b>${esc(d.type === 'value' ? d.title.replace(/: (\w+)$/, (m, k) => `: ${t.kinds[k] || k}`) : d.title)}</b><br><span class="muted">${esc(typeName(d.type))} · ${d.decision === 'approve' ? t.approved : `${t.rejected}: ${esc(d.reason || '')}`}</span></span>${d.type === 'link' ? '' : lnk('undo', d.id, t.undo)}</div>`).join('') || `<p class="muted">${t.noDecisions}</p>`}<div class="an-row">${btn('closeDlg', '', t.close)}</div>`; };
+  const items = [...last.values()].filter((d) => d.decision !== 'reopen' && !d.undone);
+  V.dlg = () => { const t = L(); return `<h3>${t.lastDecisions}</h3>${items.map((d) => `<div class="an-dec"><span><b>${esc(d.type === 'value' ? d.title.replace(/: (\w+)$/, (m, k) => `: ${t.kinds[k] || k}`) : d.title)}</b><br><span class="muted">${esc(typeName(d.type))} · ${d.decision === 'approve' ? t.approved : `${t.rejected}: ${esc(d.reason || '')}`}</span></span>${d.undo ? `<span class="an-back">${lnk('undo', d.undo === 'full' ? `d:${d.decision_id}` : d.id, t.undo)}${d.undo === 'full' ? '' : `<small class="muted">${t.undoStatus}</small>`}</span>` : ''}</div>`).join('') || `<p class="muted">${t.noDecisions}</p>`}<div class="an-row">${btn('closeDlg', '', t.close)}</div>`; };
 }
 
 // ---------- events ----------
@@ -779,8 +811,8 @@ document.addEventListener('focusout', (e) => {
   if (old && v && v !== old.text) editQuestions([{ op: 'edit', id: old.id, text: v }]); else if (!v && old) e.target.textContent = old.text;
 });
 function keepTyped(x) {
-  const form = x.closest?.('.an-form'), id = form && openProposal()?.id;
-  if (id) typed.set(id, { ...typed.get(id), [x.dataset.f || 'why']: x.value });
+  const p = x.closest?.('.an-form') && openProposal();
+  if (p) typed.set(p, { ...typed.get(p), [x.dataset.f || 'why']: x.value });
 }
 document.addEventListener('input', (e) => { if (e.target.matches?.('.an-form [data-f], .an-form [data-why]')) keepTyped(e.target); });
 document.addEventListener('change', (e) => {

@@ -96,6 +96,8 @@ class AnalysisApi:
                 return self.agent.stop()
             case ['proposals', 'decide']:
                 return self.proposals.decide(body.get('decisions'))
+            case ['proposals', 'undo']:
+                return self.proposals.undo(decision=body.get('decision_id'), batch=body.get('batch'))
             case ['proposals', 'reject-link']:
                 return self.proposals.reject_link(body.get('id'), body.get('reason'))
             case ['questions']:

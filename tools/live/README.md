@@ -21,6 +21,7 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 
 - `hosted.py`, `hosted_auth.py` — `offdesk serve`: one process for many clients behind a sign-in ([guide](../../docs/self-hosting.md)). The gateway checks host, origin and session, cuts `/c/<folder>` from the path and hands the request to that client's own handler from `server.py`, so a new endpoint there is covered without extra work.
 - `audio_chunks.py`, `static/audio-buffer.js` — recorded audio over a connection that can break: pieces wait in IndexedDB and are sent with their byte offset.
+- `static/storage.js` — everything the browser remembers. `store` and `tabStore` are kept under the identifier of the client (`raw/live/client-id` and the folder, hashed); `screen` is common to all clients and holds only how the screen looks.
 - `static/login.html`, `clients.html`, `pages.js`, `hosted.js`, `hosted.css`, `hosted-i18n.js` — the hosted pages. `hosted.js` adds the client prefix to `fetch` and `EventSource`; an iframe address needs `BASE` from `app.js`. A new static module must be listed in `statics` in `server.py` (except `ux-*`).
 
 ## What the server writes (all under the client folder)
@@ -164,7 +165,7 @@ Rules kept by the code, not by the prompt:
 - The agent runs without built-in tools, with `tools.mcp --proposals`: it cannot set review or verification. Its links to reviewed nodes are stored with `review: proposed`. It needs `claude`; `agy` cannot be limited this way.
 - Problems, numbers, people and responsibility are decided one at a time. A decision never changes basis or verdict; correcting a confirmed number makes it unverified again.
 
-Files, all in `raw/analysis/` (not in git): `<recording>/response.json`, `draft.json`, `job.json`, `runs/<source>.json`, `decisions.jsonl`.
+Files, all in `raw/analysis/` (not in git): `<recording>/response.json`, `draft.json`, `job.json`, `runs/<source>.json`, `decisions.jsonl`. A decision is written there with the state before it, in the same step as the change in the graph, and `proposals/undo` brings that state back.
 
 ## Settings (environment)
 

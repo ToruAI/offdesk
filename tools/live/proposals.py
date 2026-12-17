@@ -7,6 +7,8 @@ go through tools.ontology.graph.Graph. A decision never touches basis, verdict o
 import hashlib
 import json
 import re
+import uuid
+from contextlib import contextmanager
 
 from tools import workspace
 from tools.live.analysis_common import ApiError, graph_writer, now_iso
@@ -63,6 +65,17 @@ def find_place(body, quote, normalized=None):
 def link_key(row):
     raw = '|'.join(str(row[k] or '') for k in ('source', 'target', 'relation', 'source_id', 'quote'))
     return 'link-' + hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+def changed_by(before, after):
+    """What a decision changed: the earlier values, and a digest of what it left, to see whether anyone touched it since."""
+    def earlier(old, new):
+        return {key: old.get(key) for key in {*old, *new} if old.get(key) != new.get(key)}
+    (nodes, links), (new_nodes, new_links) = before, after
+    return {'nodes': [{'id': key, 'name': new_nodes[key]['name'], 'before': earlier(old, new_nodes[key]), 'after': revision(new_nodes[key])}
+                      for key, old in nodes.items() if old != new_nodes[key]],
+            'links': [{'key': list(key), 'before': earlier(old, new_links[key]), 'after': revision(new_links[key])}
+                      for key, old in links.items() if old != new_links[key]]}
 
 
 def revision(*parts):
@@ -180,22 +193,22 @@ class Proposals:
             if heavy:
                 raise ApiError(400, 'one_by_one', 'Problems, numbers, people and responsibility are decided one at a time; '
                                'only approvals of other items can go together.', ids=heavy)
-        results = []
+        results, batch = [], uuid.uuid4().hex[:12] if len(decisions) > 1 else None
         with graph_writer(self.client) as graph:
             for d in decisions:
                 try:
-                    results.append(self._decide(graph, items, d))
+                    results.append(self._decide(graph, items, d, batch))
                 except (ApiError, ValueError) as exc:
                     if len(decisions) == 1:
                         raise exc if isinstance(exc, ApiError) else ApiError(400, 'invalid', str(exc)) from exc
                     results.append({'id': d.get('id'), 'ok': False, 'error': str(exc), 'code': getattr(exc, 'code', 'invalid')})
         self.app.hub.send('analysis_changed', {'what': 'proposals', 'at': now_iso()})
-        return {'results': results, 'left': len(self.list())}
+        return {'results': results, 'left': len(self.list()), 'batch': batch}
 
-    def _decide(self, graph, items, d):
+    def _decide(self, graph, items, d, batch=None):
         decision, item = d.get('decision'), items.get(d.get('id'))
         if decision == 'reopen':
-            return self._reopen(graph, d.get('id'))
+            return self._reopen(graph, d)
         if decision not in ('approve', 'reject'):
             raise ApiError(400, 'decision', 'The decision must be approve, reject or reopen.')
         if item is None:
@@ -217,15 +230,40 @@ class Proposals:
                 valid = value is None or isinstance(value, str) and (key != 'stage' or value in STAGES)
             if not valid:
                 raise ApiError(400, 'changes', f'Invalid value of {key}.', field=key)
+        entry = {'id': item['id'], 'type': item['type'], 'title': item['title'], 'decision': decision, 'reason': reason or None,
+                 'changes': changes or None, 'batch': batch}
         if item['item'] == 'link':
-            self._review_link(graph, item['id'], 'approved' if decision == 'approve' else 'rejected', reason)
-            also = []
-        elif decision == 'approve':
-            also = self._approve(graph, item, changes)
-        else:
-            also = self._reject(graph, item, reason)
-        self._record(item, decision, reason, changes)
-        return {'id': item['id'], 'ok': True, 'decision': decision, 'also': also}
+            ends = [item['ends']['source']['id'], item['ends']['target']['id']]
+            return self._carry_out(graph, entry, ends, lambda: self._review_link(
+                graph, item['id'], 'approved' if decision == 'approve' else 'rejected', reason))
+        return self._carry_out(graph, entry, [item['id'], *self._values_of(graph, item['id'])], lambda: (
+            self._approve(graph, item, changes) if decision == 'approve' else self._reject(graph, item, reason)))
+
+    def _carry_out(self, graph, entry, nodes, change):
+        """The decision and the state before it, stored together."""
+        with self._kept_together(graph):
+            before = graph.state(nodes)
+            also = change() or []
+            entry = {'decision_id': uuid.uuid4().hex, **entry, 'also': also, 'undo': changed_by(before, graph.state(nodes))}
+            self._record(entry)
+        return {'id': entry['id'], 'ok': True, 'decision': entry['decision'], 'also': also, 'decision_id': entry['decision_id']}
+
+    @contextmanager
+    def _kept_together(self, graph):
+        """One transaction; when it fails, the log goes back to what it was as well."""
+        size = self.log.stat().st_size if self.log.is_file() else 0
+        try:
+            with graph.transaction():
+                yield
+        except BaseException:
+            if self.log.is_file():
+                with self.log.open('r+b') as f:
+                    f.truncate(size)
+            raise
+
+    @staticmethod
+    def _values_of(graph, node):
+        return [row['id'] for row in graph.query('MATCH (p:problem {id: $id})-[:HAS_VALUE]->(v:value) RETURN v.id AS id', {'id': node})]
 
     def _approve(self, graph, item, changes):
         current = graph.read_nodes([item['id']])[0]['properties']
@@ -286,30 +324,96 @@ class Proposals:
         if self.busy():
             raise ApiError(409, 'agent_running', 'The agent is still writing proposals. Wait for it or stop it first.')
         with graph_writer(self.client) as graph:
-            self._review_link(graph, key, 'rejected', f'Rejected {now_iso()[:10]}: {reason}')
-        self._record({'id': key, 'type': 'link', 'title': key}, 'reject', reason, {})
+            row = next((r for r in self._rows(graph) if r['id'] == key), None)
+            if row is None:
+                raise ApiError(404, 'decided', 'This link does not exist or was already decided.')
+            entry = {'id': key, 'type': 'responsibility' if row['relation'] in RESPONSIBILITY else 'link',
+                     'title': f'{row["source_name"]} → {row["target_name"]}', 'decision': 'reject', 'reason': reason}
+            done = self._carry_out(graph, entry, [row['source'], row['target']], lambda: self._review_link(
+                graph, key, 'rejected', f'Rejected {now_iso()[:10]}: {reason}'))
         self.app.hub.send('analysis_changed', {'what': 'proposals', 'at': now_iso()})
-        return {'ok': True, 'id': key}
+        return done
 
-    def _reopen(self, graph, node):
-        """Take back a decision on a node; it waits for a new one."""
-        try:
-            current = graph.read_nodes([node])[0]
+    # ---------- take back ----------
+    def undo(self, *, decision=None, batch=None):
+        """Bring back exactly what was there before a decision, or before a group of them approved together."""
+        if self.busy():
+            raise ApiError(409, 'agent_running', 'The agent is still writing proposals. Wait for it or stop it first.')
+        entries = [e for e in self._entries() if e.get('undo') and (e['decision_id'] == decision if decision else batch and e.get('batch') == batch)]
+        if not entries:
+            raise ApiError(404, 'reopen', 'There is no such decision to take back.')
+        with graph_writer(self.client) as graph:
+            done = self._take_back(graph, entries)
+        self.app.hub.send('analysis_changed', {'what': 'proposals', 'at': now_iso()})
+        return {**done, 'left': len(self.list())}
+
+    def _reopen(self, graph, d):
+        """The same for one element, by its id: its last decision is the one to take back."""
+        key = d.get('id')
+        last = next((e for e in reversed(self._entries()) if e['decision'] != 'reopen' and not e['undone'] and (e['id'] == key or key in (e.get('also') or []))), None)
+        if last and last.get('undo'):
+            return {**self._take_back(graph, [last]), 'id': key, 'decision': 'reopen', 'also': []}
+        try:  # decided before the earlier state was kept: only the status can come back
+            current = graph.read_nodes([key])[0]
         except ValueError:
             raise ApiError(404, 'no_node', 'This node does not exist.') from None
         if current['type'] == TYPES.SOURCE or current['properties']['review'] == 'proposed':
             raise ApiError(400, 'reopen', 'Only a decided proposal can be reopened.')
-        graph.update_node(node, {'review': 'proposed'})
-        self._record({'id': node, 'type': current['type'], 'title': current['name']}, 'reopen', '', {})
-        return {'id': node, 'ok': True, 'decision': 'reopen', 'also': []}
+        with self._kept_together(graph):
+            graph.update_node(key, {'review': 'proposed'})
+            self._record({'id': key, 'type': current['type'], 'title': current['name'], 'decision': 'reopen'})
+        return {'id': key, 'ok': True, 'decision': 'reopen', 'also': [], 'status_only': True, 'restored': [{'id': key, 'changes': None}]}
 
-    def _record(self, item, decision, reason, changes):
+    def _take_back(self, graph, entries):
+        restored = []
+        with self._kept_together(graph):
+            for e in reversed(entries):
+                if e['undone']:
+                    raise ApiError(409, 'undone', 'This decision was already taken back.')
+                undo = e['undo']
+                links = [(tuple(x['key']), x) for x in undo['links']]
+                nodes, kept = graph.state([x['id'] for x in undo['nodes']] + [end for key, _ in links for end in key[:2]])
+                changed = [x['name'] for x in undo['nodes'] if x['id'] not in nodes or revision(nodes[x['id']]) != x['after']]
+                changed += [' → '.join(nodes[end]['name'] if end in nodes else '?' for end in key[:2])
+                            for key, x in links if key not in kept or revision(kept[key]) != x['after']]
+                if changed:
+                    raise ApiError(409, 'changed_since', f'This decision cannot be taken back: {", ".join(changed[:3])} changed after it.', changed=changed[:3])
+                try:
+                    graph.restore({x['id']: x['before'] for x in undo['nodes']}, [(key, x['before']) for key, x in links])
+                except ValueError as exc:
+                    raise ApiError(409, 'changed_since', f'This decision cannot be taken back: {exc}', changed=[e['title']]) from exc
+                self._record({'id': e['id'], 'type': e['type'], 'title': e['title'], 'decision': 'reopen', 'undoes': e['decision_id']})
+                restored.append({'id': e['id'], 'changes': e.get('changes')})
+        return {'ok': True, 'restored': restored}
+
+    # ---------- the log ----------
+    def _record(self, entry):
         self.log.parent.mkdir(parents=True, exist_ok=True)
         with self.log.open('a', encoding='utf-8') as f:
-            f.write(json.dumps({'at': now_iso(), 'id': item['id'], 'type': item['type'], 'title': item['title'], 'decision': decision,
-                                'reason': reason or None, 'changes': changes or None}, ensure_ascii=False) + '\n')
+            f.write(json.dumps({'at': now_iso(), **{k: v for k, v in entry.items() if v is not None}}, ensure_ascii=False) + '\n')
+
+    def _entries(self):
+        """All decisions, the oldest first, with `undone` on those that were taken back."""
+        out = []
+        if self.log.is_file():
+            for line in self.log.read_text(encoding='utf-8').splitlines():
+                try:
+                    out.append({**json.loads(line), 'undone': False})
+                except json.JSONDecodeError:  # a line cut by a crash
+                    continue
+        for i, e in enumerate(out):
+            if e['decision'] == 'reopen':
+                was = next((x for x in reversed(out[:i]) if not x['undone'] and x['decision'] != 'reopen' and (
+                    x.get('decision_id') == e['undoes'] if 'undoes' in e else x['id'] == e['id'])), None)
+                if was:
+                    was['undone'] = True
+        return out
 
     def decided(self, limit=50):
-        if not self.log.is_file():
-            return []
-        return [json.loads(line) for line in self.log.read_text(encoding='utf-8').splitlines()[-limit:]][::-1]
+        """For the screen: `undo` says how much can come back ('full', 'status' or nothing)."""
+        out = []
+        for e in self._entries()[-limit:][::-1]:
+            full = e.pop('undo', None)
+            can = None if e['undone'] or e['decision'] == 'reopen' else 'full' if full else None if e['type'] in ('link', 'responsibility', 'source') else 'status'
+            out.append({**e, 'undo': can})
+        return out

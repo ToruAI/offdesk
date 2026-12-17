@@ -6,15 +6,11 @@ import { COPILOT_I18N, createCopilot } from './copilot.js';
 import { startBuffer, resumePending, untilSent, keepAwake, canRecordCalls, audioMime } from './audio-buffer.js';
 import { HOSTED_I18N } from './hosted-i18n.js';
 import { UX_I18N } from './ux-i18n.js';
+import { BASE, CLIENT, clientOf, screen, store } from './storage.js';
 
-const BASE = document.documentElement.dataset.base || ''; // '/c/<folder>' under `offdesk serve` (hosted.js), empty locally
 let TOKEN = document.querySelector('meta[name="fde-token"]').content;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(BASE + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(BASE + k, JSON.stringify(v)); } catch { /* private mode */ } },
-};
 
 // ---------- EN / PL i18n ----------
 const I18N = {
@@ -179,9 +175,21 @@ let pending = null;
 const hooks = { sources: () => undefined, context: () => null };
 const isChatScope = (sc) => sc === 'main' || String(sc || '').startsWith('conv-');
 
+/** offdesk was started again on this address for another client: nothing from this page may reach it. */
+let strange = false;
+function otherClient() {
+  if (strange) return;
+  strange = true;
+  try { activeEs?.close(); } catch {}
+  saveDraft();
+  if (!local) { location.reload(); return; }
+  toast(T().otherClient, 600000); // the recording stays in this browser and goes out when its client is open again
+}
 async function refreshToken() {
   const html = await fetch('/', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''));
-  const m = html.match(/name="fde-token"\s+content="([^"]+)"/);
+  const m = html.match(/name="fde-token"\s+content="([^"]+)"/), now = clientOf(html);
+  if (now && now !== CLIENT) { otherClient(); return false; }
+  if (now && strange) { strange = false; setTimeout(ensureEvents); } // its own client is back
   if (m && m[1]) {
     TOKEN = m[1];
     const meta = document.querySelector('meta[name="fde-token"]');
@@ -391,10 +399,10 @@ function reopenTab(name) {
 }
 
 // ---------- sidebar collapse, mobile menu, ⌘K palette ----------
-if (store.get('fde-nav-collapsed', false)) document.body.classList.add('nav-collapsed');
+if (screen.get('fde-nav-collapsed', false)) document.body.classList.add('nav-collapsed');
 $('navCollapse').addEventListener('click', () => {
   const on = !document.body.classList.contains('nav-collapsed');
-  document.body.classList.toggle('nav-collapsed', on); store.set('fde-nav-collapsed', on);
+  document.body.classList.toggle('nav-collapsed', on); screen.set('fde-nav-collapsed', on);
   $('navCollapse').textContent = on ? '»' : '«';
 });
 $('navCollapse').textContent = document.body.classList.contains('nav-collapsed') ? '»' : '«';
@@ -716,7 +724,7 @@ function openSettings() {
   const ks = $('keyStatus');
   ks.textContent = st.has_elevenlabs_key ? T().setKeyOk : T().setKeyMissing;
   ks.className = `key-pill${st.has_elevenlabs_key ? ' ok' : ''}`;
-  $('setFolder').textContent = st.client_folder || st.client_rel || '';
+  $('setFolder').textContent = st.client_folder || '';
   $('settingsModal').hidden = false;
 }
 function closeSettings() { $('settingsModal').hidden = true; }
@@ -795,13 +803,13 @@ let ansDict = null;
 const inCall = () => copilot.live().length > 0 || !!S.recording;
 const talking = () => !!S.recording || !!local;
 function foldQuestions() {
-  const v = talking() ? store.get('fde-qbar-collapsed', false) : !store.get('fde-plan-open', false);
+  const v = talking() ? screen.get('fde-qbar-collapsed', false) : !screen.get('fde-plan-open', false);
   $('qBar').classList.toggle('collapsed', v);
   $('qToggle').setAttribute('aria-expanded', String(!v));
 }
 $('qToggle').addEventListener('click', () => {
   const folded = $('qBar').classList.contains('collapsed');
-  if (talking()) store.set('fde-qbar-collapsed', !folded); else store.set('fde-plan-open', folded);
+  if (talking()) screen.set('fde-qbar-collapsed', !folded); else screen.set('fde-plan-open', folded);
   foldQuestions();
 });
 
@@ -1289,8 +1297,8 @@ function sttState(s) {
 }
 
 let local = null, recScope = 'main';
-function setLive(hidden) { document.body.classList.toggle('live-hidden', hidden); store.set('fde-live-hidden', hidden); }
-function syncLive() { document.body.classList.toggle('live-hidden', store.get('fde-live-hidden', false) || (current() === 'map' && !local && !S.recording)); }
+function setLive(hidden) { document.body.classList.toggle('live-hidden', hidden); screen.set('fde-live-hidden', hidden); }
+function syncLive() { document.body.classList.toggle('live-hidden', screen.get('fde-live-hidden', false) || (current() === 'map' && !local && !S.recording)); }
 syncLive();
 $('liveHide').addEventListener('click', () => { if (document.body.classList.contains('mobile-trans')) document.body.classList.remove('mobile-trans'); else setLive(true); });
 $('liveShow').addEventListener('click', () => setLive(false));
@@ -1383,8 +1391,9 @@ function audioState(s) {
   if (note) el2.textContent = note; else el2.innerHTML = L.liveFoot;
 }
 const audioLink = (onState) => ({ token: () => TOKEN, refresh: refreshToken, onState });
-function sendLeftAudio(client) {
-  resumePending((rec) => rec.base === BASE && rec.client === client,
+function sendLeftAudio() {
+  const folder = S.settings?.client_folder; // recordings kept by an earlier version know only their folder
+  resumePending((rec) => rec.base === BASE && (rec.client === CLIENT || (!!folder && rec.client.includes('/') && (rec.client === folder || (BASE && rec.client.endsWith(`/${folder}`))))),
     audioLink((s) => { audioState(s); if (s.status === 'done') toast(T().audioSent); })).catch(() => undefined);
 }
 
@@ -1408,7 +1417,7 @@ async function startRec(consent) {
   const mime = audioMime();
   if (!mime) toast(T().noRecorder, 8000);
   if (mime) {
-    L.audio = startBuffer({ base: BASE, client: S.settings.client_folder, stamp: L.stamp, type: mime.includes('mp4') ? 'mp4' : 'webm', ...audioLink(audioState) });
+    L.audio = startBuffer({ base: BASE, client: CLIENT, stamp: L.stamp, type: mime.includes('mp4') ? 'mp4' : 'webm', ...audioLink(audioState) });
     L.mr = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 64000 });
     L.mr.ondataavailable = (e) => { if (e.data.size) L.audio.add(e.data); };
     L.mr.start(5000);
@@ -1531,13 +1540,13 @@ async function load() {
   if ($('mapFrame').src !== 'about:blank' || st.map) reloadMap();
   for (const sc of st.busy_scopes || []) if (!isChatScope(sc)) sideFor(sc)?.start();
   setRecUi();
-  sendLeftAudio(st.settings?.client_folder);
+  sendLeftAudio();
   if (first && document.fonts) document.fonts.ready.then(() => follow(() => undefined));
   return st;
 }
 
 function ensureEvents() {
-  if (!activeEs || activeEs.readyState === EventSource.CLOSED) connect(true);
+  if (!strange && (!activeEs || activeEs.readyState === EventSource.CLOSED)) connect(true);
 }
 function connect(skipInitialLoad = false) {
   if (activeEs) { try { activeEs.close(); } catch {} }
@@ -1554,7 +1563,7 @@ function connect(skipInitialLoad = false) {
           sendChat(S.lang === 'en' ? 'start' : 'zaczynamy', true);
         }
       }).catch((e) => toast(e.message, 10000));
-    } else if (broken) { broken = false; refreshToken().catch(() => {}).finally(() => load().catch(() => {})); }
+    } else if (broken) { broken = false; refreshToken().catch(() => {}).finally(() => { if (!strange) load().catch(() => {}); }); }
   });
   es.addEventListener('error', () => {
     if (es !== activeEs) return;

@@ -9,6 +9,7 @@ never leaves this process), live analysis of the new part of the transcript, the
 and tabs the agent writes to view/tabs/. Listens on 127.0.0.1 only. Uses project dependencies.
 """
 import argparse
+import hashlib
 import json
 import os
 import queue
@@ -25,6 +26,7 @@ import urllib.request
 import uuid
 import webbrowser
 from datetime import date, datetime
+from functools import cached_property
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -299,6 +301,22 @@ class Live:
         if not explicit_agent and d.get('agent_backend') in ('claude', 'agy') and getattr(self, d['agent_backend'], None):
             self.agent_backend = d['agent_backend']
 
+    @cached_property
+    def client_id(self):
+        """What the browser keeps its drafts under. A random part in the client folder keeps the path from being guessed;
+        the path keeps a copy of the folder apart from the original."""
+        f = self.live / 'client-id'
+        try:
+            if not f.is_file():
+                self.live.mkdir(parents=True, exist_ok=True)
+                tmp = f.with_name(f'.client-id-{secrets.token_hex(4)}')
+                tmp.write_text(secrets.token_hex(16), encoding='utf-8')
+                os.replace(tmp, f)
+            own = f.read_text(encoding='utf-8')
+        except OSError:
+            own = secrets.token_hex(16)
+        return hashlib.sha256(f'{own}|{self.client.resolve()}'.encode()).hexdigest()[:20]
+
     def get_settings(self):
         return {
             'language': self.lang if getattr(self, 'lang', None) in ('pl', 'en') else 'en',
@@ -310,8 +328,7 @@ class Live:
             **self.copilot.settings(),
             'has_anthropic_key': bool(load_env_key('ANTHROPIC_API_KEY')),
             'has_elevenlabs_key': bool(load_key()),
-            'client_folder': str(self.client),
-            'client_rel': self.client_rel(),
+            'client_folder': self.shown_folder(),
             'client_name': getattr(self, 'cfg', {}).get('name') or self.client.name,
         }
 
@@ -411,6 +428,9 @@ class Live:
             return str(Path(p).relative_to(self.repo))
         except ValueError:
             return str(p)
+
+    def shown_folder(self):
+        return str(self.client)
 
     def client_rel(self):
         return self.rel(self.client)
@@ -1493,7 +1513,7 @@ class Live:
     def state(self):
         tf = self.transcript_file()
         st = self.stage()
-        return {'client': self.cfg.get('name') or self.client.name, 'slug': self.client.name, 'folder': self.client_rel(),
+        return {'client': self.cfg.get('name') or self.client.name, 'slug': self.client.name, 'folder': self.shown_folder(),
                 'language': self.lang, 'settings': self.get_settings(),
                 'stage': st, 'suggested_questions': self.suggested_questions(st),
                 'suggested_prompts': self.suggested_prompts(st),
@@ -1588,7 +1608,7 @@ def token_from_elevenlabs(key):
 def make_handler(app):
     statics = {'app.js': 'text/javascript', 'stt.js': 'text/javascript', 'app.css': 'text/css',
                'copilot.js': 'text/javascript', 'copilot.css': 'text/css',
-               'audio-buffer.js': 'text/javascript', 'hosted-i18n.js': 'text/javascript'}
+               'audio-buffer.js': 'text/javascript', 'storage.js': 'text/javascript', 'hosted-i18n.js': 'text/javascript'}
     statics.update({f.name: 'text/css' if f.suffix == '.css' else 'text/javascript' for f in STATIC.glob('ux-*')})
     analysis = AnalysisApi(app)
     statics.update({'analysis.js': 'text/javascript', 'analysis-i18n.js': 'text/javascript', 'analysis.css': 'text/css'})
@@ -1643,7 +1663,7 @@ def make_handler(app):
                 return self.send(403, {'error': 'host'})
             path = urlparse(self.path).path
             if path == '/':
-                html = (STATIC / 'index.html').read_text(encoding='utf-8').replace('{{TOKEN}}', app.secret)
+                html = (STATIC / 'index.html').read_text(encoding='utf-8').replace('{{TOKEN}}', app.secret).replace('{{CLIENT}}', app.client_id)
                 return self.send(200, html, 'text/html; charset=utf-8',
                                  {'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
                                   "connect-src 'self' wss://api.elevenlabs.io; frame-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src blob:; script-src 'self' blob:"})

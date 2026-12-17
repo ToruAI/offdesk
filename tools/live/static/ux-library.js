@@ -3,9 +3,9 @@
 // answers later, and only a refusal turns it back. Nothing here waits for an animation to finish its work.
 import * as app from './app.js';
 import { openMeeting, toDecide, isOpen, recordingTitle, shortName, lines, put, day } from './analysis.js';
+import { BASE } from './storage.js';
 
 const { $, esc, toast, T, S } = app;
-const BASE = document.documentElement.dataset.base || '';
 const MAX_FILE = 50_000_000, ROWS = 60;
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/gi, 'l').toLowerCase();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width: 820px)');

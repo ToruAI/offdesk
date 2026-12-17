@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from tools import workspace
+from tools.export import export
 from tools.live import question_files, server
 from tools.live.analysis_api import AnalysisApi
 from tools.live.analysis_common import ApiError
@@ -330,6 +331,128 @@ class ProposalTests(Case):
         with workspace.open_graph(self.client) as g:
             self.assertEqual(g.query('MATCH ()-[r:OWNS]->() RETURN r.review AS review')[0]['review'], 'rejected')
 
+    # ---------- taking a decision back ----------
+    def exported(self):
+        with workspace.open_graph(self.client) as g:
+            return export(g)
+
+    def link_of(self, node, relation):
+        item = next(i for i in self.api.proposals.list() if i['id'] == node)
+        return next(x for x in item['links'] if x['relation'] == relation)
+
+    def back(self, node, before):
+        """Undo works from a new process too: everything it needs is on the disk."""
+        result = AnalysisApi(self.app).proposals.decide([{'id': node, 'decision': 'reopen'}])['results'][0]
+        self.assertEqual(self.exported(), before)
+        self.assertNotIn('status_only', result)
+        return result
+
+    def test_undo_brings_back_the_text_and_the_verification_and_returns_the_correction(self):
+        problem, value, _, _ = self.propose()
+        with Graph(workspace.graph_path(self.client)) as g:
+            data = g.add_node('Raport', TYPES.SOURCE, {'kind': 'data', 'body': '120 zwrotów', 'date': '2026-12-11', 'provenance': 'eksport'}).id
+            g.link_node(value, data, RELATIONS.SOURCED_FROM, quote='120 zwrotów')
+            g.update_node(value, {'basis': 'data', 'verdict': 'confirmed', 'verified_by': 'ktoś inny',
+                                  'verification_source': data, 'verification_quote': '120 zwrotów'})
+        before = self.exported()
+        self.decide(value, 'approve', changes={'high': 130, 'note': 'dopisek'})
+        self.assertEqual(self.back(value, before)['restored'], [{'id': value, 'changes': {'high': 130, 'note': 'dopisek'}}])
+        self.decide(problem, 'approve', changes={'name': 'Inna nazwa', 'summary': 'dopisane'})
+        self.back(problem, before)
+        self.assertEqual(self.api.proposals.decided()[0]['decision'], 'reopen')
+        self.fails('reopen', self.api.proposals.decide, [{'id': problem, 'decision': 'reopen'}])  # only once
+
+    def test_undo_brings_back_links_and_values_decided_together(self):
+        problem, value, _, person = self.propose()
+        before = self.exported()
+        self.assertEqual(len(self.decide(person, 'approve')['results'][0]['also']), 1)
+        self.back(person, before)
+        self.decide(person, 'reject', reason='nie ta osoba')
+        self.back(person, before)
+        self.decide(problem, 'reject', reason='to nie jest problem')
+        self.back(problem, before)
+        self.decide(problem, 'reject', reason='to nie jest problem')
+        self.back(value, before)  # the number went with its problem, so it comes back with it
+
+    def test_undo_of_one_link_and_of_a_source(self):
+        _, _, _, person = self.propose()
+        before, link = self.exported(), self.link_of(person, 'OWNS')
+        done = self.api.proposals.reject_link(link['id'], 'odpowiada Kasia')
+        self.api.proposals.undo(decision=done['decision_id'])
+        self.assertEqual(self.exported(), before)
+        self.fails('undone', self.api.proposals.undo, decision=done['decision_id'])
+        self.fails('reopen', self.api.proposals.undo, decision='nie ma')
+        with Graph(workspace.graph_path(self.client)) as g:
+            note = g.add_node('Notatka', TYPES.SOURCE, {'kind': 'fde_note', 'body': 'x', 'date': '2026-12-11', 'provenance': 'test'}).id
+        before = self.exported()
+        self.decide(note, 'approve', changes={'name': 'Notatka z hali'})
+        self.assertEqual(self.api.proposals.decided()[0]['undo'], 'full')
+        self.back(note, before)
+
+    def test_undo_of_several_approved_together(self):
+        _, _, system, _ = self.propose()
+        with Graph(workspace.graph_path(self.client)) as g:
+            other = g.add_node('Arkusz', TYPES.ENTITY, {'category': 'system'}, source=self.source, quote='Subiekt').id
+            g.link_node(system, other, RELATIONS.FEEDS, source_id=self.source, quote='Subiekt', review='proposed')
+        before = self.exported()
+        revs = {i['id']: i['rev'] for i in self.api.proposals.list()}
+        together = [{'id': k, 'decision': 'approve', 'rev': revs[k]} for k in (system, other)]
+        done = self.api.proposals.decide(together)
+        self.assertTrue(all(r['ok'] for r in done['results']))
+        self.assertEqual(len(self.api.proposals.undo(batch=done['batch'])['restored']), 2)
+        self.assertEqual(self.exported(), before)
+        done = self.api.proposals.decide(together)
+        with Graph(workspace.graph_path(self.client)) as g:
+            g.update_node(system, {'summary': 'nowe'})
+        before = self.exported()
+        self.assertEqual(self.fails('changed_since', self.api.proposals.undo, batch=done['batch']).details['changed'], ['Subiekt'])
+        self.assertEqual(self.exported(), before)  # all of them or none
+
+    def test_undo_never_overwrites_a_later_change(self):
+        problem, value, _, person = self.propose()
+        link = self.link_of(person, 'OWNS')
+        self.decide(problem, 'reject', reason='to nie jest problem')
+        with Graph(workspace.graph_path(self.client)) as g:
+            g.update_node(value, {'note': 'dopisane później'})
+        before = self.exported()
+        self.fails('changed_since', self.api.proposals.decide, [{'id': problem, 'decision': 'reopen'}])
+        self.assertEqual(self.exported(), before)
+        self.decide(person, 'approve')
+        with Graph(workspace.graph_path(self.client)) as g:
+            g.review_link(person, self.process, RELATIONS.OWNS, 'rejected', quote=link['quote']['text'], source_id=self.source)
+        before = self.exported()
+        self.fails('changed_since', self.api.proposals.decide, [{'id': person, 'decision': 'reopen'}])
+        self.assertEqual(self.exported(), before)
+
+    def test_a_decision_and_its_record_are_stored_together(self):
+        problem, _, _, _ = self.propose()
+        before = self.exported()
+        self.decide(problem, 'approve')
+        self.api.proposals.decide([{'id': problem, 'decision': 'reopen'}])
+        log = self.api.proposals.log.read_bytes()
+        record = self.api.proposals._record
+
+        def broken(entry):
+            record(entry)
+            raise OSError('disk')
+        with patch.object(self.api.proposals, '_record', broken), self.assertRaises(OSError):
+            self.decide(problem, 'reject', reason='x')
+        self.assertEqual((self.exported(), self.api.proposals.log.read_bytes()), (before, log))
+
+    def test_an_older_decision_gets_only_its_status_back(self):
+        problem, _, _, _ = self.propose()
+        self.decide(problem, 'approve', changes={'name': 'Inna nazwa'})
+        log = self.api.proposals.log
+        entry = json.loads(log.read_text(encoding='utf-8'))
+        for key in ('undo', 'decision_id', 'also'):
+            entry.pop(key)
+        log.write_text(json.dumps(entry) + '\n', encoding='utf-8')
+        self.assertEqual(self.api.proposals.decided()[0]['undo'], 'status')
+        result = self.api.proposals.decide([{'id': problem, 'decision': 'reopen'}])['results'][0]
+        self.assertTrue(result['status_only'])
+        self.assertEqual((self.node(problem)['name'], self.node(problem)['review']), ('Inna nazwa', 'proposed'))
+        self.assertEqual([d['undo'] for d in self.api.proposals.decided()], [None, None])
+
     def test_no_decisions_while_the_agent_works_or_the_graph_is_open_elsewhere(self):
         _, _, system, _ = self.propose()
         self.api.agent.current = {'status': 'running', 'source_id': self.source}
@@ -369,6 +492,12 @@ class AgentGraphTests(Case, unittest.IsolatedAsyncioTestCase):
         self.decide(person, 'approve')  # the responsibility does not wait for the changed description of the process
         with workspace.open_graph(self.client) as g:
             self.assertEqual(g.query('MATCH ()-[r:OWNS]->() RETURN r.review AS review')[0]['review'], 'approved')
+        with workspace.open_graph(self.client) as g:
+            waiting = export(g)
+        self.decide(self.process, 'reject', reason='stary opis jest dobry')
+        self.api.proposals.decide([{'id': self.process, 'decision': 'reopen'}])
+        with workspace.open_graph(self.client) as g:
+            self.assertEqual(export(g), waiting)  # the change the agent proposed waits again, with its quote
         self.decide(self.process, 'reject', reason='stary opis jest dobry')
         self.assertEqual(self.node(self.process), {'id': self.process, 'name': 'Reklamacje', 'kind': 'thing', 'category': 'process',
                                                    'summary': 'stary opis', 'review': 'approved'})
