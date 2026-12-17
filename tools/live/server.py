@@ -104,7 +104,7 @@ SCOPE_PROMPT = {
     'tab': """You are the agent of ONE tab on the FDE live screen: {client}/view/tabs/{tab}. You change only that file (layout, wording, what it shows). Read the client graph freely via the offdesk MCP tools (get_context, find_nodes, get_sources, inspect), but you cannot edit anything else: the main chat does that. Same rules as every tab: numbers only from the client graph/, each with quote, source and basis; unknown shown clearly as unknown. Keep the file self-contained (inline CSS/JS, no external requests, <title> = tab name, CSS `color-scheme: light dark`). Use the screen palette (ToruAI): violet #4a3fab, light violet #8d6af8, text #191919, background #f7f7fb, fonts Inter/Poppins with system fallbacks. After editing say in one sentence what changed. Answer in {language}, short.""",
 }
 
-ANALYSIS_PROMPT = """You assist a forward deployed engineer (FDE) during a live conversation at a client company. You get the stage of the work, open questions, gaps of the company model, the rules for asking, and the NEW part of the live transcript since the last analysis (no speaker labels; the FDE asks, the client answers).
+ANALYSIS_PROMPT = """You assist a forward deployed engineer (FDE) during a live conversation at a client company. You get the stage of the work, open questions, gaps of the company model, the rules for asking, and the NEW part of the live transcript since the last analysis (lines start with the audio source: Mikrofon is the FDE who asks, Komputer is the client on the call).
 
 Return at most {max_cards} short cards, in {language}:
 - kind "question": a question the FDE can ask right now. One question, one thing. Never suggest the answer (no leading questions). No pitching of solutions.

@@ -1112,7 +1112,7 @@ function syncLive() { document.body.classList.toggle('live-hidden', store.get('f
 syncLive();
 $('liveHide').addEventListener('click', () => setLive(true));
 $('liveShow').addEventListener('click', () => setLive(false));
-$('audioMode').value = store.get('fde-audio-mode', 'mic');
+$('audioMode').value = store.get('fde-audio-mode', 'call');
 $('audioMode').addEventListener('change', () => store.set('fde-audio-mode', $('audioMode').value));
 
 function setRecUi() {
@@ -1132,27 +1132,50 @@ $('rec').addEventListener('click', () => {
   startRec();
 });
 
+function noCallAudio(micStream, why) {
+  micStream.getTracks().forEach((t) => t.stop());
+  const msg = 'NIE nagrywam: brak dźwięku rozmowy.\n\nPowód: ' + why + '\n\nKliknij nagrywaj jeszcze raz, wybierz „Chrome tab” → kartę z rozmową i zostaw włączone „Share with tab audio”.';
+  alert(msg); throw new Error(msg);
+}
 async function captureAudioStream(mode) {
   const rawTracks = []; let mixCtx = null;
   const micConstraints = mode === 'mic'
     ? { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
-    : { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
-  const micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints });
+    : { echoCancellation: true, noiseSuppression: true, channelCount: 1 };
+  let micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints });
+  const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  const builtIn = inputs.find((d) => /MacBook.*Microphone/i.test(d.label) && !['default', 'communications'].includes(d.deviceId));
+  if (builtIn) { // never the virtual (silent) input Chrome may prefer
+    micStream.getTracks().forEach((t) => t.stop());
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { ...micConstraints, deviceId: { exact: builtIn.deviceId } } });
+  }
   rawTracks.push(...micStream.getTracks());
   if (mode !== 'call') return { stream: micStream, rawTracks, mixCtx };
   let sysStream = null;
-  try { sysStream = await navigator.mediaDevices.getDisplayMedia({ video: { width: 1, height: 1, frameRate: 1 }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
-  catch { toast(T().noSysAudio, 5000); return { stream: micStream, rawTracks, mixCtx }; }
+  // BlackHole carries everything the Mac plays (output: Multi-Output Device), so no share dialog is needed
+  const loop = inputs.find((d) => /BlackHole/i.test(d.label) && !['default', 'communications'].includes(d.deviceId));
+  if (loop) sysStream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: loop.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  else {
+  try { sysStream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'browser', width: 1, height: 1, frameRate: 1 }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: 'include', windowAudio: 'system', selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'include' }); }
+  catch (e) { noCallAudio(micStream, `okno wyboru zamknięte albo zablokowane (${e.name}: ${e.message})`); }
+  }
+  const surface = { browser: 'karta', window: 'okno', monitor: 'cały ekran' }[sysStream.getVideoTracks()[0]?.getSettings().displaySurface] || 'nieznane';
   sysStream.getVideoTracks().forEach((t) => t.stop());
   const sysAudio = sysStream.getAudioTracks();
-  if (!sysAudio.length) { toast(T().noSysAudio, 5000); return { stream: micStream, rawTracks, mixCtx }; }
+  if (!sysAudio.length) noCallAudio(micStream, `udostępniono bez dźwięku (wybrano: ${surface})`);
   rawTracks.push(...sysAudio);
   mixCtx = new AudioContext();
   if (mixCtx.state === 'suspended') await mixCtx.resume().catch(() => {});
   const dest = mixCtx.createMediaStreamDestination();
-  mixCtx.createMediaStreamSource(micStream).connect(dest);
-  mixCtx.createMediaStreamSource(new MediaStream(sysAudio)).connect(dest);
-  return { stream: dest.stream, rawTracks, mixCtx };
+  // microphone = left channel, call = right channel; each side also gets its own transcription
+  const callStream = new MediaStream(sysAudio);
+  const mono = (s) => { const g = mixCtx.createGain(); g.channelCount = 1; g.channelCountMode = 'explicit'; mixCtx.createMediaStreamSource(s).connect(g); return g; };
+  const merger = mixCtx.createChannelMerger(2);
+  mono(micStream).connect(merger, 0, 0);
+  mono(callStream).connect(merger, 0, 1);
+  dest.channelCount = 2;
+  merger.connect(dest);
+  return { stream: dest.stream, rawTracks, mixCtx, sides: [{ who: 'Mikrofon', stream: micStream }, { who: 'Komputer', stream: callStream }] };
 }
 
 async function startRec() {
@@ -1160,7 +1183,7 @@ async function startRec() {
   let captured;
   try { captured = await captureAudioStream($('audioMode').value || 'mic'); }
   catch (e) { toast(e.message); setRecUi(); return; }
-  const { stream, rawTracks, mixCtx } = captured;
+  const { stream, rawTracks, mixCtx, sides = [{ who: '', stream }] } = captured;
   const curConv = activeConvObj();
   const who = S.conv !== 'main' ? curConv.title : (curConv.description || '');
   let rec;
@@ -1181,13 +1204,37 @@ async function startRec() {
     };
     L.mr.start(5000);
   }
-  L.stt = startStt({
-    stream, clock: () => performance.now() - t0, language: S.lang,
+  const partials = sides.map(() => ''), states = sides.map(() => ({ status: 'connecting' }));
+  const label = (i, text) => (sides[i].who ? `${sides[i].who}: ${text}` : text);
+  // speakers leak the call into the microphone: drop a microphone line that repeats what the call just said
+  const words = (x) => x.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const callHeard = [], chains = sides.map(() => Promise.resolve());
+  // returns the microphone text without runs of 3+ words the call said at about the same time
+  const stripEcho = (s) => {
+    const said = callHeard.filter((c) => c.t1 > s.t0 - 5000 && c.t0 < s.t1 + 5000).map((c) => c.text).concat(partials[1] || '').map(words);
+    const runs = new Set(said.flatMap((w) => w.slice(2).map((_, k) => w.slice(k, k + 3).join(' '))));
+    const toks = s.text.split(/\s+/).filter((x) => words(x).length), w = toks.map((x) => words(x).join(''));
+    const drop = new Set();
+    for (let k = 0; k + 2 < w.length; k += 1) if (runs.has(w.slice(k, k + 3).join(' '))) { drop.add(k); drop.add(k + 1); drop.add(k + 2); }
+    return drop.size ? toks.filter((_, k) => !drop.has(k)).join(' ') : s.text;
+  };
+  const worst = ['failed', 'reconnecting', 'connecting', 'live', 'stopped'];
+  const stts = sides.map((side, i) => startStt({
+    stream: side.stream, clock: () => performance.now() - t0, language: S.lang,
     token: () => api('/api/stt-token', {}).then((d) => d.token),
-    onSpan: (s) => { L.spanChain = L.spanChain.then(() => api('/api/recording/transcript', { stamp: L.stamp, spans: [s] })).catch((e) => toast(e.message)); },
-    onPartial: showPartial, onState: sttState,
-  });
-  L.clock = setInterval(() => { $('clock').textContent = mmss(performance.now() - t0).padStart(8, '00:'); }, 500);
+    onSpan: (s) => { if (i === 1) callHeard.push(s); const prev = chains[i]; chains[i] = prev.then(async () => {
+      if (sides.length === 2 && i === 0) { await new Promise((ok) => setTimeout(ok, 1500)); const own = stripEcho(s); if (!words(own).length) return null; s = { ...s, text: own }; }
+      return api('/api/recording/transcript', { stamp: L.stamp, spans: [{ ...s, text: label(i, s.text) }] }); }).catch((e) => toast(e.message)); },
+    onPartial: (text) => { partials[i] = text; showPartial(partials.map((p, k) => (p ? label(k, p) : '')).filter(Boolean).join('  |  ')); },
+    onState: (st) => { states[i] = st; sttState([...states].sort((a, b) => worst.indexOf(a.status) - worst.indexOf(b.status))[0]); if (sides.length === 2 && states.every((x) => x.status === 'live')) $('sttStatus').textContent = 'na żywo · 2 tory'; },
+  }));
+  L.stt = { level: () => Math.max(...stts.map((x) => x.level())), stop: async () => { await Promise.all(stts.map((x) => x.stop())); await Promise.all(chains); } };
+  let heardCall = false;
+  L.clock = setInterval(() => {
+    if (sides.length === 2 && states.every((x) => x.status === 'live')) {
+      if (stts[1].level() > 0.002) heardCall = true;
+      $('sttStatus').textContent = heardCall ? 'na żywo · 2 tory' : 'na żywo · cisza z rozmowy';
+    } $('clock').textContent = mmss(performance.now() - t0).padStart(8, '00:'); }, 500);
   setRecUi();
 }
 

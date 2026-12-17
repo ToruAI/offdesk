@@ -4,6 +4,16 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- Online calls are transcribed in two tracks: "Mikrofon" (you) and "Komputer" (the call). The recording keeps them in separate channels, left and right.
+- With BlackHole installed and the Mac playing through a Multi-Output Device, the call audio is captured without the browser's share dialog. Without BlackHole the dialog still opens.
+
+### Fixed
+
+- A call recording no longer starts silently with the microphone only: if the call audio is missing, the screen says why and does not record. During a recording the status shows when the call side is silent.
+- Words from the speakers picked up by the microphone are removed from the microphone track.
+
 ### Changed
 
 - New demo video (1:59) and GIF at the top of the README: https://www.youtube.com/watch?v=hBcfSjxa1Dg. The README also says which voices in it are AI-generated.
