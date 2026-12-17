@@ -20,7 +20,7 @@ Authoring methods validate writes, including evidence and confirmation requireme
 
 Keep dependencies inward: nodes and relationship policies use no database or delivery framework. `EngagementWorkflow` owns all discovery, gaps, proof-of-concept (POC) readiness, and stage policies, including their private supporting queries. Use its public `gaps()`, `poc_readiness()`, and `stage()` methods, not its private queries. Graph owns connection lifetime and atomic writes; AgentContext owns bounded evidence selection. Private record mapping lives in `tools/ontology/graph/records.py`; AgentContext does not import Graph's private methods. MCP snapshot lifetime and response sizing stay in `tools/mcp/reads.py`.
 
-All nodes start with `review: proposed`. Use `update_node` for FDE review (`approved` or `rejected`). Review records acceptance into the model; it does not confirm a number. Keep rejected evidence available for investigation.
+All nodes start with `review: proposed`. Use `update_node` for FDE review (`approved` or `rejected`). Review records acceptance into the model; it does not confirm a number. When an agent changes a reviewed node through MCP, the node returns to `proposed` and `previous_version` (JSON) keeps the earlier values of the changed fields, so the FDE can see the change and take it back; a decision removes it. Keep rejected evidence available for investigation.
 
 Initialize a client graph through the API when you have real evidence to record. Don't commit empty codec files or create a parallel model tree. Use short-lived `Graph(path, read_only=True)` connections for existing stores. An absent store can be represented by disposable `Graph()` for a start/read operation; a corrupt existing store must surface an error.
 
@@ -45,7 +45,8 @@ The following methods belong to `Graph`:
 |---|---|
 | `add_node(name, type, meta, *, source=None, quote=None)` | Creates and returns a concrete node. Non-source nodes require evidence. Values require `add_value`. |
 | `add_value(problem, kind, meta, *, source, quote)` | Creates and returns a `ValueNode`, its citation, and its problem ownership edge atomically. Pass the owner's UUID; do not repeat `kind` in `meta`. |
-| `link_node(source, target, relation, *, quote=None, source_id=None, first_hand=False)` | Creates or merges an edge and returns the starting node. `source` and `target` are endpoint UUIDs; `source_id` identifies evidence, not the starting node. |
+| `link_node(source, target, relation, *, quote=None, source_id=None, first_hand=False, review=None)` | Creates or merges an edge and returns the starting node. `source` and `target` are endpoint UUIDs; `source_id` identifies evidence, not the starting node. `review='proposed'` marks a new cited edge that waits for the FDE; an existing edge keeps its review. |
+| `review_link(source, target, relation, review, *, quote, source_id=None, note=None)` | Records the FDE's decision on one cited edge, selected by its endpoints and evidence. A missing edge raises `ValueError`. |
 | `update_node(node, changes)` | Returns an updated concrete node with the same UUID. `None` removes a property if the resulting node remains valid. A missing node raises a lookup error before changes are validated. |
 | `find_nodes(*, name=None, type=None, relation=None, related_to=None)` | Returns full node objects ordered by name and UUID. Name matching is exact. `related_to` filters nodes with outgoing paths to that UUID; `relation` requires `related_to` and restricts every edge in the path. |
 | `read_nodes(ids)` | Returns metadata records with `id`, `type`, `name`, and `properties`, excluding source bodies. Missing IDs raise `ValueError`. Intended for write/review checks, not connected agent context. |

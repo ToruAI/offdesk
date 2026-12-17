@@ -10,6 +10,7 @@ import relate
 
 from ..enums import RELATIONS, TYPES
 from ..nodes import NODE_CLASSES, Node, ProblemNode, SourceNode, ValueNode
+from ..nodes.base import REVIEW
 from ..nodes.evidence import CitationRelation, validate_evidence
 from ..nodes.valuation import ValueOwnershipRelation
 from ..relations import (
@@ -165,8 +166,10 @@ class Graph:
 
     def link_node(self, source: str, target: str, relation: RELATIONS, *,
                   quote: str | None = None, source_id: str | None = None,
-                  first_hand: bool = False) -> Node:
+                  first_hand: bool = False, review: str | None = None) -> Node:
+        """`review` marks a newly created cited link, e.g. 'proposed' until review_link decides it."""
         relation = RELATIONS(relation)
+        self._link_review(review)
         policy = RELATION_POLICIES[relation]
         validate_first_hand(first_hand)
         with self._transaction():
@@ -189,16 +192,35 @@ class Graph:
             else:
                 self._evidence(evidence_id, quote)
                 if policy is CitationRelation:
-                    self._citation(source, target, quote)
+                    self._citation(source, target, quote, review)
                 else:
                     self.query(
                         'MATCH (n:FdeNode {id: $source}), (t:FdeNode {id: $target}) '
                         'MERGE (n)-[r:$($relation) {source_id: $source_id, quote: $quote}]->(t) '
-                        'SET r.first_hand = $first_hand',
-                        {'source': source, 'target': target, 'relation': relation,
+                        'ON CREATE SET r.review = $review SET r.first_hand = $first_hand',
+                        {'source': source, 'target': target, 'relation': relation, 'review': review,
                          'source_id': source_id, 'quote': quote, 'first_hand': first_hand},
                     )
         return node
+
+    def review_link(self, source: str, target: str, relation: RELATIONS, review: str, *,
+                    quote: str, source_id: str | None = None, note: str | None = None) -> None:
+        """Record the FDE's decision on one cited link, selected by its endpoints and evidence."""
+        relation = RELATIONS(relation)
+        if review is None:
+            raise ValueError('Link review must be proposed, approved or rejected')
+        self._link_review(review)
+        with self._transaction():
+            rows = self.query(
+                'MATCH (n:FdeNode {id: $source})-[r]->(t:FdeNode {id: $target}) '
+                'WHERE type(r) = $relation AND r.quote = $quote '
+                'AND ($source_id IS NULL OR r.source_id = $source_id) '
+                'SET r.review = $review, r.note = coalesce($note, r.note) RETURN 1 AS found',
+                {'source': source, 'target': target, 'relation': relation, 'quote': quote,
+                 'source_id': source_id, 'review': review, 'note': note},
+            )
+            if not rows:
+                raise ValueError('Link must exist in this store')
 
     def update_node(self, node: str, changes: dict[str, Any]) -> Node:
         with self._transaction():
@@ -225,6 +247,11 @@ class Graph:
             result = node_from_record(rows[0]['n'])
         return result
 
+
+    @staticmethod
+    def _link_review(review):
+        if review is not None and review not in REVIEW:
+            raise ValueError('Link review must be proposed, approved or rejected')
 
     @staticmethod
     def _read_ids(ids):
@@ -270,11 +297,11 @@ class Graph:
         self.query('CREATE (n:FdeNode:$($type)) SET n = $properties',
                    {'type': node.type, 'properties': node.properties})
 
-    def _citation(self, node, source, quote):
+    def _citation(self, node, source, quote, review=None):
         self.query(
             'MATCH (n:FdeNode {id: $node}), (s:source {id: $source}) '
-            'MERGE (n)-[:SOURCED_FROM {quote: $quote}]->(s)',
-            {'node': node, 'source': source, 'quote': quote},
+            'MERGE (n)-[r:SOURCED_FROM {quote: $quote}]->(s) ON CREATE SET r.review = $review',
+            {'node': node, 'source': source, 'quote': quote, 'review': review},
         )
 
     def _value_slot(self, problem, kind, value=None):

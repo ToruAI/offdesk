@@ -4,6 +4,8 @@ from uuid import UUID, uuid4
 from ..enums import TYPES
 
 REVIEW = {'proposed', 'approved', 'rejected'}
+# JSON of the fields an agent changed on a reviewed node, kept until the FDE decides on the change.
+PREVIOUS = 'previous_version'
 RESERVED = {'id', 'name', 'type', 'labels', 'sources', 'links', 'source', 'source_id', 'quote', 'first_hand'}
 
 
@@ -55,6 +57,8 @@ class Node:
             raise ValueError('Cannot convert source or value types')
         properties = {**self.properties, **{key: value for key, value in changes.items() if key != 'type'}}
         properties = {key: value for key, value in properties.items() if value is not None}
+        if changes.get('review') in ('approved', 'rejected'):
+            properties.pop(PREVIOUS, None)
         errors = node_class.validate_properties(properties)
         if errors:
             raise ValueError('; '.join(errors))

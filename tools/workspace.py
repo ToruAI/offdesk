@@ -10,6 +10,9 @@ else:
     from workflow import DATE_RE, EngagementWorkflow
     from ontology.graph import Graph
 
+QUESTION_RE = re.compile(r'^###\s+\S')
+STATUS_RE = re.compile(r'^\s*-\s*(?:\*\*)?status(?:\*\*)?:(?:\*\*)?\s*(.*)$', re.I)
+CLOSED_RE = re.compile(r'^(answered|partly|done|odpowiedz|częśc|zamkn)', re.I)
 AUDIO = {'.m4a', '.mp3', '.wav', '.webm', '.ogg', '.opus', '.mp4', '.aac', '.flac', '.aiff'}
 
 
@@ -64,8 +67,23 @@ def gaps(client):
         return EngagementWorkflow(graph).gaps()
 
 
+def open_questions(text):
+    """How many `### ` questions of a question file are not marked answered or partly answered."""
+    total = closed = 0
+    for line in text.splitlines():
+        if QUESTION_RE.match(line):
+            total += 1
+        elif total and (status := STATUS_RE.match(line)) and CLOSED_RE.match(status.group(1).strip()):
+            closed += 1
+    return max(0, total - closed)
+
+
 def visit_files(client):
     """Return recordings and question files as sorted (ISO date, client-relative path) pairs.
+
+    A question file without a date in its name has date None and is returned while it still has an
+    open question: the conversation is planned, its day is not. Give it the date once it is known
+    (or when the conversation is saved) by renaming it to <date>-<name>.md.
 
     Recordings are audio in raw/ and live transcripts of the screen (tools/live) in
     raw/live/<date>-<hhmm>.jsonl, unless the audio of the same name is there.
@@ -88,8 +106,10 @@ def visit_files(client):
             m = re.match(r'(\d{4}-\d{2}-\d{2})', f.name)
             if m:
                 questions.append((m.group(1), f.relative_to(client).as_posix()))
+            elif f.name.lower() != 'readme.md' and open_questions(f.read_text(encoding='utf-8', errors='replace')):
+                questions.append((None, f.relative_to(client).as_posix()))
 
-    return {'recordings': sorted(recordings), 'questions': sorted(questions)}
+    return {'recordings': sorted(recordings), 'questions': sorted(questions, key=lambda row: (row[0] or '', row[1]))}
 
 
 def stage(client, lang='en'):
