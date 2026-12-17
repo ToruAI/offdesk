@@ -28,12 +28,14 @@ from urllib.parse import parse_qs, urlparse
 from xml.etree import ElementTree
 
 from tools import workspace
+from tools.live import audio_chunks
 from tools.live.analysis_common import ApiError, now_iso, read_json, write_json
 from tools.live.transcripts import Recordings, stamp as clock
 
 PREFIX = '/api/library/'
 MAX_FILE = 50_000_000
 MAX_NOTE = 200_000
+STILL_COMING_S = 90         # a recording whose audio moved this recently is not over
 KEEP_REMOVED_S = 86_400     # a removed item can be brought back for a day, then its file is deleted
 ITEM_CHARS = 12_000         # text of one material put into a message; the agent reads the rest itself
 MESSAGE_CHARS = 36_000
@@ -126,7 +128,8 @@ class Library:
         state = state if isinstance(state, dict) else {}
         threads = state.get('threads') if isinstance(state.get('threads'), dict) else {}
         return {'rev': int(state.get('rev') or 0), 'threads': {k: [r for r in v if isinstance(r, str)] for k, v in threads.items() if isinstance(v, list)},
-                'favourites': [r for r in state.get('favourites') or [] if isinstance(r, str)]}
+                'favourites': [r for r in state.get('favourites') or [] if isinstance(r, str)],
+                'recorded': [r for r in state.get('recorded') or [] if isinstance(r, str)]}
 
     def _stored(self):
         items = read_json(self.dir / 'items.json', [])
@@ -147,9 +150,9 @@ class Library:
         """Change threads or favourites under the lock; returns the new state."""
         with self.lock:
             state = self._state()
-            before = json.dumps([state['threads'], state['favourites']], sort_keys=True)
+            before = json.dumps(state, sort_keys=True)
             fn(state)
-            if json.dumps([state['threads'], state['favourites']], sort_keys=True) != before:
+            if json.dumps(state, sort_keys=True) != before:
                 state['rev'] += 1
                 self._write('threads.json', state)
                 self.notify('threads')
@@ -258,6 +261,7 @@ class Library:
 
     def listing(self):
         self._purge()
+        self._settle()
         with self.lock:
             state = self._state()
             items, alias = self._index()
@@ -324,17 +328,32 @@ class Library:
 
     def attach_recording(self, stamp):
         """A finished recording belongs to the thread it was started from, whatever is open now."""
-        consent = self.recordings.live_consent(stamp)
-        scope = (consent or {}).get('scope')
-        if not scope or not self.app.conversation(scope):
+        scope = (self.recordings.live_consent(stamp) or {}).get('scope')
+        if not scope:
             return None
+        there = self.app.conversation(scope)  # a removed thread: the meeting stays in the library
 
         def change(state):
-            refs = state['threads'].setdefault(scope, [])
+            if stamp in state['recorded']:  # attached before; the FDE may have detached it since
+                return
+            state['recorded'].append(stamp)
+            refs = state['threads'].setdefault(scope, []) if there else []
             if f'rec:{stamp}' not in refs:
                 refs.append(f'rec:{stamp}')
         self._change(change)
-        return scope
+        return scope if there else None
+
+    def _settle(self):
+        """Recordings nobody closed (the server was restarted, the browser never came back) belong to their thread too."""
+        done, active = self._state()['recorded'], (getattr(self.app, 'recording', None) or {}).get('stamp')
+        live = self.raw / 'live'
+        for f in sorted(live.glob('*.jsonl')) if live.is_dir() else []:
+            if not STAMP_RE.fullmatch(f.stem) or f.stem in done or f.stem == active:
+                continue
+            newest = max((p.stat().st_mtime for p in (f, *self.raw.glob(f'{f.stem}.*')) if p.is_file()), default=0)
+            if not audio_chunks.complete(self.app, f.stem) and time.time() - newest < STILL_COMING_S:
+                continue  # the recording goes on in some browser; it will be closed or found later
+            self.attach_recording(f.stem)
 
     def forget_thread(self, scope):
         if scope in self._state()['threads']:

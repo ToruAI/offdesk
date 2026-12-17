@@ -63,7 +63,7 @@ class Case(unittest.TestCase):
             self.source = g.add_node('Rozmowa z Anną', TYPES.SOURCE, {
                 'kind': 'interview', 'consent': True, 'date': '2026-12-01', 'provenance': 'raw/rozmowa.m4a',
                 'body': '[00:00] Anna: Chleb wraca ze sklepów.'}).id
-        self.app = server.Live(self.client, 0) if self.app_class is server.Live else self.app_class(self.client, 0)
+        self.app = self.app_class(self.client, 0)
         self.app.copilot.enabled = False
         patcher = patch.object(type(self.app.copilot), 'on_message', return_value=False)
         patcher.start()
@@ -171,7 +171,47 @@ class ListTests(Case):
         self.app.delete_conversation(conv)
         self.app.stop_recording(stamp)
         self.assertEqual(self.lib.listing()['threads'], {})
-        self.assertIn(f'rec:{stamp}', [i['ref'] for i in self.lib.listing()['items']])
+        self.assertEqual([i['ref'] for i in self.lib.listing()['items']].count(f'rec:{stamp}'), 1)
+
+    def test_recording_goes_to_a_known_thread_or_does_not_start(self):
+        for scope in ('conv-gone', 'map', '', '../x'):
+            with self.assertRaises(ValueError):
+                self.app.start_recording(True, '', scope)
+        self.assertEqual((self.app.recording, list((self.client / 'raw' / 'live').glob('2*'))), (None, []))
+        self.serve()
+        self.assertEqual(self.post('/api/recording/start', consent=True, scope='conv-gone')[0], 400)
+        self.assertEqual(self.post('/api/recording/start', consent=True)[1]['scope'], 'main')  # a page from before this version
+
+    def test_recording_nobody_closed_is_found_after_a_restart(self):
+        conv = self.app.create_conversation('Zwroty')['id']
+        stamp = self.record(conv)
+        app = self.app_class(self.client, 0)  # the server died and started again
+        marker = app.live / f'{stamp}.audio.json'
+        marker.write_text('{"type": "webm", "bytes": null}')
+        self.assertEqual(app.library.listing()['threads'], {})  # its audio is still arriving
+        with patch('tools.live.library.STILL_COMING_S', -1):
+            self.assertEqual(app.library.listing()['threads'], {conv: [f'rec:{stamp}']})
+        app.stop_recording(stamp)
+        self.assertEqual(app.library.listing()['threads'], {conv: [f'rec:{stamp}']})
+        app.library.attach(conv, f'rec:{stamp}', False)
+        self.assertEqual(self.app_class(self.client, 0).library.listing()['threads'], {})  # detached by the FDE stays detached
+
+    def test_nothing_on_the_screen_deletes_a_meeting(self):
+        self.serve()
+        conv = self.app.create_conversation('Zwroty')['id']
+        stamp = self.record(conv)
+        self.app.stop_recording(stamp)
+        kept = [self.client / 'raw' / f'{stamp}.webm', *(self.client / 'raw' / 'live' / f'{stamp}.{e}' for e in ('jsonl', 'md'))]
+        before = [f.read_bytes() for f in kept]
+        self.assertEqual(self.post('/api/transcript/clear')[0], 200)
+        self.assertEqual(json.loads(self.ask('GET', '/api/state').data)['transcript'], {'stamp': None, 'spans': []})
+        self.assertEqual(self.lib.listing()['threads'], {conv: [f'rec:{stamp}']})
+        self.assertIn('sto bochenków', self.lib.preview(f'rec:{stamp}')['text'])
+        self.assertEqual(self.post(f'/api/conversations/{conv}/delete')[0], 200)
+        self.assertEqual(self.post('/api/conversations/main/delete')[0], 200)
+        self.assertEqual(self.post('/api/library/remove', ref=f'rec:{stamp}')[0], 409)
+        self.assertEqual([f.read_bytes() for f in kept], before)
+        self.assertEqual(self.post('/api/transcript/clear', undo=True)[1]['stamp'], stamp)
 
 
 class AddTests(Case):

@@ -41,7 +41,7 @@ from tools import workspace  # noqa: E402  (read-only graph access and visit art
 from tools import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 from tools.live.copilot import Copilot  # noqa: E402  (goal, current questions, web checks in the background)
 from tools.live.analysis_api import AnalysisApi  # noqa: E402  (analysis mode after a conversation)
-from tools.live.analysis_common import ApiError  # noqa: E402
+from tools.live.analysis_common import ApiError, read_json, write_json  # noqa: E402
 from tools.live.library import Library  # noqa: E402  (client sources and which thread uses which)
 from tools.live import audio_chunks  # noqa: E402  (recorded audio over a connection that can break)
 
@@ -754,7 +754,8 @@ class Live:
             return self.live / f'{stamp}.jsonl'
         if self.recording:
             return self.live / f'{self.recording["stamp"]}.jsonl'
-        files = sorted(f for f in self.live.glob('*.jsonl') if STAMP_RE.match(f.stem))
+        hidden = self.hidden_up_to()
+        files = sorted((f for f in self.live.glob('*.jsonl') if STAMP_RE.match(f.stem) and f.stem > hidden), key=lambda f: f.stem)
         return files[-1] if files else None
 
     def spans(self, path):
@@ -771,7 +772,7 @@ class Live:
         if not consent:
             raise ValueError('Participant consent is required before recording.')
         if not is_chat_scope(scope) or not self.conversation(scope):
-            scope = 'main'
+            raise ValueError('The thread this recording was started from does not exist any more.')
         with self.lock:
             stamp = datetime.now().strftime('%Y-%m-%d-%H%M')
             n = 2
@@ -822,21 +823,30 @@ class Live:
         self.hub.send('recording', self.recording)  # another recording may be running by now
         self.hub.send('stage', self.stage())
 
-    def clear_transcript(self):
-        """Clear live transcript files in raw/live/ so a new recording/transcript starts clean."""
+    def hidden_up_to(self):
+        """The newest live transcript the FDE put away from the screen; it and the older ones stay on the disk."""
+        try:
+            return str(json.loads((self.live / 'screen.json').read_text(encoding='utf-8')).get('hidden_up_to') or '')
+        except (OSError, ValueError, AttributeError):
+            return ''
+
+    def clear_transcript(self, undo=False):
+        """Put the live transcript away from the screen, or bring it back. No file is touched: the consent, the thread and
+        the only record of a conversation without audio are in there."""
         if self.recording:
             raise BlockingIOError('Stop recording before clearing the transcript.')
-        removed = []
         with self.lock:
-            for ext in ('jsonl', 'md'):
-                for f in list(self.live.glob(f'*.{ext}')):
-                    if STAMP_RE.match(f.stem):
-                        f.unlink(missing_ok=True)
-                        removed.append(f.name)
-            self.last_analysed = {}
-        self.hub.send('transcript_cleared', {'removed': removed})
-        self.hub.send('stage', self.stage())
-        return {'ok': True, 'removed': removed}
+            stamps = sorted(f.stem for f in self.live.glob('*.jsonl') if STAMP_RE.match(f.stem))
+            before = self.hidden_up_to()
+            if undo:
+                up_to = str(read_json(self.live / 'screen.json', {}).get('before') or '')
+            else:
+                up_to = stamps[-1] if stamps else before
+            write_json(self.live / 'screen.json', {'hidden_up_to': up_to, 'before': before if not undo and up_to != before else up_to})
+        tf = self.transcript_file()
+        shown = {'stamp': tf.stem if tf else None, 'spans': self.spans(tf)}
+        self.hub.send('transcript_shown' if undo else 'transcript_cleared', shown)
+        return {'ok': True, 'removed': [], **shown}
 
     def remux(self, stamp):
         """MediaRecorder writes WebM without a duration; a copy through ffmpeg (if present) adds it."""
@@ -1760,7 +1770,7 @@ def make_handler(app):
                     b = self.json_body()
                     return self.send(200, app.update_conversation(cid, b.get('title'), b.get('description')))
                 if path == '/api/transcript/clear':
-                    return self.send(200, app.clear_transcript())
+                    return self.send(200, app.clear_transcript(undo=self.json_body().get('undo') is True))
                 if path == '/api/agent':
                     b = self.json_body()
                     return self.send(200, app.set_backend(str(b.get('backend') or '').strip().lower()))
@@ -1815,7 +1825,7 @@ def make_handler(app):
                     return self.send(200, {'token': token_from_elevenlabs(key)})
                 if path == '/api/recording/start':
                     b = self.json_body()
-                    return self.send(200, app.start_recording(b.get('consent') is True, str(b.get('who') or '')[:120], str(b.get('scope') or 'main')))
+                    return self.send(200, app.start_recording(b.get('consent') is True, str(b.get('who') or '')[:120], 'main' if b.get('scope') is None else str(b['scope'])))
                 if path == '/api/recording/audio':
                     stamp = qs.get('stamp', '')
                     if not STAMP_RE.match(stamp):

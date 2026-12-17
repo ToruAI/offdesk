@@ -260,24 +260,26 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.assertIsNotNone(self.app.conversation('main'))
         self.assertFalse(self.app.scope_file('main', 'chat').exists())
 
-    def test_clear_transcript_removes_live_files_and_guards_active_recording(self):
-        import threading
-        self.app.live = self.client
-        self.app.lock = threading.RLock()
-        self.app.hub = server.Hub()
-        self.app.recording = None
-        self.app.last_analysed = {}
-        self.app.lang = 'en'
+    def test_clear_transcript_only_hides_it_from_the_screen(self):
+        self.app.live, self.app.lock, self.app.hub, self.app.recording = self.client, threading.RLock(), server.Hub(), None
         rec = self.app.start_recording(True, 'Elena')
         self.app.add_spans(rec['stamp'], [{'t0': 1000, 't1': 2000, 'text': 'Hello world'}])
         with self.assertRaises(BlockingIOError):
             self.app.clear_transcript()
         self.app.recording = None
-        res = self.app.clear_transcript()
-        self.assertTrue(res['ok'])
-        self.assertIsNone(self.app.transcript_file())
-        self.assertFalse((self.app.live / f'{rec["stamp"]}.jsonl').exists())
-        self.assertFalse((self.app.live / f'{rec["stamp"]}.md').exists())
+        files = {f: f.read_bytes() for f in self.client.iterdir()}
+        self.assertEqual((self.app.clear_transcript()['stamp'], self.app.transcript_file()), (None, None))
+        again = server.Live.__new__(server.Live)  # after a restart it stays hidden
+        again.live, again.recording = self.client, None
+        self.assertIsNone(again.transcript_file())
+        self.assertEqual({f: f.read_bytes() for f in files}, files)
+        self.assertEqual(len(self.app.clear_transcript(undo=True)['spans']), 1)
+        self.app.clear_transcript()
+        new = self.app.start_recording(True, '')['stamp']  # a new recording starts clean and is the only one analysed
+        self.assertEqual((self.app.transcript_file().stem, self.app.spans(self.app.transcript_file())), (new, []))
+        self.app.recording = None
+        self.assertEqual(self.app.transcript_file().stem, new)
+        self.assertEqual({f: f.read_bytes() for f in files}, files)
 
     def test_recording_starts_only_after_consent_and_notes_the_time(self):
         self.app.live = self.client
