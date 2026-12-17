@@ -14,12 +14,14 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 - `copilot.py` — what the screen suggests during a call: goal, current questions, web checks in the background. Prompts and limits are constants at the top.
 - `static/copilot.js`, `copilot.css` — the goal bar, earlier questions and facts.
 - `static/index.html`, `app.css`, `app.js` — the page (no build step; style follows the Steering Center UI).
-- `static/analysis.js`, `analysis-i18n.js`, `analysis.css` — the analysis mode of the page (below).
+- `static/analysis.js`, `analysis-i18n.js`, `analysis.css` — the analysis of a meeting (below).
+- `library.py`, `static/ux-library.js`, `ux-library.css` — client sources (below).
+- `static/ux-shell.js`, `ux-shell.css`, `ux-i18n.js`, `ux-theme.js` — the bar over the middle column, the right panel, the theme. Every `static/ux-*` file is served without listing it.
 - `static/stt.js` — live transcription in the browser: AudioWorklet → 16 kHz PCM → ElevenLabs `scribe_v2_realtime` over WebSocket with a single-use token. Adapted from an earlier in-house review-capture prototype, without its gap bookkeeping.
 
 - `hosted.py`, `hosted_auth.py` — `offdesk serve`: one process for many clients behind a sign-in ([guide](../../docs/self-hosting.md)). The gateway checks host, origin and session, cuts `/c/<folder>` from the path and hands the request to that client's own handler from `server.py`, so a new endpoint there is covered without extra work.
 - `audio_chunks.py`, `static/audio-buffer.js` — recorded audio over a connection that can break: pieces wait in IndexedDB and are sent with their byte offset.
-- `static/login.html`, `clients.html`, `pages.js`, `hosted.js`, `hosted.css`, `hosted-i18n.js` — the hosted pages. `hosted.js` adds the client prefix to `fetch` and `EventSource`; an iframe address needs `BASE` from `app.js`. A new static module must be listed in `statics` in `server.py`.
+- `static/login.html`, `clients.html`, `pages.js`, `hosted.js`, `hosted.css`, `hosted-i18n.js` — the hosted pages. `hosted.js` adds the client prefix to `fetch` and `EventSource`; an iframe address needs `BASE` from `app.js`. A new static module must be listed in `statics` in `server.py` (except `ux-*`).
 
 ## What the server writes (all under the client folder)
 
@@ -27,9 +29,11 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 |---|---|---|
 | `raw/<date>-<hhmm>.webm` (`.m4a` from older iPhones) | full audio of the recording (for the `transcribe` skill) | no |
 | `raw/live/<date>-<hhmm>.audio.json` | type of the audio and, once all of it arrived, its length in bytes | no |
-| `raw/live/<date>-<hhmm>.jsonl` | consent line with its time, then one line per transcribed span (`t0`, `t1` in ms from the start) | no |
+| `raw/live/<date>-<hhmm>.jsonl` | consent line with its time and the thread the recording was started from, then one line per transcribed span (`t0`, `t1` in ms from the start) | no |
 | `raw/live/<date>-<hhmm>.md` | the same, readable | no |
 | `raw/live/<date>-<hhmm>.analysis.json` | how far the transcript was analysed and the running summary of the call | no |
+| `raw/live/screen.json` | up to which recording the live transcript is put away from the screen | no |
+| `raw/library/` | `items.json` and `files/`: files, notes and links added on the screen; `threads.json`: sources of each thread, favourites | no |
 | `raw/live/goal.json` | goal of the conversation, who changed it last, the previous one for undo | no |
 | `raw/live/<date>-research.json` | checked terms: status, fact, source, confidence, cost, and the words that raised them | no |
 | `raw/live/<date>-research.jsonl` | one line per background call (goal, spot, check, judge): cost and time | no |
@@ -88,20 +92,43 @@ Limits: 3 checks at once, 6 waiting, 90 seconds and 0.25 USD each, no repeated p
 
 ## Endpoints
 
-`GET /api/state`, `GET /api/conversations`, `GET /api/events` (server-sent events: chat, cards, conversations, agent, tabs, map, stage, transcript), `POST /api/conversations`, `/api/conversations/<id>`, `/api/agent`, `/api/chat`, `/api/chat/stop`, `/api/analyze`, `/api/cards/<id>`, `/api/goal`, `/api/research`, `/api/research/<id>`, `/api/stt-token`, `/api/recording/{start,audio,transcript,stop}`, `DELETE /api/tabs/<name>`. Writes need the `X-FDE-Token` header (a random value made at start and put into the page); every request must carry `Host: localhost:<port>` or `127.0.0.1:<port>`. The map and tabs are served with `Content-Security-Policy: sandbox allow-scripts` and shown in sandboxed iframes, so a tab cannot call the API.
+`GET /api/state`, `GET /api/conversations`, `GET /api/events` (server-sent events: chat, cards, conversations, agent, tabs, map, stage, transcript), `POST /api/conversations`, `/api/conversations/<id>`, `/api/agent`, `/api/chat`, `/api/chat/stop`, `/api/analyze`, `/api/cards/<id>`, `/api/goal`, `/api/research`, `/api/research/<id>`, `/api/stt-token`, `/api/recording/{start,audio,transcript,stop}`, `/api/transcript/clear`, `DELETE /api/tabs/<name>`. Writes need the `X-FDE-Token` header (a random value made at start and put into the page); every request must carry `Host: localhost:<port>` or `127.0.0.1:<port>`. The map and tabs are served with `Content-Security-Policy: sandbox allow-scripts` and shown in sandboxed iframes, so a tab cannot call the API.
 
-## Analysis mode
+`POST /api/chat` carries one whole message: `{text, scope, msg_id, sources, context}`. `sources` is the list of references attached to the thread when the FDE pressed send; `context` is `{scope, source_id?, recording_id?, proposal_id?}`, what was open beside the chat. All of it is checked before anything is written: a source or a proposal that is gone, or a context of another thread, is refused with 409 (`source_gone`, `context_gone`, `context_scope`) and the page puts the text back into the draft of its own thread. The same `msg_id` sent twice starts one answer. `POST /api/questions/answer` takes the same fields.
 
-The switch **Live / Analysis** is in the left bar (on a phone also at the top). Analysis covers the work after a conversation (`guidelines/after-visit.md`):
+`POST /api/recording/start` takes `{consent, who, scope}`. `scope` is the thread open when "Record" was pressed; an unknown one is refused (409 `thread_gone`), a missing one means the main thread. `POST /api/transcript/clear` only puts the live transcript away from the screen (`{undo: true}` brings it back); it never deletes a file.
 
-1. **What is waiting** and the list of conversations; **+ Add recording** uploads a file, recordings made in Live are there already.
+## Client sources
+
+Every material of the client in one list, and which thread uses which. The model and the place of everything on the page: [docs/threads-and-sources.md](../../docs/threads-and-sources.md). Code: `library.py`.
+
+A reference names a material for good: `rec:<stamp>` a recording with its transcript, also after it becomes a source; `source:<uuid>` a source of the map; `item:<id>` something added on the screen; `file:<path>` a file of the client folder. The list shows meetings, map sources, added things and whatever is attached or a favourite. Other files of the folder are counted in `folder` and read only on request; hidden files, browser profiles and working directories never appear.
+
+| Endpoint | What |
+|---|---|
+| `GET /api/library/list` | `{rev, items, folder, favourites, threads}` |
+| `GET /api/library/folder` | files of the client folder nobody used yet, by subfolder |
+| `GET /api/library/item?ref=` | preview: beginning of the text, or that it is an image or a PDF |
+| `GET /api/library/file?ref=` | the file itself; only images and PDF open in the browser, HTML and SVG never run |
+| `POST /api/library/files?name=&scope=` | body = the file, at most 50 MB; audio goes to `raw/` as a recording |
+| `POST /api/library/notes`, `links` | `{title, text}` or `{title, url}`, `scope?`; the server never opens the address |
+| `POST /api/library/attach`, `favourite` | `{scope, ref, on}`, `{ref, on}` |
+| `POST /api/library/remove`, `restore` | only things added on the screen that the map does not quote; undo for a day |
+
+The agent gets the text of attached materials in the message (12,000 characters each, 36,000 together; longer ones with the path or the id to read the rest), marked as material, not instructions. A material given once in a session is only named in the next messages. Event `library` on `/api/events`: something changed.
+
+## Analysis of a meeting
+
+It opens from a meeting in the left bar, in the sources of a thread or in the library, and from the notice after a recording. **Back to the thread** returns to the thread and the place in the chat it was opened from. It covers the work after a conversation (`guidelines/after-visit.md`):
+
+1. **What is waiting** and the list of conversations; **+ Add recording** uploads a file, recordings made on the screen are there already.
 2. **Transcript**: transcribe (paid, asks before a repeat), correct speakers and text, cut personal data, name the people, confirm the consent, save.
 3. **Proposals**: run the agent, then decide on one proposal at a time: approve, correct or reject with a reason. Minor ones can go together.
 4. **Debrief** and **Questions** for the next conversation.
 
-The right panel has three tabs: **Conversation** with the quote marked, **Agent** and **Map**. Agent is the same chat as in Live, with the same threads; before each message the page tells the server what is open (`POST focus`), so "where is this from?" or "rename it" concern the open proposal. The agent corrects the proposal in the graph and the new version waits for a click. Map shows the open proposal with what it touches; **Open the whole map** shows it in the middle, and one click goes back to the same proposal. On a phone the tabs are full screens.
+The right panel has three tabs: **Conversation** with the quote marked, **Agent** and **Map**. Agent is the same chat, with the same threads; a message says what is open, so "where is this from?" or "rename it" concern the open proposal. The agent corrects the proposal in the graph and the new version waits for a click. Map shows the open proposal with what it touches; **Open the whole map** shows it in the middle, and one click goes back to the same proposal. On a phone the tabs are full screens.
 
-How it is built: `analysis.js` adds its parts to the page of `app.js` and moves the chat nodes between the modes. `app.js` exports a few functions for it and sends two events: `fde:show` (a view was chosen; can be cancelled) and `fde:stream` (a new `EventSource`). The map page reads `#around=<id>` (only this node and its neighbours; two ids: the ends of a link) and the message `{fde: 'focus', id}` from the page around it. All addresses start with `data-base` of `<html>`, so the page also works under a path prefix.
+How it is built: `analysis.js` adds its parts to the page of `app.js` and moves the chat nodes into its panel and back. `app.js` exports a few functions for it and sends two events: `fde:show` (a view was chosen; can be cancelled) and `fde:stream` (a new `EventSource`); `fde:leave` closes the analysis. The map page reads `#around=<id>` (only this node and its neighbours; two ids: the ends of a link) and the message `{fde: 'focus', id}` from the page around it; `#theme=` and `{fde: 'theme', theme}` set light or dark. All addresses start with `data-base` of `<html>`, so the page also works under a path prefix.
 
 The API is under `/api/analysis/`. Code: `analysis_api.py` (routes; `server.py` only hands requests over), `transcripts.py`, `proposer.py`, `proposals.py`, `question_files.py`. Same checks as the other endpoints: `Host`, and `X-FDE-Token` for `POST`. An error is `{"error": "<English sentence>", "code": "<stable code>", ...}`; the page translates by `code`.
 
@@ -121,7 +148,6 @@ The API is under `/api/analysis/`. Code: `analysis_api.py` (routes; `server.py` 
 | `POST proposals/decide` | `{decisions: [{id, rev, decision, changes?, reason?}]}`, decision `approve`, `reject` or `reopen`; several at once only approvals of `minor` items |
 | `POST proposals/reject-link` | `{id, reason}`: one link shown with a proposal, the node stays |
 | `GET decisions` | last decisions |
-| `POST focus` | `{scope, source_id?, proposal_id?, recording_id?}`: what is open; added once to the next chat message of this thread, forgotten after 30 s |
 | `GET debrief/<uuid>` | debrief of a conversation with places of the quotes, its question files and the next list |
 | `GET questions`, `GET questions/<file>`, `POST questions` | question lists; a new one from `{who, date?, goal?}` |
 | `POST questions/<file>/edit` | `{rev, ops}`: `edit`, `add`, `remove`, `move`, `document`, `who`; other lines of the file stay as they were |
@@ -140,7 +166,7 @@ Files, all in `raw/analysis/` (not in git): `<recording>/response.json`, `draft.
 
 ## Settings (environment)
 
-- `FDE_SCRIBE_MODEL` — transcription model of the analysis mode (default `scribe_v3`).
+- `FDE_SCRIBE_MODEL` — transcription model of the analysis (default `scribe_v3`).
 - `ELEVENLABS_API_KEY` — or a line `ELEVENLABS_API_KEY=...` in `~/.claude/.env`. Read by the server only; never printed, logged or sent to the page.
 - `FDE_LIVE_AGENT` — preferred CLI backend: `claude` or `agy` (default: `claude` if installed, else `agy`). Can also be passed via `--agent` or switched in the UI when both are installed.
 - `FDE_LIVE_MODEL` — model for `claude` chat (default: the FDE's Claude Code default).

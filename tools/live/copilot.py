@@ -867,7 +867,7 @@ class Copilot:
                 return
         except (BlockingIOError, RuntimeError, ValueError) as exc:
             added, error = [], str(exc)
-        user = {'role': 'user', 'text': text, 'at': self.now(), 'scope': scope}
+        user = {'role': 'user', 'text': text, 'at': self.now(), 'scope': scope, 'msg_id': (context or {}).get('msg_id')}
         names = ', '.join(x['term'] for x in added)
         reply = (self.say(f'Sprawdzam w tle: {names}. Wynik pojawi się nad czatem.', f'Checking in the background: {names}. The result will show above the chat.')
                  if added else self.say('To już się sprawdza albo nie da się z tego zrobić bezpiecznego hasła do wyszukiwarki. Podaj pełną nazwę.',

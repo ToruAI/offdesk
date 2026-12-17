@@ -114,7 +114,10 @@ class AnalysisApi:
             raise ApiError(400, 'context', 'context must be an object with ids.')
         if seen.get('scope', scope) != scope:
             raise ApiError(409, 'context_scope', 'The open material belongs to another thread.')
-        return self.app.chat_context(scope, self.on_screen(seen), body.get('sources'))
+        msg_id = body.get('msg_id')
+        if not (msg_id is None or isinstance(msg_id, str) and len(msg_id) <= 80):
+            raise ApiError(400, 'context', 'msg_id must be a short text.')
+        return {**self.app.chat_context(scope, self.on_screen(seen), body.get('sources')), 'msg_id': msg_id}
 
     def on_screen(self, seen):
         """The open conversation and proposal, for the chat agent: "where is this from?" needs to know what "this" is."""

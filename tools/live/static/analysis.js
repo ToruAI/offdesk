@@ -1,4 +1,5 @@
-// Analysis mode of the live screen: everything after a conversation, next to the Live mode in the same page.
+// Analysis of a meeting: everything after a conversation, in the same page. It opens from a meeting (or from "What is
+// waiting") and goes back to the thread it was opened from, to the same place in the chat.
 // Middle: one step of one conversation (transcript, proposals one at a time, debrief, questions).
 // Right: the conversation with the quote, the same agent chat as in Live (its nodes are moved here), the map around
 // the open proposal. Data: /api/analysis/ (tools/live/README.md). State is in V and D, draw() turns it into HTML.
@@ -22,9 +23,10 @@ const V = { // what is on the screen
   form: null, hl: null, ed: null, redo: null, dlg: null, qfile: null, more: new Set(), busy: false, uploading: false, stopping: false,
 };
 const D = { ready: false, error: null, ov: null, recs: [], props: [], busy: false, files: [], next: null, draft: {}, src: {}, deb: {}, run: {}, q: null };
+const typed = new Map(); // corrections being written: proposal id -> {field: text}; they survive the chat, the server and moving on
 const decided = new Map(); // proposals decided since the page was opened: id -> {item, decision, reason}
 const corrected = new Map(); // proposals the agent changed while they were waiting: id -> {field: [before, after]}
-let order = [], mapVersion = 1, livePane = 'chat', lastHit = '';
+let order = [], mapVersion = 1, lastHit = '', origin = null, allMeetings = false; // origin: {scope, pane, place} the meeting was opened from
 
 // ---------- server ----------
 async function req(path, body, raw = false) {
@@ -56,6 +58,7 @@ function refresh() {
       } catch (e) { D.error = e; }
       D.ready = true;
       draw();
+      window.dispatchEvent(new CustomEvent('fde:meetings'));
     } while (again);
     going = null;
   })();
@@ -129,13 +132,14 @@ async function act(fn) {
 
 // ---------- conversations ----------
 const STAMP = /^(\d{4}-\d{2}-\d{2})(?:-(\d{2})(\d{2}))?(?:-\d+)?[-_ ]*/;
-function recordingTitle(r) {
+export function recordingTitle(r) {
   const stem = r.file.split('/').pop().replace(/\.[^.]+$/, ''), m = stem.match(STAMP);
   const rest = (m ? stem.slice(m[0].length) : stem).replace(/[-_]+/g, ' ').trim();
   if (rest) return rest[0].toUpperCase() + rest.slice(1);
   return m?.[2] ? L().recordingAt(`${m[2]}:${m[3]}`) : L().recording;
 }
-const shortName = (name) => name.replace(/^(Rozmowa|Conversation) \d{4}-\d{2}-\d{2}: /, '');
+export const day = (d) => { const x = new Date(`${d}T12:00`); return Number.isNaN(+x) ? d || '' : x.toLocaleDateString(app.S.lang === 'pl' ? 'pl-PL' : 'en-GB', { day: 'numeric', month: 'long', ...(x.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
+export const shortName = (name) => name.replace(/^(Rozmowa|Conversation) \d{4}-\d{2}-\d{2}: /, '');
 const inSource = (p, sid) => (sid ? p.quotes.some((q) => q.source_id === sid) : !p.quotes.some((q) => q.source_id));
 const listed = (sid) => order.map((id) => D.props.find((p) => p.id === id)).filter((p) => p && inSource(p, sid));
 const waiting = (sid) => listed(sid).filter((p) => !decided.has(p.id));
@@ -164,7 +168,7 @@ const isSaved = (e) => !!(e.sid || e.loose);
 
 // ---------- text of a conversation ----------
 const LINE = /^\[(\d+(?::\d{2}){1,2})\]\s*(?:([^:\n]{1,80}):\s*)?/;
-function lines(body) { // offsets count characters like the server does, not UTF-16 units
+export function lines(body) { // offsets count characters like the server does, not UTF-16 units
   const all = Array.from(body), out = [];
   for (let start = 0, i = 0; i <= all.length; i += 1) {
     if (i < all.length && all[i] !== '\n') continue;
@@ -240,7 +244,7 @@ function fixForm(p) {
   const t = L(), can = (k) => p.editable.includes(k), id = (k) => `f-${k}-${p.id}`;
   const val = (k) => (k === 'name' ? p.title : p.fields[k]);
   const field = (k) => {
-    const v = val(k), label = `<label class="an-lbl" for="${id(k)}">${esc(t.fields[k] || k)}</label>`;
+    const v = typed.get(p.id)?.[k] ?? val(k), label = `<label class="an-lbl" for="${id(k)}">${esc(t.fields[k] || k)}</label>`;
     if (k === 'category' || k === 'stage') {
       const all = k === 'stage' ? Object.entries(t.stages) : ['company', 'department', 'person', 'process', 'system', 'service', 'metric', 'money_flow', 'object'].map((c) => [c, typeName(c)]);
       return `<div>${label}<select class="an-in" id="${id(k)}" data-f="${k}" data-keep>${all.map(([c, n]) => `<option value="${c}"${c === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
@@ -252,7 +256,7 @@ function fixForm(p) {
   const main = ['name', 'summary'].filter(can);
   return [...main, ...Object.keys(p.fields).filter((k) => can(k) && !main.includes(k) && p.fields[k] !== null && k !== 'kind')].map(field).join('');
 }
-const whyForm = (id) => { const t = L(); return `<div><label class="an-lbl" for="why-${esc(id)}">${t.why}</label><input class="an-in" id="why-${esc(id)}" data-why data-keep placeholder="${esc(t.whyPh)}"></div><div class="an-row">${t.whys.map((w) => `<button type="button" class="btn small" data-an="why" data-a="${esc(w)}">${esc(w)}</button>`).join('')}</div>`; };
+const whyForm = (id) => { const t = L(); return `<div><label class="an-lbl" for="why-${esc(id)}">${t.why}</label><input class="an-in" id="why-${esc(id)}" data-why data-keep placeholder="${esc(t.whyPh)}" value="${esc(typed.get(id)?.why || '')}"></div><div class="an-row">${t.whys.map((w) => `<button type="button" class="btn small" data-an="why" data-a="${esc(w)}">${esc(w)}</button>`).join('')}</div>`; };
 
 function proposalView(e) {
   const t = L(), all = listed(e.sid), p = pick(e), left = waiting(e.sid), run = D.run[e.sid];
@@ -383,10 +387,11 @@ function nav() {
   const t = L(), es = entries();
   const item = (name, a, text, sub, n, on) => `<button type="button" class="nav-item" data-an="${name}" data-a="${esc(a)}"${on ? ' aria-current="page"' : ''}><span class="lbl">${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${n ? `<span class="an-cnt">${n}</span>` : ''}</button>`;
   const todo = D.props.filter((p) => !decided.has(p.id)).length + es.filter((e) => !isSaved(e) && !['no_audio', 'transcribing'].includes(e.state)).length + es.filter((e) => e.state === 'saved' && e.rec?.draft).length;
-  const inConv = V.view === 'conv' && !V.full && V.step !== 'questions', cur = entry();
-  const sub = (e) => (isSaved(e) ? (['running', 'stopped', 'error', 'cut'].includes(e.state) ? t.status[e.state] : e.state === 'done' && !e.left.length ? `${e.date}${e.date ? ' · ' : ''}${t.allDone}` : e.date) : t.status[e.state]);
-  return `${item('home', '', t.waiting, '', todo, V.view === 'home' && !V.full)}<p class="nav-h">${t.conversations}</p>${es.map((e) => item('conv', e.key, e.title, sub(e), e.left.length, inConv && cur?.key === e.key)).join('') || `<p class="an-none">${D.ready ? '' : t.loading}</p>`}
-    <p class="nav-h">${t.next}</p>${item('questions', '', t.questions, D.files.find((f) => f.name === D.next)?.date || (D.next ? t.noDate : t.noList), 0, !V.full && V.step === 'questions' && V.view !== 'home')}<div class="an-addrec">${btn('upload', '', V.uploading ? t.uploading : t.addRecording, 'small', V.uploading)}</div>`;
+  const inConv = V.mode === 'analysis' && V.view === 'conv', cur = entry();
+  const sub = (e) => (isSaved(e) ? (['running', 'stopped', 'error', 'cut'].includes(e.state) ? t.status[e.state] : e.state === 'done' && !e.left.length ? `${day(e.date)}${e.date ? ' · ' : ''}${t.allDone}` : day(e.date)) : t.status[e.state]);
+  const some = allMeetings || es.length <= 6 ? es : es.filter((e, i) => i < 5 || (inConv && cur?.key === e.key));
+  return `${item('home', '', t.waiting, '', todo, V.mode === 'analysis' && V.view === 'home' && !V.full)}<p class="nav-h">${app.T().meetings}</p>${some.map((e) => item('conv', e.key, e.title, sub(e), e.left.length, inConv && cur?.key === e.key)).join('') || `<p class="an-none">${D.ready ? app.T().noMeetings : t.loading}</p>`}${some.length < es.length ? lnk('allMeetings', '', app.T().allMeetings(es.length), 'an-all') : ''}
+    <div class="an-addrec">${lnk('upload', '', V.uploading ? t.uploading : t.addRecording)}${lnk('questions', '', `${t.questions}${D.files.find((f) => f.name === D.next)?.date ? ` · ${D.files.find((f) => f.name === D.next).date}` : ''}`)}</div>`;
 }
 function main() {
   const t = L(), e = entry();
@@ -398,7 +403,7 @@ function main() {
     : V.step === 'talk' ? (editingDraft(e) ? draftView(e) : open ? recordingView(e) : savedView(e))
       : e.state === 'running' ? runView(e) : V.step === 'debrief' ? debriefView(e)
         : listed(e.sid).length || e.state === 'done' ? proposalView(e) : runView(e);
-  return head(e.title, [e.date, length(e.rec?.seconds)].filter(Boolean).join(' · ')) + steps + body;
+  return head(e.title, [day(e.date), length(e.rec?.seconds)].filter(Boolean).join(' · ')) + steps + body;
 }
 const editingDraft = (e) => !!e.rec?.draft && e.state === (e.sid ? 'saved' : 'draft') && (!e.sid || V.redo === e.key);
 function context() { // the first tab of the panel: what belongs to the open step
@@ -417,7 +422,7 @@ function around(p) { // which nodes the small map shows for a proposal, or why i
 }
 
 /** Replace the content of a place on the page without losing what the FDE is typing there. */
-function put(el, html) {
+export function put(el, html) {
   if (el.was === html) return;
   const typed = new Map([...el.querySelectorAll('[data-keep]')].map((x) => [x.id, x])), focus = document.activeElement, scroll = new Map([...el.querySelectorAll('[data-sc]')].map((x) => [x.dataset.sc, x.scrollTop]));
   const base = (x) => x.dataset.base ?? (x.type === 'checkbox' ? x.defaultChecked : x.tagName === 'SELECT' ? x.options.length : x.defaultValue);
@@ -436,15 +441,13 @@ function put(el, html) {
 function draw() {
   const t = L(), on = V.mode === 'analysis', b = document.body;
   b.dataset.mode = V.mode;
-  document.querySelectorAll('.an-seg button').forEach((x) => { x.setAttribute('aria-pressed', String(x.dataset.a === V.mode)); x.querySelector('span').textContent = t[x.dataset.a]; x.classList.toggle('rec', x.dataset.a === 'live' && !!app.S.recording); x.title = x.dataset.a === 'live' && app.S.recording ? `${t.live} (${t.recordingOn})` : t[x.dataset.a]; });
-  document.querySelectorAll('.an-seg').forEach((x) => x.setAttribute('aria-label', t.modes));
+  put($('anNav'), nav());
   if (!on) return;
   keep.set('fde-analysis', { mode: V.mode, view: V.view, key: V.key, step: V.step, prop: V.prop });
   const which = tab(), ctx = context(), p = openProposal(), e = entry();
   b.dataset.full = V.full ? 'yes' : 'no';
   b.dataset.panel = (V.full ? V.fullPanel : V.panelOpen) ? 'open' : 'closed';
   b.dataset.sheet = V.sheet ? 'yes' : ctx === 'save' && !V.full ? 'below' : 'no';
-  put($('anNav'), nav());
   put($('anMain'), main());
   // back from the whole map (or a tab) to the same place
   const here = p ? title(p) : V.view === 'conv' && e ? e.title : V.step === 'questions' && V.view !== 'home' ? t.questions : t.waiting;
@@ -480,17 +483,14 @@ function moveChat(into) {
     document.querySelector('.pane-chat').append($('chatScroll')); document.querySelector('section.work').append($('form'));
     if ($('msg').dataset.ph) $('msg').placeholder = $('msg').dataset.ph;
   }
-  app.scrollChat();
 }
-let told = false;
-$('form').addEventListener('submit', async (e) => { // the agent gets to know what is open right before the message
-  if (V.mode !== 'analysis' || told || app.S.busy || !$('msg').value.trim()) { told = false; return; }
-  e.preventDefault(); e.stopImmediatePropagation();
-  const open = entry(), conv = V.view === 'conv' ? open : null;
-  try { await req('focus', { scope: app.S.conv, source_id: conv?.sid || null, recording_id: conv && !conv.sid ? conv.rec?.id || null : null, proposal_id: openProposal()?.id || null }); } catch { /* the message goes without it */ }
-  told = true;
-  $('form').requestSubmit();
-}, true);
+/** What is open, for the message being sent: read at the click, checked by the server (POST /api/chat). */
+app.hooks.context = (scope) => {
+  if (V.mode !== 'analysis' || V.view !== 'conv') return null;
+  const e = entry(), p = openProposal();
+  if (!e) return null;
+  return { scope, source_id: e.sid || null, recording_id: e.sid ? null : e.rec?.id || null, proposal_id: p && !decided.has(p.id) ? p.id : null };
+};
 
 // ---------- map ----------
 function drawMap(which, p) {
@@ -499,7 +499,7 @@ function drawMap(which, p) {
   put($('anMapGo'), btn('fullMap', '', t.wholeMap, 'small'));
   frame.hidden = !want.ids;
   if (which !== 'map' || !want.ids || !(V.sheet || b4(V))) return;
-  const src = `${BASE}/view/index.html?v=${mapVersion}-${want.ids.join('-').slice(0, 80)}#around=${want.ids.join(',')}`;
+  const src = `${BASE}/view/index.html?v=${mapVersion}-${want.ids.join('-').slice(0, 80)}#around=${want.ids.join(',')}&${app.mapTheme()}`;
   if (frame.getAttribute('src') !== src) frame.setAttribute('src', src);
 }
 const b4 = (v) => (v.full ? v.fullPanel : v.panelOpen);
@@ -526,22 +526,49 @@ const phone = () => matchMedia('(max-width: 820px)').matches;
 function openPanel(which) {
   if (phone()) V.sheet = which; else { V.panel = which; if (V.full) V.fullPanel = true; else V.panelOpen = true; }
   draw();
-  if (which === 'agent') { app.scrollChat(); if (!phone()) $('msg').focus(); }
+  if (which === 'agent' && !phone()) $('msg').focus();
 }
 function goto(changes) {
   if (V.full) closeFull();
+  enter();
   Object.assign(V, { form: null, hl: null, ed: null, redo: null, sheet: null, dlg: null }, changes);
   document.body.classList.remove('nav-open');
   draw(); refresh();
 }
-function setMode(mode) {
-  if (V.mode === mode) { if (mode === 'analysis' && V.full) closeFull(); return; }
-  V.mode = mode; V.full = null; V.sheet = null;
+function enter() {
+  if (V.mode === 'analysis') return;
+  const pane = app.current();
+  origin = { scope: app.S.conv, pane, place: app.chatPlace() };
+  V.mode = 'analysis'; V.full = null; V.sheet = null;
   document.body.classList.remove('nav-open', 'mobile-trans');
-  document.body.dataset.mode = mode;
-  keep.set('fde-analysis', { ...keep.get('fde-analysis', {}), mode });
-  if (mode === 'analysis') { livePane = app.current(); moveChat(true); showPane('chat'); deselect(); draw(); refresh(); } else { player.pause(); moveChat(false); draw(); app.show(livePane); }
+  document.body.dataset.mode = 'analysis';
+  moveChat(true); showPane('chat'); deselect(); draw();
+  app.toPlace(origin.place);
 }
+/** The one way back, for the button, Esc on a phone, the left bar and the recording that has just finished. */
+async function leave(pane = null) {
+  if (V.mode !== 'analysis') return;
+  const from = origin || { scope: app.S.conv, pane: 'chat', place: null }, same = from.scope === app.S.conv;
+  player.pause();
+  V.mode = 'live'; V.full = null; V.sheet = null; origin = null;
+  document.body.dataset.mode = 'live';
+  moveChat(false);
+  keep.set('fde-analysis', { ...keep.get('fde-analysis', {}), mode: 'live' });
+  $('msg').placeholder = app.T().msgPh;
+  draw(); app.show(pane || from.pane || 'chat');
+  if (same) app.toPlace(from.place); else if (!pane) await app.switchConversation(from.scope); // another thread was opened beside the meeting
+  window.dispatchEvent(new CustomEvent('fde:left'));
+}
+window.addEventListener('fde:leave', (e) => leave(e.detail?.back ? null : 'chat'));
+/** Open a meeting from the sources, the library or the end of a recording. */
+export function openMeeting(item) {
+  const key = item.source_id || item.recording_id;
+  goto({ view: 'conv', key, step: item.source_id ? 'props' : 'talk', prop: null, panel: 'ctx' });
+}
+export const isOpen = () => V.mode === 'analysis';
+export const backTo = () => origin;
+export const meetings = () => entries();
+export const openWaiting = () => A.home();
 
 // ---------- edits of the transcript and the questions, one after another ----------
 let editing = null;
@@ -576,13 +603,13 @@ function nextAfter(id, e) {
   return rest?.id || null;
 }
 async function decide(id, decision, extra = {}) {
-  const e = entry(), item = D.props.find((p) => p.id === id);
+  const was = V.prop, e = entry(), item = D.props.find((p) => p.id === id);
   const { results } = await req('proposals/decide', { decisions: [{ id, rev: item.rev, decision, ...extra }] });
   decided.set(id, { item: { ...item, title: extra.changes?.name || item.title, fields: { ...item.fields, ...extra.changes } }, decision, reason: extra.reason });
   for (const other of results[0].also || []) { const p = D.props.find((x) => x.id === other); if (p && !decided.has(other)) decided.set(other, { item: p, decision, reason: decision === 'reject' ? L().withProblem : undefined }); }
-  corrected.delete(id);
-  V.prop = nextAfter(id, e); V.form = null; V.hl = null;
-  toast(decision === 'approve' ? L().approved : L().rejected, 2600);
+  corrected.delete(id); typed.delete(id);
+  if (V.prop === was) { V.prop = nextAfter(id, e); V.form = null; V.hl = null; }
+  toast(`${decision === 'approve' ? L().approved : L().rejected}: ${title(item)}`.slice(0, 90), 7000, ...(item.item === 'link' ? [] : [L().undo, () => A.undo(id)]));
   await refresh();
 }
 async function transcribe(confirm) {
@@ -633,19 +660,19 @@ async function run(confirm) {
 }
 
 const A = {
-  mode: setMode,
+  allMeetings: () => { allMeetings = true; draw(); },
   home: () => goto({ view: 'home', panel: 'ctx' }),
   conv: (key) => { const e = entries().find((x) => x.key === key); goto({ view: 'conv', key, step: e && isSaved(e) ? 'props' : 'talk', prop: null, panel: 'ctx' }); },
   questions: () => goto({ view: entry() ? 'conv' : 'questions', step: 'questions', qfile: null, panel: 'ctx' }),
   step: (step) => { const same = V.prop; goto({ step, panel: 'ctx', prop: same }); },
   reload: () => { D.ready = false; D.error = null; draw(); refresh(); },
   settings: () => app.openSettings(),
-  panel: (k) => { if (V.sheet) { V.sheet = k; draw(); if (k === 'agent') app.scrollChat(); } else openPanel(k); },
+  panel: (k) => { if (V.sheet) { V.sheet = k; draw(); } else openPanel(k); },
   fold: () => { if (V.full) V.fullPanel = false; else V.panelOpen = false; draw(); },
   sheet: (k) => openPanel(k), closeSheet: () => { V.sheet = null; draw(); },
   fullMap: () => openFull('map'), closeFull,
   closeDlg: () => { V.dlg = null; draw(); },
-  newChat: () => $('newConvBtn').click(),
+  newChat: () => app.newThread(),
   play: (a) => { const [rid, ms] = a.split(':'), src = `${BASE}/api/analysis/recordings/${rid}/audio`, at = Number(ms) / 1000; if (!player.paused && player.dataset.at === a) { player.pause(); return; } if (!player.src.endsWith(src)) player.src = src; player.dataset.at = a; player.currentTime = at; player.play().catch(() => {}); },
   // recording
   upload: () => $('anFile').click(),
@@ -665,8 +692,8 @@ const A = {
   stop: () => act(async () => { V.stopping = true; try { await req('run/stop', {}); } catch (e) { V.stopping = false; throw e; } }),
   // proposals
   go: (n) => { const e = entry(), all = listed(e.sid), i = all.indexOf(pick(e)); V.prop = all[(i + Number(n) + all.length) % all.length].id; V.form = null; V.hl = null; draw(); sourceOfQuote().then(draw); },
-  form: (k) => { V.form = k || null; draw(); document.querySelector('.an-form .an-in')?.focus(); },
-  why: (w) => { const x = document.querySelector('[data-why]'); x.value = w; x.focus(); },
+  form: (k) => { if (!k) typed.delete(openProposal()?.id); V.form = k || null; draw(); document.querySelector('.an-form .an-in')?.focus(); },
+  why: (w) => { const x = document.querySelector('[data-why]'); x.value = w; keepTyped(x); x.focus(); },
   approve: (id) => act(() => decide(id, 'approve')),
   fixGo: (id) => {
     const item = D.props.find((p) => p.id === id), out = {};
@@ -681,7 +708,7 @@ const A = {
     act(() => decide(id, 'approve', { changes: out }));
   },
   reject: (id) => { const x = document.querySelector('.an-form [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(() => decide(id, 'reject', { reason })); },
-  undo: (id) => act(async () => { await req('proposals/decide', { decisions: [{ id, decision: 'reopen' }] }); decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); V.prop = id; toast(L().undone, 2600); await refresh(); if (V.dlg) await showDecisions(); }),
+  undo: (id) => act(async () => { await req('proposals/decide', { decisions: [{ id, decision: 'reopen' }] }); decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); if (openProposal() || V.step === 'props') { V.prop = id; V.form = null; } toast(L().undone, 2600); await refresh(); if (V.dlg) await showDecisions(); }),
   quote: (i) => { V.hl = quotesOf(openProposal())[i]; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); sourceOfQuote().then(draw); },
   inTalk: (i) => { V.hl = quotesOf(openProposal())[i]; openPanel('ctx'); sourceOfQuote().then(draw); },
   linkQuote: (id) => { V.hl = openProposal().links.find((l) => l.id === id).quote; openPanel('ctx'); sourceOfQuote().then(draw); },
@@ -724,7 +751,7 @@ document.addEventListener('submit', (e) => {
   if (v) act(async () => { $('nq').value = ''; await editQuestions([{ op: 'add', part: 'deepen', text: v }]); $('nq')?.focus(); });
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && V.mode === 'analysis') { if (V.dlg) A.closeDlg(); else if (V.sheet) A.closeSheet(); else if (V.ed) A.editSeg(''); }
+  if (e.key === 'Escape' && V.mode === 'analysis') { if (V.dlg) A.closeDlg(); else if (V.sheet) A.closeSheet(); else if (V.ed) A.editSeg(''); else if (V.form) A.form(''); }
   if (e.key === 'Enter' && e.target.dataset?.q) { e.preventDefault(); e.target.blur(); }
   if (e.key === 'Enter' && e.target.matches?.('.an-one [data-why]')) { e.preventDefault(); document.querySelector('[data-an="reject"]').click(); }
 });
@@ -734,6 +761,11 @@ document.addEventListener('focusout', (e) => {
   const v = plain(e.target.textContent), old = D.q.questions.find((q) => String(q.id) === id);
   if (old && v && v !== old.text) editQuestions([{ op: 'edit', id: old.id, text: v }]); else if (!v && old) e.target.textContent = old.text;
 });
+function keepTyped(x) {
+  const form = x.closest?.('.an-form'), id = form && openProposal()?.id;
+  if (id) typed.set(id, { ...typed.get(id), [x.dataset.f || 'why']: x.value });
+}
+document.addEventListener('input', (e) => { if (e.target.matches?.('.an-form [data-f], .an-form [data-why]')) keepTyped(e.target); });
 document.addEventListener('change', (e) => {
   const x = e.target, d = x.dataset;
   if (d.assign) editDraft([{ op: 'assign', ids: [d.assign], speaker: x.value }]);
@@ -754,13 +786,14 @@ async function upload(file) {
 }
 
 let soon;
-const later = () => { if (V.mode !== 'analysis') return; clearTimeout(soon); soon = setTimeout(refresh, 150); };
+const later = () => { clearTimeout(soon); soon = setTimeout(refresh, 150); };
 function listen(es) {
   if (!es) return;
   const on = (name, fn) => es.addEventListener(name, (e) => { try { fn(JSON.parse(e.data)); } catch { fn(null); } });
   ['analysis_changed', 'stage', 'chat_done', 'recording'].forEach((n) => on(n, later));
   on('analysis_run', (r) => { if (!D.ov || !r) return; const was = D.ov.run?.status; D.ov.run = r; D.run[r.source_id] = r; if (r.status !== 'running') V.stopping = false; if (was !== r.status || r.status !== 'running') later(); else draw(); });
   on('map', () => { mapVersion += 1; draw(); later(); });
+  on('library', later);
   ['conversations', 'settings', 'agent'].forEach((n) => on(n, () => setTimeout(draw)));
   es.addEventListener('open', () => { D.src = {}; later(); });
 }
@@ -768,14 +801,9 @@ window.addEventListener('fde:stream', (e) => listen(e.detail));
 
 // ---------- start: the parts of the page this mode needs ----------
 function build() {
-  const icon = { live: '<circle cx="12" cy="12" r="3.2" fill="currentColor"/><path d="M6.5 6.5a8 8 0 0 0 0 11M17.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', analysis: '<path d="m4 12.5 5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' };
-  const seg = `<div class="an-seg" role="group">${['live', 'analysis'].map((m) => `<button type="button" data-an="mode" data-a="${m}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">${icon[m]}</svg><span></span></button>`).join('')}</div>`;
   const el = (html) => { const x = document.createElement('template'); x.innerHTML = html; return x.content; };
-  document.querySelector('.side-brand').after(el(seg));
-  document.querySelector('.mobile-bar').append(el(seg));
-  document.querySelector('.side-divider').after(el('<div class="an-nav" id="anNav"></div>'));
   document.querySelector('section.work').prepend(el('<div class="an-back" id="anBack"></div>'));
-  $('live').before(el('<section class="an-main" id="anMain"></section>'));
+  $('mid').append(el('<section class="an-main" id="anMain"></section>'));
   $('live').after(el(`<aside class="an-panel" id="anPanel"><div class="an-strip" id="anStrip"></div><div class="an-tabs" id="anTabs"></div><div class="an-tabc" id="anCtx"></div>
     <div class="an-tabc" id="anChat" hidden><div class="an-threads" id="anThreads"></div><div class="an-sees" id="anSees"></div></div>
     <div class="an-tabc an-mapbox" id="anMap" hidden><iframe id="anMapFrame" title="Map" sandbox="allow-scripts" hidden></iframe><div class="an-mapfoot"><div id="anMapText"></div><div id="anMapGo"></div></div></div></aside>`));
@@ -786,4 +814,5 @@ draw();
 listen(app.activeEs);
 new MutationObserver(() => { $('msg').dataset.ph = $('msg').placeholder; draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 new MutationObserver(() => draw()).observe($('convList'), { childList: true });
-if (saved.mode === 'analysis') setMode('analysis');
+if (saved.mode === 'analysis') { enter(); origin = { scope: app.S.conv, pane: 'chat', place: null }; }
+refresh();

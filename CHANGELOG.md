@@ -6,7 +6,10 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Added
 
-- Analysis mode of the live screen, next to Live: upload or pick a recording, transcribe it, correct speakers and text, save, run the agent, decide on one proposal at a time with its quote beside it, read the debrief and edit the questions for the next conversation. The agent chat and the map stay beside the open proposal: the agent knows which one is open and can correct it, the map shows where it lands and opens whole with one click. Works on a phone, in Polish and English.
+- Client sources: one list of meetings, map sources, files, notes and links, with search, preview and favourites. Each thread with the agent has its own attached sources, and the agent answers from them. Files that only lie in the client folder wait in one folded group.
+- A recording belongs to the thread it was started from, also when it ends while another one is open, after a lost connection or a restart.
+- Light and dark theme can be chosen on the screen. A message you have not sent is kept for its thread.
+- Analysis of a meeting in the live screen: upload or pick a recording, transcribe it, correct speakers and text, save, run the agent, decide on one proposal at a time with its quote beside it, read the debrief and edit the questions for the next conversation. The agent chat and the map stay beside the open proposal: the agent knows which one is open and can correct it, the map shows where it lands and opens whole with one click. Works on a phone, in Polish and English.
 - Backend of the analysis mode (`/api/analysis/`): the work after a conversation without a terminal. Transcription with speaker separation that never pays twice for one recording without confirmation, corrections and removed fragments before saving, consent, an agent run limited to graph tools with progress and stop, decisions on proposals with the quote and its place, debrief, question editing and a list of what waits for a decision.
 - Question files without a date in the name (`questions/<who>.md`) count as the next conversation. They get the date when the day is known or the conversation is saved.
 - An agent's change to a reviewed node keeps the previous values (`previous_version`), so rejecting the change brings them back. Links have their own review: `Graph.link_node(review=...)` and `Graph.review_link`.
@@ -20,6 +23,8 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Fixed
 
+- Clearing the live transcript no longer deletes recordings' transcripts and consents. It puts the transcript away from the screen and can be undone.
+- A message to the agent carries the text, the thread, its sources and the open proposal from the moment of sending. Switching the thread or typing on during a slow connection no longer changes it, and a message that did not go out comes back to its thread.
 - A call recording no longer starts silently with the microphone only: if the call audio is missing, the screen says why and does not record. During a recording the status shows when the call side is silent.
 - Words from the speakers picked up by the microphone are removed from the microphone track.
 - A recording saved as a source under a different date than its file name no longer keeps the stage at "after visit".
@@ -27,6 +32,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Changed
 
+- The Live / Analysis switch is gone: the live view appears with a recording, and an analysis opens from its meeting and returns to the same place in the thread.
 - "Record" on the live screen first asks whether the other person agreed to be recorded. The recording starts only after you confirm, and the consent is saved with the time. Until now the screen noted the consent by itself.
 - Live questions: at most two on screen, the most important one highlighted, and none when nothing is worth asking. Each grows out of a quote from the other person and does not repeat earlier ones, while a new matter brings a new question up to the end of the call; older questions move to a folded list. The analysis also gets a running summary of the whole call and your recent chat messages, and no longer tells you how to run the conversation unless the goal asks for it.
 - New demo video (1:59) and GIF at the top of the README: https://www.youtube.com/watch?v=hBcfSjxa1Dg. The README also says which voices in it are AI-generated.

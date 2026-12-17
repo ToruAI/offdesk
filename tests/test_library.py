@@ -175,11 +175,12 @@ class ListTests(Case):
 
     def test_recording_goes_to_a_known_thread_or_does_not_start(self):
         for scope in ('conv-gone', 'map', '', '../x'):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ApiError) as e:
                 self.app.start_recording(True, '', scope)
+            self.assertEqual(e.exception.code, 'thread_gone')
         self.assertEqual((self.app.recording, list((self.client / 'raw' / 'live').glob('2*'))), (None, []))
         self.serve()
-        self.assertEqual(self.post('/api/recording/start', consent=True, scope='conv-gone')[0], 400)
+        self.assertEqual(self.post('/api/recording/start', consent=True, scope='conv-gone')[0], 409)
         self.assertEqual(self.post('/api/recording/start', consent=True)[1]['scope'], 'main')  # a page from before this version
 
     def test_recording_nobody_closed_is_found_after_a_restart(self):

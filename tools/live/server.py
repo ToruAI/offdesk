@@ -772,7 +772,7 @@ class Live:
         if not consent:
             raise ValueError('Participant consent is required before recording.')
         if not is_chat_scope(scope) or not self.conversation(scope):
-            raise ValueError('The thread this recording was started from does not exist any more.')
+            raise ApiError(409, 'thread_gone', 'The thread this recording was started from does not exist any more.')
         with self.lock:
             stamp = datetime.now().strftime('%Y-%m-%d-%H%M')
             n = 2
@@ -1136,6 +1136,8 @@ class Live:
                 self.chat_procs.pop(scope, None)
             raise
         entry = {'role': 'user', 'text': text, 'at': now_iso(), 'scope': scope}
+        if context.get('msg_id'):
+            entry['msg_id'] = context['msg_id']
         if context.get('materials'):
             entry['sources'] = [{'ref': m['ref'], 'title': m['title'], 'kind': m['kind']} for m in context['materials']]
         self.append_jsonl(self.scope_file(scope, 'chat'), entry)
@@ -1484,6 +1486,7 @@ class Live:
                 'language': self.lang, 'settings': self.get_settings(),
                 'stage': st, 'suggested_questions': self.suggested_questions(st),
                 'suggested_prompts': self.suggested_prompts(st),
+                'fresh': not any(self.live.glob('*-chat*.jsonl')) and not self.transcript_file() and not self.library.dir.exists(),
                 'tabs': self.tabs(), 'conversations': self.conversations(),
                 'chat': self.chat_log(), 'cards': self.cards(), 'copilot': self.copilot.state(),
                 'recording': self.recording, 'transcript': {'stamp': tf.stem if tf else None, 'spans': self.spans(tf)},

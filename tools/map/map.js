@@ -36,6 +36,9 @@
   arrows.forEach((a, id) => everyEdge.push({ s: a.from, t: a.to, r: 'ARROW', label: byId.get(id).name, id }));
   const everLinked = new Set(everyEdge.flatMap((e) => [e.s, e.t]));
   const loose = all.filter((n) => !everLinked.has(n.id));
+  // The live screen passes the theme chosen there (#theme=dark); on its own the page follows the system.
+  const setTheme = (t) => { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; };
+  setTheme(new URLSearchParams(location.hash.slice(1)).get('theme'));
   // The analysis mode opens the map with #around=<id>: only this node and what it touches, or #around=<id,id>: the two ends of a link.
   const around = (new URLSearchParams(location.hash.slice(1)).get('around') || '').split(',').filter((id) => drawn.has(id));
   const near = new Set(around);
@@ -946,7 +949,9 @@
   }
   stage.addEventListener('pointerdown', () => { wanted = null; });
   window.addEventListener('message', (ev) => {
-    if (ev.source === window.parent && window.parent !== window && ev.data?.fde === 'focus') focusOn(String(ev.data.id));
+    if (ev.source !== window.parent || window.parent === window) return;
+    if (ev.data?.fde === 'focus') focusOn(String(ev.data.id));
+    if (ev.data?.fde === 'theme') setTheme(ev.data.theme);
   });
 
   renderLegend();

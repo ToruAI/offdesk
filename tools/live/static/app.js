@@ -5,6 +5,7 @@ import { startStt } from './stt.js';
 import { COPILOT_I18N, createCopilot } from './copilot.js';
 import { startBuffer, resumePending, untilSent, keepAwake, canRecordCalls, audioMime } from './audio-buffer.js';
 import { HOSTED_I18N } from './hosted-i18n.js';
+import { UX_I18N } from './ux-i18n.js';
 
 const BASE = document.documentElement.dataset.base || ''; // '/c/<folder>' under `offdesk serve` (hosted.js), empty locally
 let TOKEN = document.querySelector('meta[name="fde-token"]').content;
@@ -163,7 +164,7 @@ const I18N = {
   },
 };
 
-for (const l of Object.keys(I18N)) Object.assign(I18N[l], COPILOT_I18N[l], HOSTED_I18N[l]);
+for (const l of Object.keys(I18N)) Object.assign(I18N[l], COPILOT_I18N[l], HOSTED_I18N[l], UX_I18N[l]);
 
 const S = {
   lang: 'en', settings: null, stage: null, suggestions: [], prompts: [], qIdx: 0, qFilter: 'all', cards: new Map(), tabs: [],
@@ -173,6 +174,9 @@ const S = {
 };
 const T = () => I18N[S.lang] || I18N.en;
 let pending = null;
+// What the other parts of the page add to a message at the moment of sending: the attached sources of a thread (ux-library.js)
+// and the open meeting and proposal (analysis.js). Both are read synchronously, with the text.
+const hooks = { sources: () => undefined, context: () => null };
 const isChatScope = (sc) => sc === 'main' || String(sc || '').startsWith('conv-');
 
 async function refreshToken() {
@@ -198,13 +202,23 @@ async function api(path, body, method = 'POST', _retried = false) {
     return api(path, body, method, true);
   }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(d.error || `HTTP ${r.status}`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(T().errors[d.code] || d.error || `HTTP ${r.status}`), { status: r.status, code: d.code });
+  return d;
+}
+/** A file as the request body; the same way back as api(). */
+async function upload(path, file) {
+  const send = () => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-FDE-Token': TOKEN }, body: file });
+  let r = await send();
+  if (r.status === 403 && await refreshToken()) r = await send();
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(T().errors[d.code] || d.error || `HTTP ${r.status}`), { status: r.status, code: d.code });
   return d;
 }
 
 let toastTimer;
-function toast(text, ms = 4000) {
+function toast(text, ms = 4000, label = '', action = null) {
   const t = $('toast'); t.textContent = text; t.hidden = false;
+  if (label) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', () => { t.hidden = true; action(); }); t.append(b); }
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 const hhmm = (iso) => (iso ? String(iso).slice(11, 16) : '');
@@ -249,6 +263,7 @@ function applyLang() {
   $('clearTranscript').title = L.clearTrans;
   $('clearTranscript').setAttribute('aria-label', L.clearTrans);
   $('liveFoot').innerHTML = L.liveFoot;
+  $('audioMode').parentElement.title = L.audioPick;
   $('palInput').placeholder = L.palPh;
   $('palFoot').textContent = L.palFoot;
   $('setTitle').textContent = L.settings;
@@ -331,6 +346,8 @@ const visibleText = (t) => String(t || '').replace(/```fde-question\s*\n([\s\S]*
 function show(p, auto = false) { // the analysis mode may answer instead: it keeps its own view in the middle
   if (!window.dispatchEvent(new CustomEvent('fde:show', { cancelable: true, detail: { pane: p, auto } }))) return;
   document.body.classList.remove('mobile-trans');
+  const was = current();
+  if (was === 'chat' && p !== 'chat') S.chatAt = { scope: S.conv, place: chatPlace() };
   document.querySelectorAll('.ttab[data-p]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.p === p)));
   document.querySelectorAll('.pane[data-pane]').forEach((x) => { x.hidden = x.dataset.pane !== p; });
   $('form').hidden = p !== 'chat';
@@ -339,13 +356,16 @@ function show(p, auto = false) { // the analysis mode may answer instead: it kee
   $('navBurger')?.setAttribute('aria-expanded', 'false');
   if (p === 'map' && $('mapFrame').src === 'about:blank') reloadMap();
   syncLive();
-  if (p === 'chat') scrollChat();
+  if (p === 'chat' && was !== 'chat') toPlace(S.chatAt?.scope === S.conv ? S.chatAt.place : null);
+  window.dispatchEvent(new CustomEvent('fde:shown'));
 }
 $('tabs').addEventListener('click', (e) => {
   const x = e.target.closest('.x'), t = e.target.closest('.ttab[data-p]');
   if (x && t) { e.stopPropagation(); closeTab(t.dataset.p.slice(2)); return; }
-  if (t) show(t.dataset.p);
+  if (t) { if (t.dataset.p === 'chat') leaveMeeting(); show(t.dataset.p); }
 });
+/** Back from the analysis of a meeting to the thread; analysis.js answers. */
+function leaveMeeting() { window.dispatchEvent(new CustomEvent('fde:leave')); }
 $('mobileTransBtn')?.addEventListener('click', () => {
   document.body.classList.toggle('mobile-trans');
   document.body.classList.remove('nav-open');
@@ -390,10 +410,12 @@ document.addEventListener('click', (e) => {
 
 let palItems = [], palSel = 0;
 const fold = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+const palMore = []; // functions that add meetings and sources (ux-shell.js): {p, t, k, go}
 function palRender() {
   const L = T(), q = fold($('palInput').value.trim());
   const all = [
-    ...S.conversations.map((c) => ({ p: `c:${c.id}`, t: c.id === 'main' && c.title === 'Rozmowa główna' ? L.mainConv : c.title, k: L.palKinds.conv })),
+    ...S.conversations.map((c) => ({ p: `c:${c.id}`, t: displayConvTitle(c), k: L.palKinds.conv })),
+    ...palMore.flatMap((f) => f()),
     { p: 'map', t: L.tab_map, k: L.palKinds.work },
     ...S.tabs.map((t) => ({ p: `t:${t.name}`, t: t.title, k: L.palKinds.view })),
   ];
@@ -408,7 +430,8 @@ function palOpen() { $('palette').hidden = false; $('palInput').value = ''; palS
 function palClose() { $('palette').hidden = true; }
 function palGo(i) {
   const x = palItems[i]; if (!x) return; palClose();
-  if (x.p.startsWith('c:')) { show('chat'); switchConversation(x.p.slice(2)); }
+  if (x.go) x.go();
+  else if (x.p.startsWith('c:')) { leaveMeeting(); show('chat'); switchConversation(x.p.slice(2)); }
   else if (x.p.startsWith('t:')) reopenTab(x.p.slice(2));
   else show(x.p);
 }
@@ -423,7 +446,7 @@ $('palInput').addEventListener('keydown', (e) => {
 $('palList').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) palGo(Number(li.dataset.i)); });
 $('palette').addEventListener('click', (e) => { if (e.target === $('palette')) palClose(); });
 document.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('palette').hidden) palOpen(); else palClose(); }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); if ($('palette').hidden) palOpen(); else palClose(); }
   if (e.key === 'Escape' && !$('consentModal').hidden) closeConsent();
   if (e.key === 'Escape' && !$('answerModal').hidden) closeAnswerModal();
   if (e.key === 'Escape' && !$('settingsModal').hidden) closeSettings();
@@ -485,8 +508,10 @@ class SideChat {
     box.querySelector('[data-act="hide"]').addEventListener('click', () => setOpen(false));
     box.querySelector('[data-act="stop"]').addEventListener('click', () => api('/api/chat/stop', { scope }).catch((e) => toast(e.message)));
     box.querySelector('form').addEventListener('submit', (e) => {
-      e.preventDefault(); const v = this.ta.value.trim(); if (!v || this.busy) return; this.ta.value = '';
-      this.load().then(() => api('/api/chat', { text: v, scope })).catch((err) => toast(err.message));
+      e.preventDefault(); const v = this.ta.value.trim(); if (!v || this.busy) return;
+      const message = { text: v, scope, msg_id: crypto.randomUUID() };
+      this.ta.value = ''; this.setBusy(true);
+      this.load().then(() => api('/api/chat', message)).catch((err) => { this.setBusy(false); this.ta.value = [v, this.ta.value].filter(Boolean).join('\n'); toast(err.message); });
     });
     this.ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); box.querySelector('form').requestSubmit(); } });
     if (open) this.load();
@@ -514,8 +539,8 @@ window.addEventListener('message', async (ev) => {
   if (ev.source !== $('mapFrame').contentWindow || !d || typeof d !== 'object') return;
   if (d.fde === 'ask' && d.text) {
     show('chat');
-    $('msg').value = String(d.text);
-    $('msg').focus();
+    $('msg').value = [$('msg').value.trimEnd(), String(d.text)].filter(Boolean).join('\n'); // what was being written stays
+    saveDraft(); $('msg').focus();
     return;
   }
   if (d.fde === 'link') {
@@ -524,7 +549,8 @@ window.addEventListener('message', async (ev) => {
     catch (e) { reply({ ok: false, error: e.message }); toast(e.message); }
   }
 });
-function reloadMap() { $('mapFrame').src = `${BASE}/view/index.html?v=${Date.now()}`; }
+const mapTheme = () => (document.documentElement.dataset.theme ? `theme=${document.documentElement.dataset.theme}` : '');
+function reloadMap() { $('mapFrame').src = `${BASE}/view/index.html?v=${Date.now()}#${mapTheme()}`; }
 
 // ---------- conversations sidebar ----------
 function activeConvObj() {
@@ -612,28 +638,46 @@ $('convList').addEventListener('click', async (e) => {
     return;
   }
   const item = e.target.closest('[data-cid]');
-  if (item && !item.querySelector('.c-inline')) { show('chat'); await switchConversation(item.dataset.cid); }
+  if (item && !item.querySelector('.c-inline')) { leaveMeeting(); show('chat'); await switchConversation(item.dataset.cid); }
 });
 $('convList').addEventListener('dblclick', (e) => {
   const item = e.target.closest('[data-cid]');
   if (item && !e.target.closest('.c-acts') && !item.querySelector('.c-inline')) startInlineRename(item.dataset.cid);
 });
+// ---------- a message being written belongs to its thread ----------
+const drafts = store.get('fde-drafts', {});
+function setDraft(scope, text) {
+  if (text) drafts[scope] = text; else delete drafts[scope];
+  store.set('fde-drafts', drafts);
+}
+function saveDraft() { setDraft(S.conv, $('msg').value); }
+$('msg').addEventListener('input', saveDraft);
+
 async function switchConversation(id) {
   if (!id) return;
-  S.conv = id; store.set('fde-active-conv', id);
+  if (id !== S.conv) {
+    saveDraft(); places.set(S.conv, chatPlace());
+    S.conv = id; store.set('fde-active-conv', id);
+    $('msg').value = drafts[id] || '';
+    chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove()); // never the old thread under the new name
+    pending = null; setBusy(outbox.has(id)); syncWelcome();
+  }
   renderConversations();
-  try { const d = await fetch(`/api/chat?scope=${encodeURIComponent(id)}`).then((r) => r.json()); renderMainChat(d.chat || [], d.busy); }
-  catch (e) { toast(e.message); }
+  window.dispatchEvent(new CustomEvent('fde:thread'));
+  try {
+    const d = await fetch(`/api/chat?scope=${encodeURIComponent(id)}`).then((r) => r.json());
+    if (S.conv === id) renderMainChat(d.chat || [], d.busy, places.get(id)); // a slow answer about a thread left in the meantime
+  } catch (e) { toast(e.message); }
 }
-$('newConvBtn').addEventListener('click', async () => {
-  show('chat');
+async function newThread() {
   try {
     const created = await api('/api/conversations', {});
     if (!S.conversations.some((c) => c.id === created.id)) S.conversations.push(created);
     await switchConversation(created.id);
     $('msg').focus();
   } catch (err) { toast(err.message); }
-});
+}
+$('newConvBtn').addEventListener('click', () => { leaveMeeting(); show('chat'); newThread(); });
 
 // ---------- Settings modal ----------
 let modalLang = 'en';
@@ -747,27 +791,33 @@ let qVisible = [];
 let activeAnswerQ = null;
 let ansDict = null;
 
-function setQBarCollapsed(v) {
+// Between conversations the visit plan waits on one line; during a conversation the questions are open. Each is remembered apart.
+const inCall = () => copilot.live().length > 0 || !!S.recording;
+function foldQuestions() {
+  const v = inCall() ? store.get('fde-qbar-collapsed', false) : !store.get('fde-plan-open', false);
   $('qBar').classList.toggle('collapsed', v);
   $('qToggle').setAttribute('aria-expanded', String(!v));
-  store.set('fde-qbar-collapsed', v);
 }
-setQBarCollapsed(store.get('fde-qbar-collapsed', false));
-$('qToggle').addEventListener('click', () => setQBarCollapsed(!$('qBar').classList.contains('collapsed')));
+$('qToggle').addEventListener('click', () => {
+  const folded = $('qBar').classList.contains('collapsed');
+  if (inCall()) store.set('fde-qbar-collapsed', !folded); else store.set('fde-plan-open', folded);
+  foldQuestions();
+});
 
 function renderLiveQuestions(list) {
   if (Array.isArray(list)) S.suggestions = list;
   const L = T();
-  const liveQs = copilot.live(), inCall = liveQs.length > 0 || !!S.recording;
+  const liveQs = copilot.live(), during = inCall();
+  foldQuestions();
   // during a call only the current questions are shown; the visit plan waits in the folded list
-  qQueue = inCall ? liveQs : [...S.suggestions];
+  qQueue = during ? liveQs : [...S.suggestions];
   const bar = $('qBar');
   const pageSize = 2;
   const maxStart = Math.max(0, qQueue.length - 1);
   if (S.qIdx > maxStart) S.qIdx = 0;
   const page = qQueue.slice(S.qIdx, S.qIdx + pageSize);
   qVisible = page;
-  copilot.renderMore(inCall ? page : S.suggestions);
+  copilot.renderMore(during ? page : S.suggestions);
   bar.hidden = !qQueue.length && !S.recording && !$('qMore').children.length;
   if (bar.hidden) return;
 
@@ -923,18 +973,43 @@ $('ansJustClose').addEventListener('click', async () => {
 });
 $('answerForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const cur = activeAnswerQ; if (!cur) return;
+  const cur = activeAnswerQ; if (!cur || $('submitAnswer').disabled) return;
+  const message = compose(''); // the thread and its sources now, not after the dictation ends
+  $('submitAnswer').disabled = true;
   await stopAnsDictation();
   const answer = $('ansText').value.trim();
   closeAnswerModal();
+  $('submitAnswer').disabled = false;
   try {
-    await api('/api/questions/answer', { question: cur.text, answer, card_id: cur.cardId || null, scope: S.conv, send_to_chat: !!answer });
-  } catch (err) { toast(err.message); }
+    await api('/api/questions/answer', { ...message, text: undefined, question: cur.text, answer, card_id: cur.cardId || null, send_to_chat: !!answer });
+  } catch (err) { if (answer) giveBack(message.scope, `${cur.text}\n${answer}`); toast(err.message, 6000); }
 });
 
 const chat = $('chat');
-function scrollChat() { const p = $('chatScroll') || chat.parentElement; p.scrollTop = p.scrollHeight; }
-function add(node) { chat.appendChild(node); syncWelcome(); scrollChat(); return node; }
+function scrollChat() { const p = $('chatScroll'); p.scrollTop = p.scrollHeight; }
+/** Run a change of the chat and follow it only when the reader was at the bottom already. */
+function follow(fn) {
+  const p = $('chatScroll'), stuck = p.scrollHeight - p.scrollTop - p.clientHeight < 48, out = fn();
+  if (stuck) scrollChat();
+  return out;
+}
+function add(node) { return follow(() => { chat.appendChild(node); syncWelcome(); return node; }); }
+// Where the reader is: the first visible message and how far into it. It survives another width (the analysis panel) and a redraw.
+const places = new Map();
+function chatPlace() {
+  const p = $('chatScroll');
+  if (p.scrollHeight - p.scrollTop - p.clientHeight < 48) return null;
+  const top = p.getBoundingClientRect().top, items = [...chat.querySelectorAll('.msg, .card')], i = items.findIndex((x) => x.getBoundingClientRect().bottom > top);
+  if (i < 0) return null;
+  const r = items[i].getBoundingClientRect();
+  return { i, part: (top - r.top) / Math.max(1, r.height) };
+}
+function toPlace(place) {
+  const item = place && chat.querySelectorAll('.msg, .card')[place.i];
+  if (!item) { scrollChat(); return; }
+  const p = $('chatScroll'), r = item.getBoundingClientRect();
+  p.scrollTop += r.top - p.getBoundingClientRect().top + place.part * r.height;
+}
 function el(cls, html) { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; }
 
 function prettyToolName(name) {
@@ -962,17 +1037,19 @@ function buildThinkEl({ live = false, steps = [], thinking = '', seconds = null,
 
 // questions from the analysis live only above the chat; the stream keeps notes
 const inStream = (c) => c.source !== 'chat' && c.kind === 'note';
-function renderMainChat(messages, busy) {
+function renderMainChat(messages, busy, place = null) {
   chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove());
   const items = [...messages.map((m) => ({ at: m.at, m }))];
   if (S.conv === 'main') for (const c of S.cards.values()) if (inStream(c)) items.push({ at: c.at, c });
   items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   for (const it of items) { if (it.c) add(cardEl(it.c)); else if (it.m.role === 'user') userMsg(it.m); else agentMsg(it.m); }
-  pending = null; setBusy(false); if (busy) startPending();
-  syncWelcome();
-  requestAnimationFrame(scrollChat);
+  pending = null; setBusy(false);
+  const waiting = outbox.get(S.conv); // sent, but the server has not answered yet
+  if (waiting && !messages.some((m) => m.msg_id === waiting.msg_id)) { userMsg(waiting); startPending(waiting.msg_id); } else if (busy || waiting) startPending();
+  syncWelcome(); toPlace(place);
+  window.dispatchEvent(new CustomEvent('fde:chat'));
 }
-function userMsg(entry) { const d = el('msg me', '<div class="bubble"></div>'); d.querySelector('.bubble').textContent = entry.text; return add(d); }
+function userMsg(entry) { const d = el('msg me', '<div class="bubble"></div>'); if (entry.msg_id) d.dataset.mid = entry.msg_id; d.querySelector('.bubble').textContent = entry.text; return add(d); }
 function agentMsg(entry, keepOpen = false) {
   const parts = entry.parts || [{ text: entry.text }, ...(entry.cards || []).map((card) => ({ card }))];
   const hasTrace = (entry.steps && entry.steps.length) || entry.thinking;
@@ -994,7 +1071,6 @@ function agentMsg(entry, keepOpen = false) {
   if (entry.error) last.appendChild(el('err', esc(entry.error)));
   const bits = [hhmm(entry.at), entry.backend || '', entry.cost != null ? T().costLabel(entry.cost) : ''].filter(Boolean);
   if (bits.length && (entry.cost != null || entry.backend === 'agy')) last.appendChild(el('foot', esc(bits.join(' · '))));
-  scrollChat();
 }
 function cardEl(c) { const d = el(`card ${c.kind}`, ''); d.dataset.id = c.id; fillCard(d, c); return d; }
 function fillCard(d, c) {
@@ -1022,11 +1098,11 @@ function upsertCard(c) {
   if (!existing.length && inStream(c) && S.conv === 'main') add(cardEl(c));
   renderLiveQuestions();
 }
-function startPending() {
+function startPending(mid = null) {
   const d = add(el('msg agent', '<div class="text"></div>'));
   const thinkEl = buildThinkEl({ live: true, steps: [], thinking: '', open: false });
   d.prepend(thinkEl);
-  pending = { el: d, thinkEl, text: '', thinking: '', steps: [] };
+  pending = { el: d, thinkEl, text: '', thinking: '', steps: [], mid };
   setBusy(true);
 }
 function updatePendingThink() {
@@ -1045,46 +1121,55 @@ function updatePendingThink() {
   }
 }
 function setBusy(b) { S.busy = b; $('send').disabled = b; $('stop').hidden = !b; $('hint').textContent = b ? T().hintBusy : T().hintIdle; }
-async function sendChat(text, auto = false) {
-  text = String(text || '').trim(); if (!text || S.busy) return;
-  show('chat');
-  ensureEvents();
-  const targetScope = S.conv;
-  const optUser = userMsg({ text });
-  startPending();
-  pending.optimistic = true;
-  pending.userText = text;
-  pending.optUserEl = optUser;
-  pending.scope = targetScope;
-  if (!auto) { const pane = $('chatScroll').parentElement; pane.scrollTop = pane.scrollHeight; } // on a phone the chat is below the questions
-  try {
-    const res = await api('/api/chat', { text, auto, scope: targetScope });
-    if (res && res.started === false && pending && pending.optimistic) {
-      pending.optUserEl?.remove();
-      pending.el.remove();
-      pending = null;
-      setBusy(false);
-      syncWelcome();
-    }
-  } catch (e) {
-    if (pending && pending.optimistic) {
-      pending.optUserEl?.remove();
-      pending.el.remove();
-      pending = null;
-      setBusy(false);
-      syncWelcome();
-    }
-    toast(e.message);
-  }
+const outbox = new Map(); // scope -> the message on its way; one thread sends one message at a time
+/** Everything one message carries, read once at the click. Nothing that happens later on the screen can change it. */
+function compose(text) {
+  const scope = S.conv;
+  return Object.freeze({ text, scope, sources: hooks.sources(scope), context: hooks.context(scope) || undefined, msg_id: crypto.randomUUID() });
 }
+/** A message that did not go out returns to its own thread, also when another one is open now. */
+function giveBack(scope, text) {
+  const rest = scope === S.conv ? $('msg').value : drafts[scope] || '', all = [text, rest.trim() ? rest : ''].filter(Boolean).join('\n');
+  setDraft(scope, all);
+  if (scope === S.conv) $('msg').value = all;
+}
+async function sendChat(text, auto = false) {
+  text = String(text || '').trim(); if (!text || S.busy || outbox.has(S.conv)) return false;
+  const message = compose(text);
+  outbox.set(message.scope, message);
+  if (!inMeeting()) show('chat');
+  ensureEvents();
+  userMsg(message); startPending(message.msg_id); scrollChat();
+  if (!auto) { const pane = $('chatScroll').parentElement; pane.scrollTop = pane.scrollHeight; } // on a phone the chat is below the questions
+  const drop = () => {
+    if (S.conv !== message.scope || pending?.mid !== message.msg_id) return;
+    chat.querySelector(`[data-mid="${message.msg_id}"]`)?.remove();
+    pending.el.remove(); pending = null; setBusy(false); syncWelcome();
+  };
+  try {
+    const res = await api('/api/chat', { ...message, auto });
+    outbox.delete(message.scope);
+    if (res && res.started === false && !res.duplicate) drop();
+  } catch (e) {
+    outbox.delete(message.scope);
+    drop();
+    if (!auto) giveBack(message.scope, text);
+    const elsewhere = message.scope !== S.conv && S.conversations.find((c) => c.id === message.scope);
+    if (elsewhere) toast(`${T().notSent(displayConvTitle(elsewhere))} ${e.message}`, 9000, T().openThread, () => { leaveMeeting(); show('chat'); switchConversation(message.scope); });
+    else toast(e.message, 7000);
+  }
+  return true;
+}
+const inMeeting = () => document.body.dataset.mode === 'analysis';
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const v = $('msg').value; if (!v.trim()) return;
   if (S.busy) { // "check X" does not wait for the agent
-    if (copilot.isCheck(v) && await copilot.checkNow(v).catch((err) => toast(err.message)) && $('msg').value === v) $('msg').value = '';
+    if (copilot.isCheck(v) && await copilot.checkNow(v).catch((err) => toast(err.message)) && $('msg').value === v) { $('msg').value = ''; saveDraft(); }
     return;
   }
-  $('msg').value = ''; sendChat(v);
+  if (outbox.has(S.conv)) return;
+  $('msg').value = ''; saveDraft(); sendChat(v);
 });
 $('msg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } });
 $('stop').addEventListener('click', () => api('/api/chat/stop', { scope: S.conv }).catch((e) => toast(e.message)));
@@ -1098,20 +1183,22 @@ function syncClearTranscriptBtn() {
   btn.hidden = !hasLines && !S.transcriptStamp;
   btn.disabled = !!local || !!S.recording;
 }
+const atTail = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 40; // only then new lines move the list
 function addSpans(spans) {
   const box = $('lines');
+  const tail = atTail(box);
   box.querySelector('.empty')?.remove();
   const partial = box.querySelector('.line.partial');
   for (const s of spans) box.insertBefore(lineEl(mmss(s.t0), s.text, false), partial);
-  box.scrollTop = box.scrollHeight;
+  if (tail) box.scrollTop = box.scrollHeight;
   syncClearTranscriptBtn();
 }
 function showPartial(text) {
-  const box = $('lines');
+  const box = $('lines'), tail = atTail(box);
   let p = box.querySelector('.line.partial');
   if (!text) { p?.remove(); return; }
   if (!p) { p = lineEl('…', '', true); box.appendChild(p); }
-  p.querySelector('span').textContent = text; box.scrollTop = box.scrollHeight;
+  p.querySelector('span').textContent = text; if (tail) box.scrollTop = box.scrollHeight;
 }
 function emptyTranscript() {
   $('lines').innerHTML = `<p class="empty">${esc(T().liveEmpty)}</p>`;
@@ -1119,21 +1206,24 @@ function emptyTranscript() {
 }
 $('clearTranscript').addEventListener('click', async () => {
   if (local || S.recording) return;
-  if (!confirm(T().confirmClearTrans)) return;
   try {
     await api('/api/transcript/clear', {});
-    S.transcriptStamp = null;
-    $('clock').textContent = '00:00:00';
-    emptyTranscript();
+    toast(T().transHidden, 7000, T().undoLabel, () => api('/api/transcript/clear', { undo: true }).catch((e) => toast(e.message)));
   } catch (err) { toast(err.message); }
 });
+function showTranscript(t) { // nothing is deleted: the server keeps the file, the screen shows it or not
+  S.transcriptStamp = t?.stamp || null;
+  $('clock').textContent = '00:00:00';
+  $('lines').innerHTML = '';
+  if (t?.spans?.length) addSpans(t.spans); else emptyTranscript();
+}
 function sttState(s) {
   const el2 = $('sttStatus'); el2.textContent = T().sttMap[s.status] || s.status;
   el2.className = s.status === 'live' ? 'live-on' : s.status === 'failed' ? 'bad' : '';
   el2.title = s.error || ''; if (s.status === 'failed' && s.error) toast(s.error, 8000);
 }
 
-let local = null;
+let local = null, recScope = 'main';
 function setLive(hidden) { document.body.classList.toggle('live-hidden', hidden); store.set('fde-live-hidden', hidden); }
 function syncLive() { document.body.classList.toggle('live-hidden', store.get('fde-live-hidden', false) || (current() === 'map' && !local && !S.recording)); }
 syncLive();
@@ -1155,10 +1245,12 @@ function setRecUi() {
   syncClearTranscriptBtn();
   if (S.stage) renderStage(S.stage);
   renderLiveQuestions();
+  window.dispatchEvent(new CustomEvent('fde:rec'));
 }
 $('rec').addEventListener('click', () => {
   if (local) return stopRec();
   if (S.recording) { if (confirm(T().confirmStopRec)) api('/api/recording/stop', { stamp: S.recording.stamp }).catch((e) => toast(e.message)); return; }
+  recScope = S.conv; // the meeting will belong to the thread it is started from
   consentAsked = performance.now();
   $('consentModal').hidden = false; $('consentBox').focus();
 });
@@ -1237,10 +1329,10 @@ async function startRec(consent) {
   try { captured = await captureAudioStream($('audioMode').value || 'mic'); }
   catch (e) { toast(e.message); setRecUi(); return; }
   const { stream, rawTracks, mixCtx, sides = [{ who: '', stream }] } = captured;
-  const curConv = activeConvObj();
-  const who = S.conv !== 'main' ? curConv.title : (curConv.description || '');
+  const curConv = S.conversations.find((c) => c.id === recScope) || activeConvObj();
+  const who = recScope !== 'main' ? curConv.title : (curConv.description || '');
   let rec;
-  try { rec = await api('/api/recording/start', { consent, who }); }
+  try { rec = await api('/api/recording/start', { consent, who, scope: recScope }); }
   catch (e) { rawTracks.forEach((t) => t.stop()); if (mixCtx) mixCtx.close().catch(() => {}); toast(e.message); setRecUi(); return; }
   const t0 = performance.now();
   const L = { stamp: rec.stamp, stream, rawTracks, mixCtx, t0, lastAnalysis: Date.now() };
@@ -1279,14 +1371,14 @@ async function startRec(consent) {
       const span = { ...s, text: label(i, s.text), id: crypto.randomUUID() };
       return untilSent(() => api('/api/recording/transcript', { stamp: L.stamp, spans: [span] })); }).catch((e) => toast(e.message)); },
     onPartial: (text) => { partials[i] = text; showPartial(partials.map((p, k) => (p ? label(k, p) : '')).filter(Boolean).join('  |  ')); },
-    onState: (st) => { states[i] = st; sttState([...states].sort((a, b) => worst.indexOf(a.status) - worst.indexOf(b.status))[0]); if (sides.length === 2 && states.every((x) => x.status === 'live')) $('sttStatus').textContent = 'na żywo · 2 tory'; },
+    onState: (st) => { states[i] = st; sttState([...states].sort((a, b) => worst.indexOf(a.status) - worst.indexOf(b.status))[0]); if (sides.length === 2 && states.every((x) => x.status === 'live')) $('sttStatus').textContent = T().twoTracks; },
   }));
   L.stt = { level: () => Math.max(...stts.map((x) => x.level())), stop: async () => { await Promise.all(stts.map((x) => x.stop())); await Promise.all(chains); } };
   let heardCall = false;
   L.clock = setInterval(() => {
     if (sides.length === 2 && states.every((x) => x.status === 'live')) {
       if (stts[1].level() > 0.002) heardCall = true;
-      $('sttStatus').textContent = heardCall ? 'na żywo · 2 tory' : 'na żywo · cisza z rozmowy';
+      $('sttStatus').textContent = heardCall ? T().twoTracks : T().callSilent;
     } $('clock').textContent = mmss(performance.now() - t0).padStart(8, '00:'); }, 500);
   setRecUi();
 }
@@ -1302,7 +1394,8 @@ async function stopRec() {
   if (L.mixCtx) await L.mixCtx.close().catch(() => {});
   clearInterval(L.clock); local = null;
   if (sent === null) { try { await api('/api/recording/stop', { stamp: L.stamp }); } catch (e) { toast(e.message); } }
-  showPartial(''); toast(sent === false ? T().audioLater(L.audio.waiting()) : T().recSaved(L.stamp), 6000); setRecUi();
+  showPartial(''); setRecUi();
+  window.dispatchEvent(new CustomEvent('fde:recorded', { detail: { stamp: L.stamp, waiting: sent === false ? L.audio.waiting() : 0 } }));
 }
 window.addEventListener('beforeunload', (e) => { if (local) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -1357,10 +1450,16 @@ async function load() {
   renderPrompts(S.prompts);
   renderLiveQuestions(S.suggestions);
   renderSetup(st.setup || []);
-  if (S.conv !== 'main') await switchConversation(S.conv); else renderMainChat(st.chat || [], st.busy);
-  S.transcriptStamp = st.transcript.stamp;
-  if (st.transcript.spans.length) { $('lines').innerHTML = ''; addSpans(st.transcript.spans); }
-  else emptyTranscript();
+  const first = !S.loaded, place = first ? null : chatPlace(); // a lost connection that came back must not move the reader
+  S.loaded = true;
+  if (first && drafts[S.conv] && !$('msg').value) $('msg').value = drafts[S.conv];
+  if (S.conv !== 'main') { places.set(S.conv, place); await switchConversation(S.conv); } else renderMainChat(st.chat || [], st.busy, place);
+  if (first || st.transcript.stamp !== S.transcriptStamp || $('lines').querySelectorAll('.line:not(.partial)').length !== st.transcript.spans.length) {
+    const box = $('lines'), at = !first && st.transcript.stamp === S.transcriptStamp && !atTail(box) ? box.scrollTop : null, clock = $('clock').textContent;
+    showTranscript(st.transcript);
+    if (at !== null) box.scrollTop = at;
+    if (local) $('clock').textContent = clock;
+  }
   if (!st.claude && !st.agy) toast(T().noAgentToast, 8000);
   st.tabs.forEach((t) => S.seenTabs.add(`${t.name}:${t.mtime}`));
   renderTabs(st.tabs, false);
@@ -1368,8 +1467,7 @@ async function load() {
   for (const sc of st.busy_scopes || []) if (!isChatScope(sc)) sideFor(sc)?.start();
   setRecUi();
   sendLeftAudio(st.settings?.client_folder);
-  if (document.fonts) document.fonts.ready.then(scrollChat);
-  requestAnimationFrame(scrollChat);
+  if (first && document.fonts) document.fonts.ready.then(() => follow(() => undefined));
   return st;
 }
 
@@ -1387,7 +1485,7 @@ function connect(skipInitialLoad = false) {
     if (first) {
       first = false;
       load().then((st) => {
-        if (st.stage.stage === 'start' && S.conv === 'main' && !st.chat.length && !st.busy && (st.claude || st.agy)) {
+        if (st.fresh && st.stage.stage === 'start' && S.conv === 'main' && !st.chat.length && !st.busy && (st.claude || st.agy)) {
           sendChat(S.lang === 'en' ? 'start' : 'zaczynamy', true);
         }
       }).catch((e) => toast(e.message, 10000));
@@ -1410,31 +1508,26 @@ function connect(skipInitialLoad = false) {
   on('chat_user', routed({
     side: (c, m) => c.onUser(m),
     main: (m) => {
-      if (pending && pending.optimistic && pending.userText === m.text) {
-        pending.optimistic = false;
-        return;
-      }
+      if (m.msg_id && chat.querySelector(`[data-mid="${CSS.escape(m.msg_id)}"]`)) { if (!pending) startPending(m.msg_id); return; } // already drawn here
       userMsg(m);
-      startPending();
+      startPending(m.msg_id);
     },
   }));
-  on('chat_delta', routed({ side: (c, d) => c.onDelta(d), main: (d) => { if (!pending) startPending(); pending.text += d.text; pending.el.querySelector('.text').innerHTML = md(visibleText(pending.text)); scrollChat(); } }));
+  on('chat_delta', routed({ side: (c, d) => c.onDelta(d), main: (d) => { if (!pending) startPending(); pending.text += d.text; follow(() => { pending.el.querySelector('.text').innerHTML = md(visibleText(pending.text)); }); } }));
   on('chat_thinking', routed({ side: () => {}, main: (d) => {
     if (!pending) startPending();
     pending.thinking += d.text || '';
-    updatePendingThink();
-    if (pending.thinkEl.open) scrollChat();
+    follow(updatePendingThink);
   } }));
   on('chat_tool', routed({ side: (c, t) => c.onTool(t), main: (t) => {
     if (!pending) startPending();
     pending.steps.push({ name: t.name, detail: t.detail || '' });
-    updatePendingThink();
-    scrollChat();
+    follow(updatePendingThink);
   } }));
   on('chat_done', routed({ side: (c, m) => c.onDone(m), main: (m) => {
     const keepOpen = !!pending?.thinkEl?.open;
-    if (pending) { pending.el.remove(); pending = null; }
-    agentMsg(m, keepOpen); setBusy(false);
+    follow(() => { if (pending) { pending.el.remove(); pending = null; } agentMsg(m, keepOpen); setBusy(false); });
+    window.dispatchEvent(new CustomEvent('fde:chat', { detail: m }));
   } }));
   on('card', upsertCard);
   on('goal', copilot.setGoal);
@@ -1446,11 +1539,8 @@ function connect(skipInitialLoad = false) {
       else switchConversation('main');
     }
   });
-  on('transcript_cleared', () => {
-    S.transcriptStamp = null;
-    $('clock').textContent = '00:00:00';
-    emptyTranscript();
-  });
+  on('transcript_cleared', showTranscript);
+  on('transcript_shown', showTranscript);
   on('settings', syncSettingsUi);
   on('agent', (a) => { if (S.settings) syncSettingsUi({ ...S.settings, agent_backend: a.backend, agent_backends: a.available }); });
   on('tabs', (tabs) => renderTabs(tabs, true));
@@ -1470,4 +1560,6 @@ function connect(skipInitialLoad = false) {
 connect();
 
 // for analysis.js, which adds the analysis mode to this page
-export { S, $, esc, toast, show, current, refreshToken, openSettings, switchConversation, displayConvTitle, scrollChat, activeEs };
+export { S, $, T, esc, store, hooks, palMore, api, upload, toast, show, current, refreshToken, openSettings, closeSettings, switchConversation, newThread, leaveMeeting, displayConvTitle, scrollChat, chatPlace, toPlace, sendChat, setLive, syncLive, reloadMap, mapTheme, mmss, atTail, activeEs };
+export const isLocalRecording = () => !!local;
+export const recordingScope = () => (local ? recScope : S.recording?.scope || null);
