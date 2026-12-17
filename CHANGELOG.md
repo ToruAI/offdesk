@@ -7,12 +7,15 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 ### Added
 
 - Online calls are transcribed in two tracks: "Mikrofon" (you) and "Komputer" (the call). The recording keeps them in separate channels, left and right.
+- `offdesk serve`: the live screen on your own server, behind a sign-in, with a list of clients and a separate state for each. Comes with a Dockerfile and a Compose file; the agent on the server has no shell and sees only its client's folder. Guide: `docs/self-hosting.md`.
+- Recording from a phone's browser, with the microphone. Safari versions without WebM record MP4 (`raw/<date>-<hhmm>.m4a`).
 - With BlackHole installed and the Mac playing through a Multi-Output Device, the call audio is captured without the browser's share dialog. Without BlackHole the dialog still opens.
 
 ### Fixed
 
 - A call recording no longer starts silently with the microphone only: if the call audio is missing, the screen says why and does not record. During a recording the status shows when the call side is silent.
 - Words from the speakers picked up by the microphone are removed from the microphone track.
+- Audio no longer disappears when the connection breaks during a recording. It is kept in the browser until the server confirms the whole recording, then the rest is sent without repeats, also after a reload.
 
 ### Changed
 

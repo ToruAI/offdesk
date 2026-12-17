@@ -39,6 +39,7 @@ STATIC = HERE / 'static'
 sys.path.insert(0, str(FRAMEWORK))
 from tools import workspace  # noqa: E402  (read-only graph access and visit artifacts)
 from tools import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
+from tools.live import audio_chunks  # noqa: E402  (recorded audio over a connection that can break)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
 STAMP_RE = re.compile(r'^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$')
@@ -204,9 +205,12 @@ def save_elevenlabs_key(key):
     return save_env_key('ELEVENLABS_API_KEY', key)
 
 
+KEEP_ENV = set()  # CLAUDE* variables the agent CLI may see (tools/live/hosted.py keeps its login token)
+
+
 def child_env():
     """Environment for agent CLI children: without parent Claude Code vars, with saved ANTHROPIC_API_KEY if present."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE')}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE') or k in KEEP_ENV}
     if not env.get('ANTHROPIC_API_KEY'):
         key = load_env_key('ANTHROPIC_API_KEY')
         if key:
@@ -799,7 +803,7 @@ class Live:
                 self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'stop', 'at': now_iso()})
                 self.recording = None
         threading.Thread(target=self.remux, args=(stamp,), daemon=True).start()
-        self.hub.send('recording', None)
+        self.hub.send('recording', self.recording)  # another recording may be running by now
         self.hub.send('stage', self.stage())
 
     def clear_transcript(self):
@@ -822,7 +826,7 @@ class Live:
         """MediaRecorder writes WebM without a duration; a copy through ffmpeg (if present) adds it."""
         src = self.client / 'raw' / f'{stamp}.webm'
         ff = shutil.which('ffmpeg')
-        if not ff or not src.exists():
+        if not ff or not src.exists() or not audio_chunks.complete(self, stamp):
             return
         tmp = src.with_suffix('.tmp.webm')
         r = subprocess.run([ff, '-y', '-loglevel', 'error', '-i', str(src), '-c', 'copy', str(tmp)], capture_output=True, timeout=600)
@@ -1503,7 +1507,8 @@ def token_from_elevenlabs(key):
 
 
 def make_handler(app):
-    statics = {'app.js': 'text/javascript', 'stt.js': 'text/javascript', 'app.css': 'text/css'}
+    statics = {'app.js': 'text/javascript', 'stt.js': 'text/javascript', 'app.css': 'text/css',
+               'audio-buffer.js': 'text/javascript', 'hosted-i18n.js': 'text/javascript'}
 
     class H(BaseHTTPRequestHandler):
         server_version = 'fde-live'
@@ -1718,6 +1723,8 @@ def make_handler(app):
                     stamp = qs.get('stamp', '')
                     if not STAMP_RE.match(stamp):
                         return self.send(400, {'error': 'stamp'})
+                    if 'offset' in qs:
+                        return self.send(*audio_chunks.append(app, stamp, qs['offset'], qs.get('type', 'webm'), self.body()))
                     data = self.body()
                     with (app.client / 'raw' / f'{stamp}.webm').open('ab') as f:
                         f.write(data)
@@ -1727,9 +1734,15 @@ def make_handler(app):
                     stamp = str(b.get('stamp', ''))
                     if not STAMP_RE.match(stamp):
                         return self.send(400, {'error': 'stamp'})
-                    return self.send(200, {'ok': True, 'added': app.add_spans(stamp, b.get('spans') or [])})
+                    return self.send(200, {'ok': True, 'added': app.add_spans(stamp, audio_chunks.new_spans(app, stamp, b.get('spans') or []))})
                 if path == '/api/recording/stop':
-                    stamp = str(self.json_body().get('stamp', ''))
+                    b = self.json_body()
+                    stamp = str(b.get('stamp', ''))
+                    if not STAMP_RE.match(stamp):
+                        return self.send(400, {'error': 'stamp'})
+                    missing = audio_chunks.finish(app, stamp, b.get('bytes'))
+                    if missing:
+                        return self.send(*missing)
                     app.stop_recording(stamp)
                     return self.send(200, {'ok': True})
             except BlockingIOError as e:

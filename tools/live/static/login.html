@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>offdesk</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/hosted.css">
+</head>
+<body class="door">
+<main class="door-box">
+  <img src="/static/logo.svg" alt="ToruAI" width="68" height="23">
+  <h1 data-i18n="signInTitle">Sign in</h1>
+  <form id="loginForm" method="post" action="/login">
+    <input type="text" name="username" value="offdesk" autocomplete="username" hidden>
+    <label for="password" data-i18n="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    <p class="door-error" id="loginError" role="alert" hidden></p>
+    <button class="btn primary" type="submit" data-i18n="signIn">Sign in</button>
+  </form>
+</main>
+<script type="module" src="/static/pages.js"></script>
+</body>
+</html>
