@@ -11,6 +11,8 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 ## Files
 
 - `server.py` — HTTP server, Claude Code runner (chat and analysis), ElevenLabs token, file watcher.
+- `copilot.py` — what the screen suggests during a call: goal, current questions, web checks in the background. Prompts and limits are constants at the top.
+- `static/copilot.js`, `copilot.css` — the goal bar, earlier questions and facts.
 - `static/index.html`, `app.css`, `app.js` — the page (no build step; style follows the Steering Center UI).
 - `static/stt.js` — live transcription in the browser: AudioWorklet → 16 kHz PCM → ElevenLabs `scribe_v2_realtime` over WebSocket with a single-use token. Adapted from an earlier in-house review-capture prototype, without its gap bookkeeping.
 
@@ -21,7 +23,10 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 | `raw/<date>-<hhmm>.webm` | full audio of the recording (for the `transcribe` skill) | no |
 | `raw/live/<date>-<hhmm>.jsonl` | consent line, then one line per transcribed span (`t0`, `t1` in ms from the start) | no |
 | `raw/live/<date>-<hhmm>.md` | the same, readable | no |
-| `raw/live/<date>-<hhmm>.analysis.json` | how far the transcript was analysed | no |
+| `raw/live/<date>-<hhmm>.analysis.json` | how far the transcript was analysed and the running summary of the call | no |
+| `raw/live/goal.json` | goal of the conversation, who changed it last, the previous one for undo | no |
+| `raw/live/<date>-research.json` | checked terms: status, fact, source, confidence, cost, and the words that raised them | no |
+| `raw/live/<date>-research.jsonl` | one line per background call (goal, spot, check, judge): cost and time | no |
 | `raw/live/<date>-cards.json` | question and note cards with their state | no |
 | `raw/live/conversations.json` | named conversations (`conv-*`) with title and description | no |
 | `raw/live/<date>-chat.jsonl`, `<date>-session.json` | main chat of the day and its CLI session id (`conv-*-chat.jsonl` for named conversations) | no |
@@ -51,9 +56,25 @@ Run the local, network-free checks from the framework root:
 uv run python -m unittest tests.test_live
 ```
 
+## Questions and web checks during a call
+
+**Questions.** An analysis returns zero, one or two new questions and says which current ones still hold. The code, not the prompt, enforces the rest: at most two `open` questions, each with a quote found in the other person's lines, none similar to earlier or answered ones; a question leaves the screen after two more analyses at the latest. Questions that leave get the state `earlier`. Once the FDE sets a goal (by hand or in the chat), the stage, the visit plan and the graph gaps no longer go into the analysis. Remarks about how the FDE runs the conversation are possible only when the goal asks for them.
+
+**Web checks** are three separate processes, so that nothing private can reach a search engine:
+
+1. *spot* (no tools, cheap model) reads the new fragment about every 45 seconds of conversation and returns up to two search phrases;
+2. *check* (only `WebSearch` and `WebFetch`, an empty working folder, no MCP servers, no user instructions, no other API keys in its environment) gets the phrase and its kind, nothing else;
+3. *judge* (no tools) reads the goal and the fact and decides whether it goes above the chat.
+
+`Copilot.clean_term` drops phrases that repeat six words of the transcript or four of the goal, name the client, call somebody a client, hold an e-mail or a phone number, or give a person without a surname. It is a filter for form, not for meaning: the choice of the phrase itself is the model's. A phrase the FDE asks for ("check X") may name the client. A fact counts only when its address appeared in the search results or was opened by that process; a page known only from search results is at most "fairly certain".
+
+Limits: 3 checks at once, 6 waiting, 90 seconds and 0.25 USD each, no repeated phrases, and no automatic checks after 2 USD a day (`FDE_LIVE_RESEARCH_BUDGET`). The switch on the screen kills running checks and also takes web tools away from the chat. Checks need `claude` with `--safe-mode`, `--strict-mcp-config` and `--tools`; without them they stay off.
+
+**The cost on the screen** is today's (local date) sum of `total_cost_usd` reported by the CLI, in USD at list prices: question analysis (`<date>-analysis.jsonl`) plus goal, spot, check and judge (`<date>-research.jsonl`). Chat is not in it: each chat reply shows its own cost. A killed process reports no cost: the screen adds "+", and the daily limit counts it as 0.25 USD (a check) or 0.02 USD (other calls).
+
 ## Endpoints
 
-`GET /api/state`, `GET /api/conversations`, `GET /api/events` (server-sent events: chat, cards, conversations, agent, tabs, map, stage, transcript), `POST /api/conversations`, `/api/conversations/<id>`, `/api/agent`, `/api/chat`, `/api/chat/stop`, `/api/analyze`, `/api/cards/<id>`, `/api/stt-token`, `/api/recording/{start,audio,transcript,stop}`, `DELETE /api/tabs/<name>`. Writes need the `X-FDE-Token` header (a random value made at start and put into the page); every request must carry `Host: localhost:<port>` or `127.0.0.1:<port>`. The map and tabs are served with `Content-Security-Policy: sandbox allow-scripts` and shown in sandboxed iframes, so a tab cannot call the API.
+`GET /api/state`, `GET /api/conversations`, `GET /api/events` (server-sent events: chat, cards, conversations, agent, tabs, map, stage, transcript), `POST /api/conversations`, `/api/conversations/<id>`, `/api/agent`, `/api/chat`, `/api/chat/stop`, `/api/analyze`, `/api/cards/<id>`, `/api/goal`, `/api/research`, `/api/research/<id>`, `/api/stt-token`, `/api/recording/{start,audio,transcript,stop}`, `DELETE /api/tabs/<name>`. Writes need the `X-FDE-Token` header (a random value made at start and put into the page); every request must carry `Host: localhost:<port>` or `127.0.0.1:<port>`. The map and tabs are served with `Content-Security-Policy: sandbox allow-scripts` and shown in sandboxed iframes, so a tab cannot call the API.
 
 ## Settings (environment)
 
@@ -62,3 +83,6 @@ uv run python -m unittest tests.test_live
 - `FDE_LIVE_MODEL` — model for `claude` chat (default: the FDE's Claude Code default).
 - `FDE_LIVE_AGY_MODEL` — model for `agy` chat/analysis (optional).
 - `FDE_LIVE_ANALYSIS_MODEL` — model for `claude` live analysis (default `sonnet`).
+- `FDE_LIVE_SPOT_MODEL` — model that picks what to check, keeps the goal and judges facts (default `haiku`).
+- `FDE_LIVE_RESEARCH_MODEL` — model that checks one phrase on the web (default `sonnet`). All three can be changed in Settings.
+- `FDE_LIVE_RESEARCH_BUDGET` — daily USD limit of automatic checks (default `2`).

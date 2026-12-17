@@ -7,6 +7,9 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 ### Added
 
 - Online calls are transcribed in two tracks: "Mikrofon" (you) and "Komputer" (the call). The recording keeps them in separate channels, left and right.
+- Live screen: the goal of the conversation is visible and editable above the chat. It starts from the visit plan and follows what you type in the chat (with undo); questions and web checks serve it.
+- Live screen: companies, numbers, products and claims from the call are checked on the web in the background. A fact shows up with its source, confidence and one sentence on why it matters; what does not serve the goal goes to a folded list. "check X" in the chat starts a check, and the chat itself can search the web. One switch turns all of it off. Only a short search phrase leaves the computer, never the transcript or the goal.
+- Settings: separate models for questions, spotting and web checks (default `sonnet`, `haiku`, `sonnet`), and today's estimated cost of this background work on the screen.
 - With BlackHole installed and the Mac playing through a Multi-Output Device, the call audio is captured without the browser's share dialog. Without BlackHole the dialog still opens.
 
 ### Fixed
@@ -16,6 +19,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Changed
 
+- Live questions: at most two on screen, the most important one highlighted, and none when nothing is worth asking. Each grows out of a quote from the other person and does not repeat earlier ones; older questions move to a folded list. The analysis also gets a running summary of the whole call and your recent chat messages, and no longer tells you how to run the conversation unless the goal asks for it.
 - New demo video (1:59) and GIF at the top of the README: https://www.youtube.com/watch?v=hBcfSjxa1Dg. The README also says which voices in it are AI-generated.
 
 ## [0.2.2] - 2026-12-12

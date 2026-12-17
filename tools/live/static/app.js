@@ -2,6 +2,7 @@
 // agent CLI backend, live analysis, ElevenLabs key), live transcription (mic / call audio),
 // and company map + custom tabs. Plain ES module, no build step.
 import { startStt } from './stt.js';
+import { COPILOT_I18N, createCopilot } from './copilot.js';
 
 let TOKEN = document.querySelector('meta[name="fde-token"]').content;
 const $ = (id) => document.getElementById(id);
@@ -159,6 +160,8 @@ const I18N = {
   },
 };
 
+for (const l of ['en', 'pl']) Object.assign(I18N[l], COPILOT_I18N[l]);
+
 const S = {
   lang: 'en', settings: null, stage: null, suggestions: [], prompts: [], qIdx: 0, qFilter: 'all', cards: new Map(), tabs: [],
   recording: null, transcriptStamp: null, busy: false, seenTabs: new Set(),
@@ -207,8 +210,11 @@ const mmss = (ms) => {
   return s >= 3600 ? `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${p(Math.floor(s / 60))}:${p(s % 60)}`;
 };
 
+const copilot = createCopilot({ $, T, S, esc, api, toast });
+
 function applyLang() {
   const L = T();
+  copilot.render();
   document.documentElement.lang = S.lang;
   document.title = `${L.appTitle} · ${$('client').textContent || ''}`;
   document.querySelectorAll('[data-i18n]').forEach((el2) => { const k = el2.dataset.i18n; if (L[k]) el2.textContent = L[k]; });
@@ -649,6 +655,7 @@ function openSettings() {
   $('setAgent').innerHTML = backends.map((b) => `<option value="${esc(b)}">${b === 'agy' ? 'agy -p (Antigravity)' : 'claude -p (Claude Code)'}</option>`).join('');
   $('setAgent').value = st.agent_backend || backends[0];
   $('setModel').value = st.model || '';
+  copilot.fillSettings(st);
   $('auto').checked = !!st.analysis_auto;
   $('interval').value = String(st.analysis_interval || 3);
   $('setAnthropicKey').value = '';
@@ -686,6 +693,7 @@ $('settingsForm').addEventListener('submit', async (e) => {
     model: $('setModel').value.trim(),
     analysis_auto: $('auto').checked,
     analysis_interval: Number($('interval').value),
+    ...copilot.settings(),
   };
   const akey = $('setAnthropicKey').value.trim();
   if (akey) payload.anthropic_key = akey;
@@ -744,52 +752,47 @@ $('qToggle').addEventListener('click', () => setQBarCollapsed(!$('qBar').classLi
 function renderLiveQuestions(list) {
   if (Array.isArray(list)) S.suggestions = list;
   const L = T();
-  const openLive = [...S.cards.values()]
-    .filter((c) => c.kind === 'question' && c.state === 'open')
-    .sort((a, b) => (b.at || '').localeCompare(a.at || ''))
-    .map((c) => ({ text: c.text, why: c.why || '', source: 'live', tag: L.liveBadge, cardId: c.id }));
-  const merged = [...openLive];
-  for (const q of S.suggestions) {
-    if (!merged.some((m) => m.text === q.text)) merged.push(q);
-  }
-  qQueue = merged;
+  const liveQs = copilot.live(), inCall = liveQs.length > 0 || !!S.recording;
+  // during a call only the current questions are shown; the visit plan waits in the folded list
+  qQueue = inCall ? liveQs : [...S.suggestions];
   const bar = $('qBar');
-  if (!qQueue.length) { bar.hidden = true; return; }
-  bar.hidden = false;
-
-  $('qBarCnt').textContent = String(qQueue.length);
-
-  const pageSize = 3;
+  const pageSize = 2;
   const maxStart = Math.max(0, qQueue.length - 1);
   if (S.qIdx > maxStart) S.qIdx = 0;
-  if (S.qIdx < 0) S.qIdx = Math.floor(maxStart / pageSize) * pageSize;
   const page = qQueue.slice(S.qIdx, S.qIdx + pageSize);
   qVisible = page;
+  copilot.renderMore(inCall ? page : S.suggestions);
+  bar.hidden = !qQueue.length && !S.recording && !$('qMore').children.length;
+  if (bar.hidden) return;
 
-  $('qPrev').disabled = qQueue.length <= pageSize;
-  $('qNext').disabled = qQueue.length <= pageSize;
+  $('qBarCnt').textContent = String(qQueue.length);
+  $('qPrev').hidden = $('qNext').hidden = qQueue.length <= pageSize;
+  $('qGrid').className = `q-grid ${page.length > 1 ? 'two' : 'one'}`;
+  if (!page.length) { $('qGrid').innerHTML = `<p class="q-none">${esc(L.qNone)}</p>`; return; }
 
   $('qGrid').innerHTML = page.map((q, i) => `
-    <div class="q-card" data-qi="${i}" title="${esc(q.text)}${q.why ? `\n— ${q.why}` : ''}">
+    <div class="q-card${q.source === 'live' ? ` live${i === 0 ? ' top' : ''}` : ''}" data-qi="${i}" title="${esc(q.text)}${q.why ? `\n— ${q.why}` : ''}">
+      ${q.source === 'live' && i === 0 ? `<div class="q-most">${esc(L.qMost)}</div>` : ''}
       <div class="q-card-text">${esc(q.text)}</div>
       ${q.why ? `<div class="q-card-why">${esc(q.why)}</div>` : ''}
       <div class="q-card-foot">
-        ${q.source === 'live' ? `<span class="q-live-dot" title="${esc(L.liveBadge)}"></span>` : ''}
+        ${q.quote ? `<span class="q-quote" title="${esc(L.liveBadge)}"><q lang="${S.lang}">${esc(q.quote)}</q></span>` : ''}
         <span class="q-card-acts">
           <button type="button" class="q-ans-btn" data-qa="${i}">${esc(L.qAnswer)}</button>
           <button type="button" class="q-done-btn" data-qd="${i}" title="${esc(L.qMarkDone)}">✓</button>
+          ${q.source === 'live' ? `<button type="button" class="q-done-btn" data-qx="${i}" title="${esc(L.btnSkip)}">×</button>` : ''}
         </span>
       </div>
     </div>`).join('');
 }
 $('qPrev').addEventListener('click', () => {
-  if (qQueue.length <= 3) return;
-  S.qIdx = S.qIdx - 3 < 0 ? Math.floor((qQueue.length - 1) / 3) * 3 : S.qIdx - 3;
+  if (qQueue.length <= 2) return;
+  S.qIdx = S.qIdx - 2 < 0 ? Math.floor((qQueue.length - 1) / 2) * 2 : S.qIdx - 2;
   renderLiveQuestions();
 });
 $('qNext').addEventListener('click', () => {
-  if (qQueue.length <= 3) return;
-  S.qIdx = S.qIdx + 3 >= qQueue.length ? 0 : S.qIdx + 3;
+  if (qQueue.length <= 2) return;
+  S.qIdx = S.qIdx + 2 >= qQueue.length ? 0 : S.qIdx + 2;
   renderLiveQuestions();
 });
 
@@ -890,6 +893,12 @@ $('qGrid').addEventListener('click', async (e) => {
     catch (err) { toast(err.message); }
     return;
   }
+  const skip = e.target.closest('[data-qx]');
+  if (skip) {
+    e.stopPropagation();
+    api(`/api/cards/${qVisible[Number(skip.dataset.qx)].cardId}`, { state: 'skipped' }).catch((err) => toast(err.message));
+    return;
+  }
   const ans = e.target.closest('[data-qa]');
   if (ans) { e.stopPropagation(); openAnswerModal(qVisible[Number(ans.dataset.qa)]); return; }
   const card = e.target.closest('[data-qi]');
@@ -945,10 +954,12 @@ function buildThinkEl({ live = false, steps = [], thinking = '', seconds = null,
   return det;
 }
 
+// questions from the analysis live only above the chat; the stream keeps notes
+const inStream = (c) => c.source !== 'chat' && c.kind === 'note';
 function renderMainChat(messages, busy) {
   chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove());
   const items = [...messages.map((m) => ({ at: m.at, m }))];
-  if (S.conv === 'main') for (const c of S.cards.values()) if (c.source !== 'chat') items.push({ at: c.at, c });
+  if (S.conv === 'main') for (const c of S.cards.values()) if (inStream(c)) items.push({ at: c.at, c });
   items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   for (const it of items) { if (it.c) add(cardEl(it.c)); else if (it.m.role === 'user') userMsg(it.m); else agentMsg(it.m); }
   pending = null; setBusy(false); if (busy) startPending();
@@ -984,8 +995,9 @@ function fillCard(d, c) {
   const L = T(), meta = [c.rule, c.t].filter(Boolean).join(' · ') || (L.cardKind[c.kind] || c.kind);
   const done = c.state === 'asked' || c.state === 'skipped';
   d.classList.toggle('done', done);
+  d.classList.toggle('earlier', c.state === 'earlier');
   const label = c.state === 'skipped' ? (c.kind === 'note' ? L.cardState.skippedNote : L.cardState.skipped) : L.cardState[c.state];
-  const acts = done
+  const acts = c.state === 'earlier' ? `<span class="acts"><button class="card-act" data-s="open" type="button">${esc(L.qBack)}</button></span>` : done
     ? `<span class="state">${esc(label)} <button class="card-act" data-s="open" type="button">${esc(L.btnUndo)}</button></span>`
     : (c.kind === 'note'
       ? `<span class="acts"><button class="card-act" data-s="skipped" type="button">${esc(L.btnHide)}</button></span>`
@@ -1001,7 +1013,7 @@ function upsertCard(c) {
   S.cards.set(c.id, c);
   const existing = chat.querySelectorAll(`.card[data-id="${CSS.escape(c.id)}"]`);
   existing.forEach((d) => fillCard(d, c));
-  if (!existing.length && c.source !== 'chat' && S.conv === 'main') add(cardEl(c));
+  if (!existing.length && inStream(c) && S.conv === 'main') add(cardEl(c));
   renderLiveQuestions();
 }
 function startPending() {
@@ -1058,7 +1070,15 @@ async function sendChat(text, auto = false) {
     toast(e.message);
   }
 }
-$('form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('msg').value; if (!v.trim() || S.busy) return; $('msg').value = ''; sendChat(v); });
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const v = $('msg').value; if (!v.trim()) return;
+  if (S.busy) { // "check X" does not wait for the agent
+    if (copilot.isCheck(v) && await copilot.checkNow(v).catch((err) => toast(err.message)) && $('msg').value === v) $('msg').value = '';
+    return;
+  }
+  $('msg').value = ''; sendChat(v);
+});
 $('msg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } });
 $('stop').addEventListener('click', () => api('/api/chat/stop', { scope: S.conv }).catch((e) => toast(e.message)));
 
@@ -1125,6 +1145,7 @@ function setRecUi() {
   $('audioMode').disabled = on;
   syncClearTranscriptBtn();
   if (S.stage) renderStage(S.stage);
+  renderLiveQuestions();
 }
 $('rec').addEventListener('click', () => {
   if (local) return stopRec();
@@ -1293,6 +1314,7 @@ async function load() {
   S.suggestions = st.suggested_questions || [];
   S.prompts = st.suggested_prompts || [];
   S.cards = new Map(st.cards.map((c) => [c.id, c]));
+  copilot.load(st.copilot);
   syncSettingsUi(st.settings || {
     language: st.language || 'en', analysis_auto: true, analysis_interval: 3,
     agent_backend: st.agent_backend, agent_backends: st.agent_backends || [],
@@ -1380,6 +1402,8 @@ function connect(skipInitialLoad = false) {
     agentMsg(m, keepOpen); setBusy(false);
   } }));
   on('card', upsertCard);
+  on('goal', copilot.setGoal);
+  on('research', copilot.setResearch);
   on('conversations', (list) => { S.conversations = list || []; renderConversations(); });
   on('chat_cleared', (d) => {
     if (d && d.scope === S.conv) {

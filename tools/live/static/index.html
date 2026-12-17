@@ -7,6 +7,7 @@
 <title>FDE Live</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/copilot.css">
 </head>
 <body>
 <div class="app">
@@ -64,6 +65,7 @@
 
     <section class="work">
       <div class="pane pane-chat" data-pane="chat">
+        <div class="goal-bar" id="goalBar"></div>
         <div class="q-bar" id="qBar" hidden>
           <div class="q-bar-head">
             <span class="q-bar-title"><span id="qBarTitle">Open questions</span> <span class="q-bar-cnt" id="qBarCnt">0</span></span>
@@ -74,7 +76,9 @@
             <div class="q-grid" id="qGrid"></div>
             <button type="button" class="q-side-btn" id="qNext" aria-label="Next questions">›</button>
           </div>
+          <div class="q-more" id="qMore"></div>
         </div>
+        <div class="fact-bar" id="factBar" hidden></div>
         <div class="chat-scroll" id="chatScroll">
           <div class="chat" id="chat">
             <div class="welcome" id="welcome">
@@ -187,6 +191,10 @@
         <div class="set-row">
           <label for="setModel" id="setModelLbl">Model override (optional)</label>
           <input id="setModel" type="text" placeholder="default">
+        </div>
+        <div class="set-row">
+          <label for="setAnalysisModel" id="setModelsLbl">Models: questions / spotting / web checks</label>
+          <div class="set-models"><input id="setAnalysisModel" type="text"><input id="setSpotModel" type="text" aria-labelledby="setModelsLbl"><input id="setResearchModel" type="text" aria-labelledby="setModelsLbl"></div>
         </div>
         <div class="set-row">
           <label id="setAnalysisLbl">Live transcript analysis</label>
