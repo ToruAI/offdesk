@@ -14,6 +14,7 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 - `copilot.py` — what the screen suggests during a call: goal, current questions, web checks in the background. Prompts and limits are constants at the top.
 - `static/copilot.js`, `copilot.css` — the goal bar, earlier questions and facts.
 - `static/index.html`, `app.css`, `app.js` — the page (no build step; style follows the Steering Center UI).
+- `static/analysis.js`, `analysis-i18n.js`, `analysis.css` — the analysis mode of the page (below).
 - `static/stt.js` — live transcription in the browser: AudioWorklet → 16 kHz PCM → ElevenLabs `scribe_v2_realtime` over WebSocket with a single-use token. Adapted from an earlier in-house review-capture prototype, without its gap bookkeeping.
 
 - `hosted.py`, `hosted_auth.py` — `offdesk serve`: one process for many clients behind a sign-in ([guide](../../docs/self-hosting.md)). The gateway checks host, origin and session, cuts `/c/<folder>` from the path and hands the request to that client's own handler from `server.py`, so a new endpoint there is covered without extra work.
@@ -91,7 +92,18 @@ Limits: 3 checks at once, 6 waiting, 90 seconds and 0.25 USD each, no repeated p
 
 ## Analysis mode
 
-The work after a conversation (`guidelines/after-visit.md`) as an API under `/api/analysis/`. Code: `analysis_api.py` (routes; `server.py` only hands requests over), `transcripts.py`, `proposer.py`, `proposals.py`, `question_files.py`. Same checks as the other endpoints: `Host`, and `X-FDE-Token` for `POST`. An error is `{"error": "<English sentence>", "code": "<stable code>", ...}`; the page translates by `code`.
+The switch **Live / Analysis** is in the left bar (on a phone also at the top). Analysis covers the work after a conversation (`guidelines/after-visit.md`):
+
+1. **What is waiting** and the list of conversations; **+ Add recording** uploads a file, recordings made in Live are there already.
+2. **Transcript**: transcribe (paid, asks before a repeat), correct speakers and text, cut personal data, name the people, confirm the consent, save.
+3. **Proposals**: run the agent, then decide on one proposal at a time: approve, correct or reject with a reason. Minor ones can go together.
+4. **Debrief** and **Questions** for the next conversation.
+
+The right panel has three tabs: **Conversation** with the quote marked, **Agent** and **Map**. Agent is the same chat as in Live, with the same threads; before each message the page tells the server what is open (`POST focus`), so "where is this from?" or "rename it" concern the open proposal. The agent corrects the proposal in the graph and the new version waits for a click. Map shows the open proposal with what it touches; **Open the whole map** shows it in the middle, and one click goes back to the same proposal. On a phone the tabs are full screens.
+
+How it is built: `analysis.js` adds its parts to the page of `app.js` and moves the chat nodes between the modes. `app.js` exports a few functions for it and sends two events: `fde:show` (a view was chosen; can be cancelled) and `fde:stream` (a new `EventSource`). The map page reads `#around=<id>` (only this node and its neighbours; two ids: the ends of a link) and the message `{fde: 'focus', id}` from the page around it. All addresses start with `data-base` of `<html>`, so the page also works under a path prefix.
+
+The API is under `/api/analysis/`. Code: `analysis_api.py` (routes; `server.py` only hands requests over), `transcripts.py`, `proposer.py`, `proposals.py`, `question_files.py`. Same checks as the other endpoints: `Host`, and `X-FDE-Token` for `POST`. An error is `{"error": "<English sentence>", "code": "<stable code>", ...}`; the page translates by `code`.
 
 | Endpoint | What |
 |---|---|
@@ -109,9 +121,10 @@ The work after a conversation (`guidelines/after-visit.md`) as an API under `/ap
 | `POST proposals/decide` | `{decisions: [{id, rev, decision, changes?, reason?}]}`, decision `approve`, `reject` or `reopen`; several at once only approvals of `minor` items |
 | `POST proposals/reject-link` | `{id, reason}`: one link shown with a proposal, the node stays |
 | `GET decisions` | last decisions |
+| `POST focus` | `{scope, source_id?, proposal_id?, recording_id?}`: what is open; added once to the next chat message of this thread, forgotten after 30 s |
 | `GET debrief/<uuid>` | debrief of a conversation with places of the quotes, its question files and the next list |
 | `GET questions`, `GET questions/<file>`, `POST questions` | question lists; a new one from `{who, date?, goal?}` |
-| `POST questions/<file>/edit` | `{rev, ops}`: `edit`, `add`, `remove`, `move`, `document`; other lines of the file stay as they were |
+| `POST questions/<file>/edit` | `{rev, ops}`: `edit`, `add`, `remove`, `move`, `document`, `who`; other lines of the file stay as they were |
 | `POST questions/<file>/date` | `{date}` or `{date: null}`: renames the file |
 
 Events on `/api/events`: `analysis_changed` (`what`: `recordings` or `proposals`) and `analysis_run` (state of the run).

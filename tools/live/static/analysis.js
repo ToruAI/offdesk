@@ -1,0 +1,789 @@
+// Analysis mode of the live screen: everything after a conversation, next to the Live mode in the same page.
+// Middle: one step of one conversation (transcript, proposals one at a time, debrief, questions).
+// Right: the conversation with the quote, the same agent chat as in Live (its nodes are moved here), the map around
+// the open proposal. Data: /api/analysis/ (tools/live/README.md). State is in V and D, draw() turns it into HTML.
+import * as app from './app.js';
+import { TEXT } from './analysis-i18n.js';
+
+const { $, esc, toast } = app;
+const BASE = document.documentElement.dataset.base || ''; // '/c/<folder>' under `offdesk serve`, empty locally
+const MAX_UPLOAD = 50_000_000;
+const AUDIO = '.m4a,.mp3,.wav,.webm,.ogg,.opus,.mp4,.aac,.flac,.aiff';
+const L = () => TEXT[app.S.lang] || TEXT.en;
+const keep = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(BASE + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(BASE + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+
+const saved = keep.get('fde-analysis', {});
+const V = { // what is on the screen
+  mode: 'live', view: saved.view || 'home', key: saved.key || null, step: saved.step || 'talk', prop: saved.prop || null,
+  full: null, panel: 'ctx', panelOpen: true, fullPanel: false, sheet: null, // sheet: a panel as a full screen on a phone
+  form: null, hl: null, ed: null, redo: null, dlg: null, qfile: null, more: new Set(), busy: false, uploading: false, stopping: false,
+};
+const D = { ready: false, error: null, ov: null, recs: [], props: [], busy: false, files: [], next: null, draft: {}, src: {}, deb: {}, run: {}, q: null };
+const decided = new Map(); // proposals decided since the page was opened: id -> {item, decision, reason}
+const corrected = new Map(); // proposals the agent changed while they were waiting: id -> {field: [before, after]}
+let order = [], mapVersion = 1, livePane = 'chat', lastHit = '';
+
+// ---------- server ----------
+async function req(path, body, raw = false) {
+  const send = () => fetch(`${BASE}/api/analysis/${path}`, body === undefined ? { cache: 'no-store' } : {
+    method: 'POST', body: raw ? body : JSON.stringify(body),
+    headers: { 'Content-Type': raw ? 'application/octet-stream' : 'application/json', 'X-FDE-Token': document.querySelector('meta[name="fde-token"]').content },
+  });
+  let r;
+  try {
+    r = await send();
+    if (r.status === 403 && body !== undefined && await app.refreshToken()) r = await send(); // the server was restarted
+  } catch { throw Object.assign(new Error(L().errors.offline), { code: 'offline' }); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(L().errors[d.code] || d.error || `HTTP ${r.status}`), { code: d.code, data: d });
+  return d;
+}
+
+let going = null, again = false;
+function refresh() {
+  if (going) { again = true; return going; }
+  going = (async () => {
+    do {
+      again = false;
+      try {
+        const [ov, recs, props, qs] = await Promise.all([req('overview'), req('recordings'), req('proposals'), req('questions')]);
+        Object.assign(D, { ov, recs: recs.recordings, busy: props.busy, files: qs.files, next: qs.next, error: null });
+        takeProposals(props.proposals);
+        await details();
+      } catch (e) { D.error = e; }
+      D.ready = true;
+      draw();
+    } while (again);
+    going = null;
+  })();
+  return going;
+}
+
+/** What the open step needs beyond the lists. */
+async function details() {
+  const e = entry(), jobs = [];
+  const get = (path, put) => jobs.push(req(path).then(put).catch((err) => { if (err.code !== 'no_draft') throw err; }));
+  if (V.view === 'conv' && e) {
+    if (e.sid) {
+      if (!D.src[e.sid]) get(`sources/${e.sid}`, (d) => { D.src[e.sid] = d; });
+      get(`run?source=${e.sid}`, (d) => { D.run[e.sid] = d.run; });
+      if (V.step === 'debrief') get(`debrief/${e.sid}`, (d) => { D.deb[e.sid] = d; });
+    }
+    if (e.rec?.draft && V.step === 'talk' && (!e.sid || V.redo === e.key)) get(`recordings/${e.rec.id}`, (d) => { if (!editing) D.draft[e.rec.id] = d; });
+  }
+  if (V.step === 'questions' || V.step === 'debrief') {
+    if (!D.files.some((f) => f.name === V.qfile)) V.qfile = null;
+    const name = V.qfile || D.next;
+    if (name) get(`questions/${encodeURIComponent(name)}`, (d) => { D.q = d; }); else D.q = null;
+    if (V.step === 'debrief') await Promise.all(jobs.splice(0)).then(() => Promise.all((D.deb[e?.sid]?.visit_questions || []).map((f) => req(`questions/${encodeURIComponent(f)}`)))).then((files) => { if (e?.sid) D.deb[e.sid].prepared = files.flatMap((f) => f.questions); });
+  }
+  await Promise.all(jobs);
+  await sourceOfQuote();
+}
+async function sourceOfQuote() { // a quote can stand in another conversation than the open one
+  const sid = activeQuote()?.source_id;
+  if (sid && !D.src[sid]) D.src[sid] = await req(`sources/${sid}`);
+}
+
+const same = (a, b) => JSON.stringify(a === '' ? null : a ?? null) === JSON.stringify(b === '' ? null : b ?? null); // empty is empty
+
+/** Keep decided proposals at their place in the pager and notice what the agent corrected. */
+function takeProposals(list) {
+  const before = new Map(D.props.map((p) => [p.id, p])), now = new Set(list.map((p) => p.id));
+  for (const p of list) {
+    decided.delete(p.id);
+    const old = before.get(p.id);
+    if (!old || old.rev === p.rev) continue;
+    const diff = { ...corrected.get(p.id) };
+    for (const k of new Set(['name', ...Object.keys(old.fields), ...Object.keys(p.fields)])) {
+      const [a, b] = k === 'name' ? [old.title, p.title] : [old.fields[k], p.fields[k]];
+      if (k === 'name' && p.type === 'value') continue;
+      if (same(a, b)) continue;
+      const first = diff[k] ? diff[k][0] : a;
+      if (same(first, b)) delete diff[k]; else diff[k] = [first, b];
+    }
+    if (Object.keys(diff).length) corrected.set(p.id, diff); else corrected.delete(p.id);
+  }
+  const next = list.map((p) => p.id);
+  for (const id of order) {
+    if (!decided.has(id) || now.has(id)) continue;
+    const prev = order.slice(0, order.indexOf(id)).reverse().find((x) => next.includes(x));
+    next.splice(prev ? next.indexOf(prev) + 1 : 0, 0, id);
+  }
+  order = next;
+  D.props = [...list, ...[...decided.values()].map((d) => d.item)];
+}
+
+/** One action at a time: buttons are off while it runs, an error is shown and the data is read again. */
+async function act(fn) {
+  if (V.busy) return;
+  V.busy = true; draw();
+  try { await fn(); } catch (e) {
+    toast(e.message, 6000);
+    if (['stale', 'decided', 'source_cited', 'no_recording', 'no_source', 'no_questions'].includes(e.code)) { D.draft = {}; await refresh(); }
+  } finally { V.busy = false; draw(); }
+}
+
+// ---------- conversations ----------
+const STAMP = /^(\d{4}-\d{2}-\d{2})(?:-(\d{2})(\d{2}))?(?:-\d+)?[-_ ]*/;
+function recordingTitle(r) {
+  const stem = r.file.split('/').pop().replace(/\.[^.]+$/, ''), m = stem.match(STAMP);
+  const rest = (m ? stem.slice(m[0].length) : stem).replace(/[-_]+/g, ' ').trim();
+  if (rest) return rest[0].toUpperCase() + rest.slice(1);
+  return m?.[2] ? L().recordingAt(`${m[2]}:${m[3]}`) : L().recording;
+}
+const shortName = (name) => name.replace(/^(Rozmowa|Conversation) \d{4}-\d{2}-\d{2}: /, '');
+const inSource = (p, sid) => (sid ? p.quotes.some((q) => q.source_id === sid) : !p.quotes.some((q) => q.source_id));
+const listed = (sid) => order.map((id) => D.props.find((p) => p.id === id)).filter((p) => p && inSource(p, sid));
+const waiting = (sid) => listed(sid).filter((p) => !decided.has(p.id));
+
+function entries() {
+  if (!D.ov) return [];
+  const bySource = new Map(D.recs.filter((r) => r.source_id).map((r) => [r.source_id, r]));
+  const out = D.ov.conversations.map((c) => ({ key: c.id, sid: c.id, title: shortName(c.name), date: c.date, rec: bySource.get(c.id), run: c.run }));
+  const known = new Set(out.map((e) => e.sid));
+  for (const p of D.props) for (const q of p.quotes) { // documents and notes with something to decide
+    if (!q.source_id || known.has(q.source_id)) continue;
+    known.add(q.source_id);
+    out.push({ key: q.source_id, sid: q.source_id, title: shortName(q.source || ''), date: q.date, rec: bySource.get(q.source_id), run: null });
+  }
+  if (D.props.some((p) => inSource(p, null))) out.push({ key: 'none', sid: null, loose: true, title: L().noQuotes, date: '', run: 'done' });
+  for (const r of D.recs) if (!r.source_id) out.push({ key: r.id, sid: null, title: recordingTitle(r), date: r.date, rec: r });
+  for (const e of out) {
+    e.left = e.sid || e.loose ? waiting(e.sid) : [];
+    const working = D.busy && D.ov.run?.source_id === e.sid && e.sid;
+    e.state = !e.sid && !e.loose ? e.rec.status : working ? 'running' : e.run === 'running' ? 'cut' : e.run === 'interrupted' ? 'cut' : e.run || 'saved';
+  }
+  return out.sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.title.localeCompare(b.title));
+}
+const entry = () => entries().find((e) => e.key === V.key || (e.rec && e.rec.id === V.key)) || null;
+const isSaved = (e) => !!(e.sid || e.loose);
+
+// ---------- text of a conversation ----------
+const LINE = /^\[(\d+(?::\d{2}){1,2})\]\s*(?:([^:\n]{1,80}):\s*)?/;
+function lines(body) { // offsets count characters like the server does, not UTF-16 units
+  const all = Array.from(body), out = [];
+  for (let start = 0, i = 0; i <= all.length; i += 1) {
+    if (i < all.length && all[i] !== '\n') continue;
+    const text = all.slice(start, i).join(''), m = text.match(LINE), from = start + (m ? Array.from(m[0]).length : 0);
+    if (text.trim()) out.push({ from, to: i, time: m?.[1], who: m?.[2], chars: all.slice(from, i) });
+    start = i + 1;
+  }
+  return out;
+}
+const toMs = (time) => time.split(':').reduce((s, x) => s * 60 + Number(x), 0) * 1000;
+const clock = (ms) => { const s = Math.floor(ms / 1000), p = (n) => String(n).padStart(2, '0'); return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${p(Math.floor(s / 60))}:${p(s % 60)}`; };
+const length = (sec) => (sec ? `${Math.floor(sec / 60)}:${String(Math.round(sec) % 60).padStart(2, '0')}` : '');
+const quoted = (s) => (app.S.lang === 'pl' ? `„${s}”` : `“${s}”`);
+
+function transcript(sid, hl, also = []) {
+  const s = D.src[sid];
+  if (!s) return `<p class="muted">${L().loading}</p>`;
+  const people = [], marks = [...also.map((q) => [q.place, '']), [hl?.place, 'on']].filter(([p]) => p);
+  return lines(s.body).map((l) => {
+    if (l.who && !people.includes(l.who)) people.push(l.who);
+    let hit = false;
+    const cls = l.chars.map(() => null);
+    for (const [p, c] of marks) for (let i = Math.max(p.start, l.from); i < Math.min(p.end, l.to); i += 1) { cls[i - l.from] = c; if (c) hit = true; }
+    let html = '', open = null;
+    l.chars.forEach((ch, i) => { if (cls[i] !== open) { html += (open === null ? '' : '</mark>') + (cls[i] === null ? '' : `<mark class="${cls[i]}">`); open = cls[i]; } html += esc(ch); });
+    if (open !== null) html += '</mark>';
+    const n = people.indexOf(l.who) % 3;
+    return `<div class="an-ln${hit ? ' hit' : ''}">${timeMark(l.time && toMs(l.time), l.time || '', s.recording)}<div>${l.who ? `<span class="an-sp s${n}">${esc(l.who)}</span>` : ''}<p>${html}</p></div></div>`;
+  }).join('');
+}
+const timeMark = (ms, text, rid) => (rid && text ? `<button type="button" class="an-tm" data-an="play" data-a="${esc(rid)}:${ms}" title="${esc(L().play)}">${text}</button>` : `<span class="an-tm">${text}</span>`);
+
+const player = new Audio();
+player.addEventListener('error', () => { if (player.src) toast(L().playFailed); });
+
+// ---------- proposals ----------
+const typeName = (t) => L().types[t] || t;
+const number = (n) => new Intl.NumberFormat(app.S.lang === 'pl' ? 'pl-PL' : 'en-US', { maximumFractionDigits: 2, useGrouping: 'always' }).format(n);
+const range = (f) => `${f.low === f.high ? number(f.low) : `${number(f.low)}–${number(f.high)}`} ${L().units[f.unit] || f.unit || ''}`.trim();
+function title(p) {
+  if (p.type === 'value') return `${L().kinds[p.fields.kind] || p.fields.kind}: ${range(p.fields)}`;
+  if (p.item === 'link') return `${p.ends.source.name} ${L().rel[p.fields.relation] || p.fields.relation} ${p.ends.target.name}`;
+  return p.title;
+}
+function pick(e) {
+  const all = listed(e.sid), left = waiting(e.sid);
+  return all.find((p) => p.id === V.prop) || left[0] || null;
+}
+const openProposal = () => { const e = V.view === 'conv' && V.step === 'props' && entry(); return e ? pick(e) : null; };
+const quotesOf = (p) => { const fresh = p.quotes.filter((q) => q.new !== false); return fresh.length ? fresh : p.quotes; };
+function activeQuote() {
+  if (V.hl) return V.hl;
+  const p = openProposal(), sid = entry()?.sid;
+  return p ? quotesOf(p).find((q) => q.source_id === sid) || quotesOf(p)[0] || null : null;
+}
+const HIDDEN = new Set(['low', 'high', 'unit', 'kind', 'basis', 'author', 'category', 'relation', 'type', 'summary', 'description', 'created_at', 'updated_at', 'fde_only', 'data', 'name']);
+const shown = (k, v) => (v === null || v === undefined || v === '' ? `<span class="muted">${L().empty}</span>` : esc(k === 'stage' ? L().stages[v] || v : k === 'category' ? typeName(v) : Array.isArray(v) ? v.join(', ') : typeof v === 'number' ? number(v) : v));
+const changes = (c) => Object.entries(c).filter(([, [a, b]]) => !same(a, b)).sort(([a], [b]) => (b === 'name') - (a === 'name')).map(([k, [a, b]]) => `<div class="an-chg"><div><b>${L().was} · ${esc(L().fields[k] || k)}</b>${shown(k, a)}</div><div><b>${L().now}</b>${shown(k, b)}</div></div>`).join('');
+
+const btn = (name, a, text, cls = '', off = false) => `<button type="button" class="btn ${cls}" data-an="${name}" data-a="${esc(a)}"${off || V.busy ? ' disabled' : ''}>${esc(text)}</button>`;
+const lnk = (name, a, text, cls = '') => `<button type="button" class="an-lnk ${cls}" data-an="${name}" data-a="${esc(a)}">${esc(text)}</button>`;
+
+function cite(q, i, e) {
+  const active = activeQuote(), t = L();
+  const where = q.place ? [q.place.time, q.place.speaker].filter(Boolean).join(', ') : t.noPlace;
+  return `<blockquote class="an-cit${active === q ? ' on' : ''}" data-an="quote" data-a="${i}">${quoted(esc(q.text))}<small>${esc(where)}${q.source_id !== e.sid && q.source ? ` · ${esc(shortName(q.source))}` : ''} ${lnk('inTalk', i, t.inTalk, 'an-m')}</small></blockquote>`;
+}
+function chips(p) {
+  const t = L(), done = decided.has(p.id);
+  return p.links.map((l) => `<span class="an-tag n"><button type="button" class="an-chip" data-an="linkQuote" data-a="${esc(l.id)}" title="${esc(t.showLink)}">${esc((l.outgoing ? t.rel : t.relIn)[l.relation] || l.relation)}: ${esc(l.other.name)}${l.first_hand === false && /OWNS|DECIDES_ON/.test(l.relation) ? ` (${t.secondHand})` : ''}</button>${done || l.review !== 'proposed' ? '' : `<button type="button" class="an-ib xs" data-an="unlink" data-a="${esc(l.id)}" title="${esc(t.unlink)}" aria-label="${esc(t.unlink)}: ${esc(l.other.name)}">×</button>`}</span>`).join('');
+}
+function fixForm(p) {
+  const t = L(), can = (k) => p.editable.includes(k), id = (k) => `f-${k}-${p.id}`;
+  const val = (k) => (k === 'name' ? p.title : p.fields[k]);
+  const field = (k) => {
+    const v = val(k), label = `<label class="an-lbl" for="${id(k)}">${esc(t.fields[k] || k)}</label>`;
+    if (k === 'category' || k === 'stage') {
+      const all = k === 'stage' ? Object.entries(t.stages) : ['company', 'department', 'person', 'process', 'system', 'service', 'metric', 'money_flow', 'object'].map((c) => [c, typeName(c)]);
+      return `<div>${label}<select class="an-in" id="${id(k)}" data-f="${k}" data-keep>${all.map(([c, n]) => `<option value="${c}"${c === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
+    }
+    const text = Array.isArray(v) ? v.join(', ') : typeof v === 'number' ? number(v) : v ?? '';
+    return `<div>${label}${['summary', 'description', 'note', 'definition'].includes(k) ? `<textarea class="an-in" rows="3" id="${id(k)}" data-f="${k}" data-keep>${esc(text)}</textarea>` : `<input class="an-in" id="${id(k)}" data-f="${k}" data-keep value="${esc(text)}"${k === 'low' || k === 'high' ? ' inputmode="decimal"' : ''}>`}</div>`;
+  };
+  if (p.type === 'value') return `<div class="an-two">${['low', 'high', 'unit'].filter(can).map(field).join('')}</div>${can('note') ? field('note') : ''}`;
+  const main = ['name', 'summary'].filter(can);
+  return [...main, ...Object.keys(p.fields).filter((k) => can(k) && !main.includes(k) && p.fields[k] !== null && k !== 'kind')].map(field).join('');
+}
+const whyForm = (id) => { const t = L(); return `<div><label class="an-lbl" for="why-${esc(id)}">${t.why}</label><input class="an-in" id="why-${esc(id)}" data-why data-keep placeholder="${esc(t.whyPh)}"></div><div class="an-row">${t.whys.map((w) => `<button type="button" class="btn small" data-an="why" data-a="${esc(w)}">${esc(w)}</button>`).join('')}</div>`; };
+
+function proposalView(e) {
+  const t = L(), all = listed(e.sid), p = pick(e), left = waiting(e.sid), run = D.run[e.sid];
+  if (!p) {
+    const of = [...decided.values()].filter((d) => inSource(d.item, e.sid)), count = (x) => of.filter((d) => d.decision === x).length;
+    return one(`<h3>${of.length || !run ? t.doneH : t.noneH}</h3><p class="muted">${of.length ? t.doneP(count('approve'), count('reject')) : run ? t.noneP : ''}</p><div class="an-row">${e.sid ? btn('step', 'debrief', t.toDebrief, 'primary') : ''}${btn('decisions', '', t.decisions)}${e.sid ? lnk('run', '', run ? t.runAgain : t.runGo) : ''}</div>`);
+  }
+  const i = all.indexOf(p), minor = left.filter((x) => x.minor).length, d = decided.get(p.id), f = p.fields, fixed = !d && corrected.get(p.id);
+  const blocked = D.busy && D.ov.run ? `<p class="an-note">${esc(t.otherRun(shortName(D.ov.run.source)))}</p>` : '';
+  const cut = !blocked && ['stopped', 'error', 'cut'].includes(e.state) ? `<p class="an-note">${e.state === 'stopped' ? t.stoppedP : e.state === 'cut' ? t.cutP : t.errorP} ${t.partial} ${lnk('run', '', t.runAgain)}</p>` : '';
+  const body = [f.summary, f.description].filter((x, n, a) => x && a.indexOf(x) === n && !p.change?.summary && !fixed?.summary).map((x) => `<p class="an-sum">${esc(x)}</p>`).join('');
+  const rest = Object.entries(f).filter(([k, v]) => !HIDDEN.has(k) && v !== null && v !== '' && !(k === 'stage' && v === 'open') && t.fields[k] && !p.change?.[k] && !fixed?.[k]);
+  const controls = d
+    ? `<div class="an-row"><span class="an-tag ${d.decision === 'approve' ? 'g' : 'n'}">${d.decision === 'approve' ? t.approved : `${t.rejected}${d.reason ? `: ${esc(d.reason)}` : ''}`}</span>${d.decision === 'approve' && f.verdict !== 'confirmed' && p.type === 'value' ? `<span class="an-tag w">${t.stillUnverified}</span>` : ''}${p.item === 'link' ? '' : lnk('undo', p.id, t.undo)}</div>`
+    : V.form === 'fix' ? `<div class="an-row">${btn('fixGo', p.id, t.fixGo, 'primary big', D.busy)}${btn('form', '', t.cancel, 'ghost')}</div>`
+      : V.form === 'reject' ? `<div class="an-row">${btn('reject', p.id, t.reject, 'no big', D.busy)}${btn('form', '', t.cancel, 'ghost')}</div>`
+        : `<div class="an-row">${btn('approve', p.id, t.approve, 'primary big', D.busy)}${p.editable.length ? btn('form', 'fix', t.fix, 'big', D.busy) : ''}${btn('form', 'reject', t.reject, 'no big', D.busy)}</div>`;
+  return `<div class="an-body" data-sc="p-${esc(p.id)}"><div class="an-one"><div class="an-pager"><button type="button" class="an-ib" data-an="go" data-a="-1" aria-label="${t.prev}">‹</button><span>${t.of(i + 1, all.length)}</span><button type="button" class="an-ib" data-an="go" data-a="1" aria-label="${t.nextOne}">›</button><span class="an-grow"></span>${minor > 1 && !D.busy ? lnk('minor', '', t.minor(minor)) : ''}</div>
+    ${blocked}${cut}<div class="an-row"><span class="an-tag">${esc(typeName(p.type))}${p.change ? `, ${t.change}` : ''}</span>${fixed ? `<span class="an-tag g">${t.fixedByAgent}</span>` : ''}</div><h3>${esc(title(p))}</h3>
+    ${p.type === 'value' && p.problem ? `<p class="muted an-of">${t.problem}: ${esc(p.problem.name)}</p>` : ''}
+    ${p.type === 'value' ? `<div class="an-row"><span class="an-tag n">${t.basis[f.basis] || esc(f.basis || '')}</span><span class="an-tag ${p.verdict === 'confirmed' ? 'g' : 'w'}">${t.verdict[p.verdict] || esc(p.verdict || '')}</span></div>` : ''}
+    ${p.first_hand === false && p.type === 'responsibility' ? `<div class="an-row"><span class="an-tag w">${t.secondHand}</span></div>` : ''}
+    ${V.form === 'fix' ? '' : `${fixed ? changes(fixed) : ''}${p.change ? changes(Object.fromEntries(Object.entries(p.change).filter(([k]) => !fixed?.[k]))) : ''}${body}`}
+    ${p.links.length ? `<div class="an-row">${chips(p)}</div>` : ''}${quotesOf(p).map((q, n) => cite(q, n, e)).join('')}${V.form === 'fix' ? '' : `${rest.length ? `<dl class="an-dl">${rest.map(([k, v]) => `<dt>${esc(t.fields[k])}</dt><dd>${shown(k, v)}</dd>`).join('')}</dl>` : ''}`}
+    ${d ? '' : V.form === 'fix' ? `<div class="an-form">${fixForm(p)}</div>` : V.form === 'reject' ? `<div class="an-form">${whyForm(p.id)}</div>` : ''}</div></div><div class="an-foot">${controls}</div>`;
+}
+
+// ---------- the other steps ----------
+const one = (html) => `<div class="an-body"><div class="an-one plain">${html}</div></div>`;
+const bar = (n) => `<div class="an-bar${n ? '' : ' any'}">${n ? [1, 2, 3].map((i) => `<i class="${i < n ? 'done' : i === n ? 'now' : ''}"></i>`).join('') : '<i></i>'}</div>`;
+
+function recordingView(e) {
+  const t = L(), r = e.rec, key = app.S.settings ? app.S.settings.has_elevenlabs_key : true, file = `<p class="muted">${esc(r.file.split('/').pop())}${r.seconds ? ` · ${length(r.seconds)}` : ''}</p>`;
+  if (r.status === 'transcribing') return one(`<h3>${t.transcribingH}</h3>${file}${bar()}<p class="muted">${t.transcribingP}</p>`);
+  if (r.status === 'no_audio') return one(`<h3>${t.noAudioH}</h3><p>${t.noAudioP}</p>${file}`);
+  const head = r.status === 'failed' ? `<h3>${t.failedH}</h3>${file}<p class="an-note bad">${esc(r.error || '')}</p>` : r.status === 'interrupted' ? `<h3>${t.interruptedH}</h3>${file}<p>${t.interruptedP}</p>` : `<h3>${t.newH}</h3>${file}`;
+  const blocked = !key && !r.already_paid;
+  return one(`${head}${r.same_day_source ? `<p class="an-note">${esc(t.sameDay(shortName(r.same_day_source.name)))}</p>` : ''}
+    ${blocked ? `<p class="an-note bad">${t.noKey}</p><div class="an-row">${btn('settings', '', t.openSettings, 'primary')}</div>` : `<div class="an-row"><label class="an-lbl" for="people">${t.people}</label><select class="an-in" id="people" data-keep>${[2, 3, 4, 5, 6, 1].map((n) => `<option>${n}</option>`).join('')}<option value="">${t.unknown}</option></select></div>
+    <div class="an-row">${btn('transcribe', '', t.transcribe, 'primary big')}<span class="muted">${r.already_paid ? t.alreadyPaid : t.paid}</span></div>`}`);
+}
+const speakerName = (d, id) => d.speakers[id]?.name || d.speakers[id]?.role || L().speaker(Object.keys(d.speakers).indexOf(id) + 1);
+function draftView(e) {
+  const t = L(), d = D.draft[e.rec.id], ids = d && Object.keys(d.speakers);
+  if (!d) return one(`<p class="muted">${t.loading}</p>`);
+  return `<div class="an-body" data-sc="d"><div class="an-text">${d.segments.map((s) => {
+    const flags = d.flags.filter((f) => f.segment === s.id);
+    let html = esc(s.text);
+    for (const f of new Set(flags.map((x) => x.text))) html = html.split(esc(f)).join(`<mark class="hint">${esc(f)}</mark>`);
+    const who = `<select class="an-sp s${ids.indexOf(s.speaker) % 3}" data-assign="${s.id}" aria-label="${t.changeSpeaker}" title="${t.changeSpeaker}">${ids.map((i) => `<option value="${i}"${i === s.speaker ? ' selected' : ''}>${esc(speakerName(d, i))}</option>`).join('')}<option value="new">${t.newSpeaker}</option></select>`;
+    const body = V.ed === s.id ? `<textarea class="an-in" id="es-${s.id}" rows="3" data-keep>${esc(s.text)}</textarea><div class="an-acts">${btn('saveSeg', s.id, t.saveText, 'small primary')}${btn('split', s.id, t.split, 'small')}${s.text !== s.original ? btn('reset', s.id, t.original, 'small') : ''}${btn('editSeg', '', t.cancel, 'small ghost')}</div>`
+      : `<p class="tx">${html}</p><div class="an-acts">${s.removed ? '' : lnk('editSeg', s.id, t.edit)}${lnk('rm', s.id, s.removed ? t.restore : t.remove)}${s.removed ? '' : flags.filter((f, i) => flags.findIndex((g) => g.text === f.text) === i).map((f) => lnk('cut', `${s.id}|${f.text}`, t.cut[f.kind])).join('')}</div>`;
+    return `<div class="an-ln ${s.removed ? 'cut' : ''}" id="seg-${s.id}">${timeMark(s.t0, clock(s.t0), e.rec.id)}<div>${who}${body}</div></div>`;
+  }).join('')}</div></div>`;
+}
+function saveForm(e) {
+  const t = L(), d = D.draft[e.rec.id];
+  if (!d) return '';
+  const used = Object.keys(d.speakers).filter((id) => d.segments.some((s) => s.speaker === id && !s.removed)), removed = d.segments.filter((s) => s.removed).length;
+  const list = D.files.find((f) => f.name === D.next);
+  return `<div class="an-side2" data-sc="s">${used.map((id) => { const s = d.speakers[id]; return `<fieldset><legend class="an-lbl">${speakerName({ speakers: Object.fromEntries(Object.keys(d.speakers).map((k) => [k, {}])) }, id)}</legend><div class="an-who"><input class="an-in" id="n-${id}" data-who="${id}" data-keep placeholder="${t.firstName}" aria-label="${t.firstName}" value="${esc(s.name)}"><input class="an-in" id="r-${id}" data-who="${id}" data-keep placeholder="${t.role}" aria-label="${t.role}" value="${esc(s.role)}"></div><label class="an-ck"><input type="checkbox" id="m-${id}" data-who="${id}"${s.me ? ' checked' : ''}>${t.thatsMe}</label></fieldset>`; }).join('')}
+    <div><label class="an-lbl" for="day">${t.day}</label><input class="an-in" type="date" id="day" data-day value="${d.date}">${e.rec.date_known || d.rev > 1 ? '' : `<small class="muted">${t.dayUnknown}</small>`}</div>
+    ${d.flags.map((f) => `<button type="button" class="an-tag w" data-an="seg" data-a="${f.segment}">${t.flag[f.kind]} ${t.at} ${clock(f.t0)}</button>`).join('')}
+    ${removed ? `<span class="muted">${t.removedN(removed)}</span>` : ''}
+    ${list && list.date !== d.date ? `<label class="an-ck"><input type="checkbox" id="used" data-keep>${esc(t.usedList(list.title.split(' — ')[1] || list.title))}</label>` : ''}
+    <label class="an-ck"><input type="checkbox" id="consent" data-keep>${t.consent}</label>${btn('save', '', t.saveTalk, 'primary')}${lnk('transcribe', 'again', t.again)}</div>`;
+}
+function savedView(e) {
+  const t = L(), free = e.rec?.draft && e.state === 'saved' && !listed(e.sid).length;
+  return `<div class="an-body" data-sc="t-${e.sid}"><div class="an-text"><p class="an-row"><span class="an-tag n">${free ? t.canFix : t.fixed}</span>${free ? lnk('redo', e.key, t.fixAgain) : ''}</p>${transcript(e.sid, V.hl)}</div></div>`;
+}
+function runView(e) {
+  const t = L(), run = D.run[e.sid], claude = !app.S.agentBackends.length ? false : app.S.agentBackends.includes('claude');
+  if (e.state === 'running') {
+    const r = D.ov.run, sum = Object.entries(r.counts).filter(([, n]) => n).map(([k, n]) => `${t.counts[k]}: ${n}`).join(', ');
+    return one(`<h3>${t.runningH}</h3><p class="muted" aria-live="polite">${t.phase[r.phase] || ''}${sum ? ` (${sum})` : ''}</p>${bar({ reading: 1, proposing: 2, debrief: 3 }[r.phase] || 1)}<ul class="an-steps">${r.steps.slice(-5).map((s) => `<li>${esc(t.tools[s.tool] || String(s.tool).replaceAll('_', ' '))}${s.text ? `: <span>${esc(t.rel[s.text] || t.kinds[s.text] || s.text)}</span>` : ''}</li>`).join('')}</ul>${V.stopping ? btn('stop', '', t.stopping, 'no', true) : btn('stop', '', t.stop, 'no')}`);
+  }
+  const why = e.state === 'stopped' ? t.stoppedP : e.state === 'cut' ? t.cutP : e.state === 'error' ? t.errorP : t.runP;
+  return one(`<h3>${t.runH}</h3><p>${why}</p>${e.state === 'error' && run?.error ? `<p class="an-note bad">${esc(run.error)}</p>` : ''}${D.busy ? `<p class="an-note">${esc(t.otherRun(shortName(D.ov.run.source)))}</p>` : ''}
+    ${claude ? `<div class="an-row">${btn('run', '', run ? t.runAgain : t.runGo, 'primary big', D.busy)}</div>` : `<p class="an-note bad">${t.noAgent}</p>`}`);
+}
+function debriefView(e) {
+  const t = L(), d = D.deb[e.sid];
+  if (!d) return one(`<p class="muted">${t.loading}</p>`);
+  if (!d.debrief) return one(`<h3>${t.noDebriefH}</h3><p class="muted">${t.noDebriefP}</p>`);
+  const item = (x, good, n) => `<div class="an-deb"><div><span class="an-tag ${good ? 'g' : 'w'}">${good ? t.worked : t.improve}</span></div><p>${esc(x.text)}</p>${x.quote ? `<blockquote class="an-cit${V.hl?.text === x.quote ? ' on' : ''}" data-an="debQuote" data-a="${n}">${quoted(esc(x.quote))}<small>${esc([x.place?.time, x.place?.speaker].filter(Boolean).join(', '))} ${lnk('debTalk', n, t.inTalk, 'an-m')}</small></blockquote>` : ''}</div>`;
+  const ready = d.prepared || [];
+  return `<div class="an-body" data-sc="b"><div class="an-text"><p class="an-lead">${esc(d.debrief.summary)}</p>${d.debrief.worked ? item(d.debrief.worked, true, -1) : ''}${d.debrief.improve.map((x, n) => item(x, false, n)).join('')}
+    ${ready.length ? `<details class="an-more"><summary>${t.prepared} (${ready.length})</summary>${ready.map((q) => { const s = (q.fields.status || '').match(/^(answered|partly|not asked)(?:\s+[—-]\s+(.*))?/); return `<div class="an-q"><p>${esc(q.text)}</p>${s ? `<span class="an-tag ${s[1] === 'answered' ? 'g' : s[1] === 'partly' ? 'w' : 'n'}">${t.qStatus[s[1]]}</span>${s[2] ? `<small class="muted">${esc(s[2])}</small>` : ''}` : ''}</div>`; }).join('')}</details>` : ''}
+    <div class="an-row an-end">${btn('step', 'questions', t.toQuestions, 'primary')}</div></div></div>`;
+}
+function questionsView() {
+  const t = L(), q = D.q;
+  if (!q) return `<div class="an-body"><div class="an-text">${V.form === 'list' ? `<h3>${t.next}</h3>${dateRow('', '', true)}<div class="an-row an-end">${btn('createList', '', t.create, 'primary')}${btn('form', '', t.cancel, 'ghost')}</div>` : `<h3>${t.noQuestionsH}</h3><p class="muted">${t.noQuestionsP}</p>${btn('form', 'list', t.create, 'primary')}`}</div></div>`;
+  return `<div class="an-body" data-sc="q"><div class="an-text">${D.files.length > 1 ? `<div class="an-row an-lists"><label class="an-lbl" for="qfile">${t.list}</label><select class="an-in" id="qfile">${D.files.map((f) => `<option value="${esc(f.name)}"${f.name === q.name ? ' selected' : ''}>${esc([f.date || t.noDate, f.title.split(' — ')[1]].filter(Boolean).join(', '))}</option>`).join('')}</select></div>` : ''}
+    ${dateRow(q.who, q.date || '', !q.date)}
+    ${q.questions.map((x, i) => {
+    const more = Object.entries(x.fields).filter(([k, v]) => t.qField[k] && v && !(k === 'status' && v.startsWith('(')) && !/^[0-9a-f]{8}-/.test(v));
+    return `<div class="an-q2${x.closed ? ' closed' : ''}"><span class="n">${i + 1}</span><div><div class="an-qt" contenteditable="plaintext-only" role="textbox" aria-label="${t.questions} ${i + 1}" id="q-${x.id}" data-q="${x.id}" data-keep data-base="${esc(x.text)}">${esc(x.text)}</div>${V.more.has(x.text) ? `<dl class="an-dl">${more.map(([k, v]) => `<dt>${t.qField[k]}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}</div>
+      <span class="an-ibs">${more.length ? `<button type="button" class="an-ib" data-an="qmore" data-a="${esc(x.text)}" aria-expanded="${V.more.has(x.text)}" aria-label="${t.more}" title="${t.more}">⋯</button>` : ''}<button type="button" class="an-ib" data-an="qup" data-a="${i}" aria-label="${t.up}" title="${t.up}"${i ? '' : ' disabled'}>↑</button><button type="button" class="an-ib" data-an="qdel" data-a="${x.id}" aria-label="${t.del}" title="${t.del}">×</button></span></div>`;
+  }).join('') || `<p class="muted">${t.noneYet}</p>`}
+    <form class="an-row an-add" data-form="qadd"><input class="an-in" id="nq" data-keep placeholder="${t.newQuestion}" aria-label="${t.newQuestion}"><button class="btn"${V.busy ? ' disabled' : ''}>${t.add}</button></form>
+    ${q.documents.length ? `<h3>${t.documents}</h3>${q.documents.map((d) => `<p class="an-doc">${esc(d)}</p>`).join('')}` : ''}</div></div>`;
+}
+const dateRow = (who, date, open) => { const t = L(); return `<div class="an-row an-when"><div class="an-qwho"><label class="an-lbl" for="qw">${t.who}</label><input class="an-in" id="qw" data-qwho data-keep value="${esc(who)}"></div><div><label class="an-lbl" for="qd">${t.date}</label><input class="an-in" type="date" id="qd" data-qdate data-keep value="${date}"></div></div><label class="an-ck"><input type="checkbox" id="qopen" data-qopen${open ? ' checked' : ''}>${t.dateOpen}</label>`; };
+
+function homeView() {
+  const t = L(), rows = [], es = entries(), row = (a, b, c) => rows.push(`<div class="an-wait"><b>${esc(a)}</b><span class="muted">${esc(b)}</span>${c}</div>`);
+  if (D.error) return `${head(t.waiting)}${one(`<h3>${t.loadFailed}</h3><p class="an-note bad">${esc(D.error.message)}</p>${btn('reload', '', t.retry, 'primary')}`)}`;
+  if (!D.ready) return `${head(t.waiting)}${one(`<p class="muted">${t.loading}</p>`)}`;
+  let first = true;
+  const go = (e, text) => { const b = btn('conv', e.key, text, first ? 'primary' : ''); first = false; return b; };
+  for (const e of es) {
+    if (e.state === 'running') row(e.title, t.rowRunning, go(e, t.open));
+    else if (e.left.length) row(e.title, t.proposalsN(e.left.length), go(e, t.review));
+    else if (!isSaved(e) && e.state !== 'no_audio') row(e.title, { new: t.rowNew, draft: t.rowDraft }[e.state] || t.status[e.state], go(e, e.state === 'draft' ? t.check : t.open));
+    else if (['stopped', 'error', 'cut'].includes(e.state) || (e.state === 'saved' && e.rec?.draft)) row(e.title, e.state === 'saved' ? t.rowSaved : t.status[e.state], go(e, t.open));
+  }
+  const empty = es.length ? '' : `<h3>${t.emptyH}</h3><p class="muted">${t.emptyP}</p><div class="an-row">${btn('upload', '', V.uploading ? t.uploading : t.addRecording, 'primary', V.uploading)}</div>`;
+  const list = D.files.find((f) => f.name === D.next);
+  row(t.next, list ? `${list.date || t.noDate}, ${t.questionsN(list.open)}` : t.noList, btn('questions', '', list ? t.questions : t.prepare));
+  return `${head(t.waiting)}<div class="an-body" data-sc="h"><div class="an-text">${empty}${rows.join('')}</div></div>`;
+}
+
+// ---------- page ----------
+const head = (name, sub = '') => `<div class="an-hd"><div><h2>${esc(name)}</h2>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div><span class="an-m an-go">${btn('sheet', 'agent', L().agent, 'small')}${btn('sheet', 'map', L().map, 'small')}</span></div>`;
+function nav() {
+  const t = L(), es = entries();
+  const item = (name, a, text, sub, n, on) => `<button type="button" class="nav-item" data-an="${name}" data-a="${esc(a)}"${on ? ' aria-current="page"' : ''}><span class="lbl">${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${n ? `<span class="an-cnt">${n}</span>` : ''}</button>`;
+  const todo = D.props.filter((p) => !decided.has(p.id)).length + es.filter((e) => !isSaved(e) && !['no_audio', 'transcribing'].includes(e.state)).length + es.filter((e) => e.state === 'saved' && e.rec?.draft).length;
+  const inConv = V.view === 'conv' && !V.full && V.step !== 'questions', cur = entry();
+  const sub = (e) => (isSaved(e) ? (['running', 'stopped', 'error', 'cut'].includes(e.state) ? t.status[e.state] : e.state === 'done' && !e.left.length ? `${e.date}${e.date ? ' · ' : ''}${t.allDone}` : e.date) : t.status[e.state]);
+  return `${item('home', '', t.waiting, '', todo, V.view === 'home' && !V.full)}<p class="nav-h">${t.conversations}</p>${es.map((e) => item('conv', e.key, e.title, sub(e), e.left.length, inConv && cur?.key === e.key)).join('') || `<p class="an-none">${D.ready ? '' : t.loading}</p>`}
+    <p class="nav-h">${t.next}</p>${item('questions', '', t.questions, D.files.find((f) => f.name === D.next)?.date || (D.next ? t.noDate : t.noList), 0, !V.full && V.step === 'questions' && V.view !== 'home')}<div class="an-addrec">${btn('upload', '', V.uploading ? t.uploading : t.addRecording, 'small', V.uploading)}</div>`;
+}
+function main() {
+  const t = L(), e = entry();
+  if (V.view === 'home' || D.error || !D.ready) return homeView();
+  if (!e) return V.step === 'questions' ? head(t.next, D.q?.date || (D.q ? t.noDate : '')) + questionsView() : homeView();
+  const open = !isSaved(e);
+  const steps = `<div class="an-steps4">${Object.entries(t.steps).map(([k, name]) => `<button type="button" data-an="step" data-a="${k}"${V.step === k ? ' aria-current="step"' : ''}${(open && (k === 'props' || k === 'debrief')) || (e.loose && k !== 'props') ? ' disabled' : ''}>${name}${k === 'props' && e.left.length ? `<span class="an-cnt">${e.left.length}</span>` : ''}</button>`).join('')}</div>`;
+  const body = V.step === 'questions' ? questionsView()
+    : V.step === 'talk' ? (editingDraft(e) ? draftView(e) : open ? recordingView(e) : savedView(e))
+      : e.state === 'running' ? runView(e) : V.step === 'debrief' ? debriefView(e)
+        : listed(e.sid).length || e.state === 'done' ? proposalView(e) : runView(e);
+  return head(e.title, [e.date, length(e.rec?.seconds)].filter(Boolean).join(' · ')) + steps + body;
+}
+const editingDraft = (e) => !!e.rec?.draft && e.state === (e.sid ? 'saved' : 'draft') && (!e.sid || V.redo === e.key);
+function context() { // the first tab of the panel: what belongs to the open step
+  const e = entry();
+  if (V.view !== 'conv' || !e || V.step === 'questions') return null;
+  if (V.step === 'talk') return editingDraft(e) ? 'save' : null;
+  return e.sid && (V.step === 'debrief' || openProposal() || D.src[e.sid]) ? 'talk' : null;
+}
+const tab = () => { const want = V.sheet || V.panel; return want === 'ctx' && !context() ? 'agent' : want === 'map' && V.full === 'map' ? 'agent' : want; };
+function around(p) { // which nodes the small map shows for a proposal, or why it shows none
+  if (!p) return { text: L().mapNone };
+  if (p.item === 'link') return { ids: [p.ends.source.id, p.ends.target.id] };
+  if (p.problem) return { ids: [p.problem.id] };
+  if (['source', 'solution', 'trial'].includes(p.type)) return { text: L().mapOff };
+  return p.links.length || p.change || decided.has(p.id) ? { ids: [p.id] } : { text: L().mapLoose };
+}
+
+/** Replace the content of a place on the page without losing what the FDE is typing there. */
+function put(el, html) {
+  if (el.was === html) return;
+  const typed = new Map([...el.querySelectorAll('[data-keep]')].map((x) => [x.id, x])), focus = document.activeElement, scroll = new Map([...el.querySelectorAll('[data-sc]')].map((x) => [x.dataset.sc, x.scrollTop]));
+  const base = (x) => x.dataset.base ?? (x.type === 'checkbox' ? x.defaultChecked : x.tagName === 'SELECT' ? x.options.length : x.defaultValue);
+  const read = (x) => (x.isContentEditable ? x.textContent : x.type === 'checkbox' ? x.checked : x.value);
+  const old = [...typed].map(([id, x]) => [id, base(x), read(x)]), at = focus && el.contains(focus) && focus.id ? [focus.id, focus.selectionStart, focus.selectionEnd] : null;
+  el.innerHTML = html; el.was = html;
+  for (const [id, b, v] of old) {
+    const x = document.getElementById(id);
+    if (!x || base(x) !== b || read(x) === v) continue;
+    if (x.isContentEditable) x.textContent = v; else if (x.type === 'checkbox') x.checked = v; else x.value = v;
+  }
+  el.querySelectorAll('[data-sc]').forEach((x) => { if (scroll.has(x.dataset.sc)) x.scrollTop = scroll.get(x.dataset.sc); });
+  if (at) { const x = document.getElementById(at[0]); x?.focus({ preventScroll: true }); if (at[1] != null) try { x.setSelectionRange(at[1], at[2]); } catch { /* not a text field */ } }
+}
+
+function draw() {
+  const t = L(), on = V.mode === 'analysis', b = document.body;
+  b.dataset.mode = V.mode;
+  document.querySelectorAll('.an-seg button').forEach((x) => { x.setAttribute('aria-pressed', String(x.dataset.a === V.mode)); x.querySelector('span').textContent = t[x.dataset.a]; x.classList.toggle('rec', x.dataset.a === 'live' && !!app.S.recording); x.title = x.dataset.a === 'live' && app.S.recording ? `${t.live} (${t.recordingOn})` : t[x.dataset.a]; });
+  document.querySelectorAll('.an-seg').forEach((x) => x.setAttribute('aria-label', t.modes));
+  if (!on) return;
+  keep.set('fde-analysis', { mode: V.mode, view: V.view, key: V.key, step: V.step, prop: V.prop });
+  const which = tab(), ctx = context(), p = openProposal(), e = entry();
+  b.dataset.full = V.full ? 'yes' : 'no';
+  b.dataset.panel = (V.full ? V.fullPanel : V.panelOpen) ? 'open' : 'closed';
+  b.dataset.sheet = V.sheet ? 'yes' : ctx === 'save' && !V.full ? 'below' : 'no';
+  put($('anNav'), nav());
+  put($('anMain'), main());
+  // back from the whole map (or a tab) to the same place
+  const here = p ? title(p) : V.view === 'conv' && e ? e.title : V.step === 'questions' && V.view !== 'home' ? t.questions : t.waiting;
+  put($('anBack'), V.full ? `${btn('closeFull', '', `‹ ${t.backTo(here)}`, 'small')}<span class="an-m">${btn('sheet', 'agent', t.agent, 'small')}</span>` : '');
+  // panel
+  const tabs = [...(ctx ? [['ctx', ctx === 'save' ? t.save : t.ctx]] : []), ['agent', t.agent], ...(V.full === 'map' ? [] : [['map', t.map]])];
+  put($('anTabs'), `${V.sheet ? `<button type="button" class="btn small" data-an="closeSheet">‹ ${t.back}</button>` : ''}<div role="tablist">${tabs.map(([k, n]) => `<button type="button" role="tab" data-an="panel" data-a="${k}" aria-selected="${which === k}">${n}</button>`).join('')}</div><button type="button" class="live-hide an-d" data-an="fold" title="${t.hidePanel}" aria-label="${t.hidePanel}">⟩</button>`);
+  put($('anStrip'), tabs.map(([k, n]) => `<button type="button" data-an="panel" data-a="${k}">${n}</button>`).join(''));
+  $('anCtx').hidden = which !== 'ctx'; $('anChat').hidden = which !== 'agent'; $('anMap').hidden = which !== 'map';
+  const hit = activeQuote();
+  put($('anCtx'), ctx === 'save' ? saveForm(e) : ctx === 'talk' ? `<div class="an-ctx" data-sc="x">${hit && hit.source_id && hit.source_id !== e.sid ? `<p class="an-lbl">${esc(shortName(D.src[hit.source_id]?.name || ''))}</p>` : ''}${transcript(hit?.source_id || e.sid, hit, p ? quotesOf(p).filter((q) => q.source_id === (hit?.source_id || e.sid)) : [])}</div>` : '');
+  drawChat(here, p, e);
+  drawMap(which, p);
+  put($('anOver'), V.dlg ? `<div class="an-dlg" role="dialog" aria-modal="true"><div>${V.dlg()}</div></div>` : '');
+  const mark = `${which}|${p?.id}|${hit?.text}|${hit?.source_id}|${!!D.src[hit?.source_id]}|${V.sheet}`;
+  if (mark !== lastHit) {
+    lastHit = mark;
+    const box = document.querySelector('#anCtx .an-ctx'), line = box?.querySelector('.hit');
+    if (line) box.scrollTop = line.offsetTop - box.offsetTop - 90;
+  }
+}
+
+// ---------- the agent chat: the nodes of the Live mode, moved into the panel ----------
+function drawChat(here, p, e) {
+  const t = L(), S = app.S, list = S.conversations.length ? S.conversations : [{ id: 'main', title: '' }];
+  put($('anThreads'), `<select class="an-in" id="anThread" aria-label="${t.chat}">${list.map((c) => `<option value="${esc(c.id)}"${c.id === S.conv ? ' selected' : ''}>${esc(app.displayConvTitle(c))}</option>`).join('')}</select><button type="button" class="an-ib" data-an="newChat" title="${t.newChat}" aria-label="${t.newChat}">+</button>`);
+  const off = S.settings && !S.agentBackends.length;
+  put($('anSees'), off ? `<span class="an-note bad">${t.noChat}</span>` : (p || (V.view === 'conv' && e)) ? esc(t.sees(here)) : '');
+  if (p) $('msg').placeholder = t.askOpen; else if ($('msg').placeholder === t.askOpen) $('msg').placeholder = t.msgPh || $('msg').dataset.ph || '';
+}
+function moveChat(into) {
+  if (into) { $('anThreads').after($('chatScroll')); $('anSees').after($('form')); $('msg').dataset.ph = $('msg').placeholder; } else {
+    document.querySelector('.pane-chat').append($('chatScroll')); document.querySelector('section.work').append($('form'));
+    if ($('msg').dataset.ph) $('msg').placeholder = $('msg').dataset.ph;
+  }
+  app.scrollChat();
+}
+let told = false;
+$('form').addEventListener('submit', async (e) => { // the agent gets to know what is open right before the message
+  if (V.mode !== 'analysis' || told || app.S.busy || !$('msg').value.trim()) { told = false; return; }
+  e.preventDefault(); e.stopImmediatePropagation();
+  const open = entry(), conv = V.view === 'conv' ? open : null;
+  try { await req('focus', { scope: app.S.conv, source_id: conv?.sid || null, recording_id: conv && !conv.sid ? conv.rec?.id || null : null, proposal_id: openProposal()?.id || null }); } catch { /* the message goes without it */ }
+  told = true;
+  $('form').requestSubmit();
+}, true);
+
+// ---------- map ----------
+function drawMap(which, p) {
+  const t = L(), want = around(p), frame = $('anMapFrame');
+  put($('anMapText'), want.ids ? `<span class="muted">${decided.has(p.id) ? '' : p.problem ? t.mapValue : t.mapHint}</span>` : `<p class="muted">${want.text}</p>`);
+  put($('anMapGo'), btn('fullMap', '', t.wholeMap, 'small'));
+  frame.hidden = !want.ids;
+  if (which !== 'map' || !want.ids || !(V.sheet || b4(V))) return;
+  const src = `${BASE}/view/index.html?v=${mapVersion}-${want.ids.join('-').slice(0, 80)}#around=${want.ids.join(',')}`;
+  if (frame.getAttribute('src') !== src) frame.setAttribute('src', src);
+}
+const b4 = (v) => (v.full ? v.fullPanel : v.panelOpen);
+const mapNode = () => { const p = openProposal(); return p ? around(p).ids?.[0] : null; };
+function focusMap() { const id = mapNode(); if (V.full === 'map' && id) $('mapFrame').contentWindow.postMessage({ fde: 'focus', id }, '*'); }
+$('mapFrame').addEventListener('load', focusMap);
+
+let inside = false; // our own call of app.show
+const showPane = (p) => { inside = true; try { app.show(p); } finally { inside = false; } $('form').hidden = false; }; // the chat stays in the panel
+function openFull(pane) { V.full = pane; V.fullPanel = false; V.sheet = null; showPane(pane); deselect(pane); draw(); focusMap(); }
+function closeFull() { V.full = null; showPane('chat'); deselect(); draw(); }
+const deselect = (except) => document.querySelectorAll('.ttab[data-p]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.p === except)));
+window.addEventListener('fde:show', (ev) => {
+  if (V.mode !== 'analysis' || inside) return;
+  ev.preventDefault();
+  const { pane, auto } = ev.detail;
+  if (auto) { if (V.full) { if (document.querySelector(`.ttab[data-p="${CSS.escape(V.full)}"]`)) { showPane(V.full); deselect(V.full); } else closeFull(); } return; }
+  document.body.classList.remove('nav-open');
+  if (pane === 'chat') openPanel('agent'); else openFull(pane);
+});
+
+// ---------- moving around ----------
+const phone = () => matchMedia('(max-width: 820px)').matches;
+function openPanel(which) {
+  if (phone()) V.sheet = which; else { V.panel = which; if (V.full) V.fullPanel = true; else V.panelOpen = true; }
+  draw();
+  if (which === 'agent') { app.scrollChat(); if (!phone()) $('msg').focus(); }
+}
+function goto(changes) {
+  if (V.full) closeFull();
+  Object.assign(V, { form: null, hl: null, ed: null, redo: null, sheet: null, dlg: null }, changes);
+  document.body.classList.remove('nav-open');
+  draw(); refresh();
+}
+function setMode(mode) {
+  if (V.mode === mode) { if (mode === 'analysis' && V.full) closeFull(); return; }
+  V.mode = mode; V.full = null; V.sheet = null;
+  document.body.classList.remove('nav-open', 'mobile-trans');
+  document.body.dataset.mode = mode;
+  keep.set('fde-analysis', { ...keep.get('fde-analysis', {}), mode });
+  if (mode === 'analysis') { livePane = app.current(); moveChat(true); showPane('chat'); deselect(); draw(); refresh(); } else { player.pause(); moveChat(false); draw(); app.show(livePane); }
+}
+
+// ---------- edits of the transcript and the questions, one after another ----------
+let editing = null;
+function editDraft(ops) {
+  const id = entry().rec.id;
+  editing = (editing || Promise.resolve()).then(async () => {
+    try { D.draft[id] = await req(`recordings/${id}/edit`, { rev: D.draft[id].rev, ops }); } catch (e) {
+      toast(e.message, 6000);
+      if (e.code === 'stale') D.draft[id] = await req(`recordings/${id}`);
+    }
+  }).catch((e) => toast(e.message)).then(() => { draw(); });
+  const mine = editing; mine.then(() => { if (editing === mine) editing = null; });
+  return mine;
+}
+let asking = Promise.resolve();
+function editQuestions(ops) {
+  asking = asking.then(async () => { D.q = await req(`questions/${encodeURIComponent(D.q.name)}/edit`, { rev: D.q.rev, ops }); })
+    .catch(async (e) => { toast(e.message, 6000); await refresh(); }).then(() => draw());
+  return asking;
+}
+const segment = (id) => D.draft[entry().rec.id].segments.find((s) => s.id === id);
+const plain = (s) => s.replace(/\s+/g, ' ').trim();
+function parseNumber(v) {
+  let s = v.replace(/[\s  ]/g, '');
+  s = app.S.lang === 'pl' ? (s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) : s.replace(/,/g, '');
+  return s && Number.isFinite(Number(s)) ? Number(s) : null;
+}
+
+// ---------- decisions ----------
+function nextAfter(id, e) {
+  const all = listed(e.sid), i = all.findIndex((p) => p.id === id), rest = [...all.slice(i + 1), ...all.slice(0, i)].find((p) => !decided.has(p.id) && p.id !== id);
+  return rest?.id || null;
+}
+async function decide(id, decision, extra = {}) {
+  const e = entry(), item = D.props.find((p) => p.id === id);
+  const { results } = await req('proposals/decide', { decisions: [{ id, rev: item.rev, decision, ...extra }] });
+  decided.set(id, { item: { ...item, title: extra.changes?.name || item.title, fields: { ...item.fields, ...extra.changes } }, decision, reason: extra.reason });
+  for (const other of results[0].also || []) { const p = D.props.find((x) => x.id === other); if (p && !decided.has(other)) decided.set(other, { item: p, decision, reason: decision === 'reject' ? L().withProblem : undefined }); }
+  corrected.delete(id);
+  V.prop = nextAfter(id, e); V.form = null; V.hl = null;
+  toast(decision === 'approve' ? L().approved : L().rejected, 2600);
+  await refresh();
+}
+async function transcribe(confirm) {
+  const e = entry(), n = Number($('people')?.value) || null;
+  V.dlg = null;
+  try {
+    await req(`recordings/${e.rec.id}/transcribe`, { speakers: n, confirm });
+    delete D.draft[e.rec.id]; V.ed = null;
+  } catch (err) {
+    if (confirm || !['already_transcribed', 'audio_incomplete'].includes(err.code)) throw err;
+    askAgain(err);
+  }
+  await refresh();
+}
+function askAgain(err) {
+  V.dlg = () => { const t = L(); return err.code === 'audio_incomplete' ? `<h3>${t.incompleteH}</h3><p>${esc(err.message)}</p><div class="an-row">${btn('transcribeGo', '', t.incompleteGo, 'no')}${btn('closeDlg', '', t.cancel, 'primary')}</div>`
+    : `<h3>${t.againH}</h3><p>${t.againWhy[err.data.reason] || ''}</p><div class="an-row">${btn('transcribeGo', '', t.again, 'no')}${btn('closeDlg', '', t.keep, 'primary')}</div>`; };
+}
+async function saveTalk(confirmFlags) {
+  await editing;
+  const t = L(), e = entry(), d = D.draft[e.rec.id], used = new Set(d.segments.filter((s) => !s.removed).map((s) => s.speaker));
+  if ([...used].some((id) => !d.speakers[id].name && !d.speakers[id].role)) { toast(t.needNames); $(`n-${[...used].find((id) => !d.speakers[id].name && !d.speakers[id].role)}`)?.focus(); return; }
+  if (!$('consent').checked) { toast(t.needConsent); $('consent').focus(); return; }
+  V.dlg = null;
+  try {
+    const r = await req(`recordings/${e.rec.id}/save`, { rev: d.rev, consent: true, confirm_flags: confirmFlags, questions_file: $('used')?.checked ? D.next : undefined });
+    delete D.draft[e.rec.id]; delete D.src[r.source_id];
+    Object.assign(V, { key: r.source_id, step: 'props', redo: null, ed: null, prop: null });
+    toast(t.talkSaved);
+  } catch (err) {
+    if (err.code !== 'open_flags') throw err;
+    V.dlg = () => `<h3>${t.flagsH}</h3><p>${t.flagsP}</p><ul class="an-list">${err.data.flags.map((f) => `<li><span class="an-tm">${clock(f.t0)}</span> <mark class="hint">${esc(f.text)}</mark></li>`).join('')}</ul><div class="an-row">${btn('closeDlg', '', t.flagsBack, 'primary')}${btn('saveFlags', '', t.flagsKeep, 'no')}</div>`;
+    return;
+  }
+  await refresh();
+}
+async function run(confirm) {
+  const e = entry();
+  V.dlg = null;
+  try { await req('run', { source_id: e.sid, confirm }); V.step = 'props'; V.prop = null; V.stopping = false; } catch (err) {
+    if (err.code !== 'already_analysed' || confirm) throw err;
+    // stopped or failed: the button already said "again"; a finished run asks first
+    if (err.data.last_run !== 'done') return run(true);
+    V.dlg = () => { const t = L(), cost = D.run[e.sid]?.cost_usd; return `<h3>${t.twiceH}</h3><p>${t.twiceP}${cost ? ` ${t.cost(cost.toFixed(2))}` : ''}</p><div class="an-row">${btn('runGo', '', t.runAgain, 'no')}${btn('closeDlg', '', t.cancel, 'primary')}</div>`; };
+    return undefined;
+  }
+  return refresh();
+}
+
+const A = {
+  mode: setMode,
+  home: () => goto({ view: 'home', panel: 'ctx' }),
+  conv: (key) => { const e = entries().find((x) => x.key === key); goto({ view: 'conv', key, step: e && isSaved(e) ? 'props' : 'talk', prop: null, panel: 'ctx' }); },
+  questions: () => goto({ view: entry() ? 'conv' : 'questions', step: 'questions', qfile: null, panel: 'ctx' }),
+  step: (step) => { const same = V.prop; goto({ step, panel: 'ctx', prop: same }); },
+  reload: () => { D.ready = false; D.error = null; draw(); refresh(); },
+  settings: () => app.openSettings(),
+  panel: (k) => { if (V.sheet) { V.sheet = k; draw(); if (k === 'agent') app.scrollChat(); } else openPanel(k); },
+  fold: () => { if (V.full) V.fullPanel = false; else V.panelOpen = false; draw(); },
+  sheet: (k) => openPanel(k), closeSheet: () => { V.sheet = null; draw(); },
+  fullMap: () => openFull('map'), closeFull,
+  closeDlg: () => { V.dlg = null; draw(); },
+  newChat: () => $('newConvBtn').click(),
+  play: (a) => { const [rid, ms] = a.split(':'), src = `${BASE}/api/analysis/recordings/${rid}/audio`, at = Number(ms) / 1000; if (!player.paused && player.dataset.at === a) { player.pause(); return; } if (!player.src.endsWith(src)) player.src = src; player.dataset.at = a; player.currentTime = at; player.play().catch(() => {}); },
+  // recording
+  upload: () => $('anFile').click(),
+  transcribe: (a) => (a === 'again' ? (askAgain({ code: 'already_transcribed', data: { reason: 'transcribed' } }), draw()) : act(() => transcribe(entry().rec.status === 'interrupted'))),
+  transcribeGo: () => act(() => transcribe(true)),
+  editSeg: (id) => { V.ed = id || null; draw(); $(`es-${id}`)?.focus(); },
+  saveSeg: (id) => { const v = plain($(`es-${id}`).value); V.ed = null; if (v !== segment(id).text) editDraft([{ op: 'text', id, text: v }]); else draw(); },
+  split: (id) => { const x = $(`es-${id}`), text = plain(x.value), at = plain(x.value.slice(0, x.selectionStart)).length; if (!at || at >= text.length) { toast(L().splitHint); x.focus(); return; } V.ed = null; editDraft([...(text !== segment(id).text ? [{ op: 'text', id, text }] : []), { op: 'split', id, at }]); },
+  reset: (id) => { V.ed = null; editDraft([{ op: 'reset', id }]); },
+  rm: (id) => editDraft([{ op: segment(id).removed ? 'restore' : 'remove', ids: [id] }]),
+  cut: (a) => { const i = a.indexOf('|'); editDraft([{ op: 'cut', id: a.slice(0, i), fragment: a.slice(i + 1) }]); },
+  seg: (id) => { const x = $(`seg-${id}`); x?.scrollIntoView({ block: 'center', behavior: 'smooth' }); },
+  redo: (key) => { V.redo = key; draw(); refresh(); },
+  save: () => act(() => saveTalk(false)), saveFlags: () => act(() => saveTalk(true)),
+  // agent run
+  run: () => act(() => run(false)), runGo: () => act(() => run(true)),
+  stop: () => act(async () => { V.stopping = true; try { await req('run/stop', {}); } catch (e) { V.stopping = false; throw e; } }),
+  // proposals
+  go: (n) => { const e = entry(), all = listed(e.sid), i = all.indexOf(pick(e)); V.prop = all[(i + Number(n) + all.length) % all.length].id; V.form = null; V.hl = null; draw(); sourceOfQuote().then(draw); },
+  form: (k) => { V.form = k || null; draw(); document.querySelector('.an-form .an-in')?.focus(); },
+  why: (w) => { const x = document.querySelector('[data-why]'); x.value = w; x.focus(); },
+  approve: (id) => act(() => decide(id, 'approve')),
+  fixGo: (id) => {
+    const item = D.props.find((p) => p.id === id), out = {};
+    for (const x of document.querySelectorAll('.an-form [data-f]')) {
+      const k = x.dataset.f, old = k === 'name' ? item.title : item.fields[k];
+      let v = k === 'aliases' ? x.value.split(',').map((s) => s.trim()).filter(Boolean) : typeof old === 'number' || k === 'low' || k === 'high' ? parseNumber(x.value) : x.value.trim();
+      if (v === null) { toast(L().badNumber); x.focus(); return; }
+      if (v === '' && old == null) v = old;
+      if (v === '' && k !== 'name') v = null;
+      if (JSON.stringify(v) !== JSON.stringify(old ?? null) && !(v === undefined)) out[k] = v;
+    }
+    act(() => decide(id, 'approve', { changes: out }));
+  },
+  reject: (id) => { const x = document.querySelector('.an-form [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(() => decide(id, 'reject', { reason })); },
+  undo: (id) => act(async () => { await req('proposals/decide', { decisions: [{ id, decision: 'reopen' }] }); decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); V.prop = id; toast(L().undone, 2600); await refresh(); if (V.dlg) await showDecisions(); }),
+  quote: (i) => { V.hl = quotesOf(openProposal())[i]; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); sourceOfQuote().then(draw); },
+  inTalk: (i) => { V.hl = quotesOf(openProposal())[i]; openPanel('ctx'); sourceOfQuote().then(draw); },
+  linkQuote: (id) => { V.hl = openProposal().links.find((l) => l.id === id).quote; openPanel('ctx'); sourceOfQuote().then(draw); },
+  debQuote: (i) => { const d = D.deb[entry().sid].debrief, x = i === '-1' ? d.worked : d.improve[i]; V.hl = { text: x.quote, place: x.place, source_id: entry().sid }; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); },
+  debTalk: (i) => { A.debQuote(i); openPanel('ctx'); },
+  unlink: (id) => { const l = openProposal().links.find((x) => x.id === id); V.dlg = () => { const t = L(); return `<h3>${t.unlinkH}</h3><p>${esc((l.outgoing ? t.rel : t.relIn)[l.relation] || l.relation)}: <b>${esc(l.other.name)}</b></p>${whyForm(id)}<div class="an-row">${btn('unlinkGo', id, t.reject, 'no')}${btn('closeDlg', '', t.cancel, 'ghost')}</div>`; }; draw(); document.querySelector('.an-dlg [data-why]').focus(); },
+  unlinkGo: (id) => { const x = document.querySelector('.an-dlg [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(async () => { await req('proposals/reject-link', { id, reason }); V.dlg = null; V.hl = null; toast(L().unlinked, 2600); await refresh(); }); },
+  minor: () => { const e = entry(); V.dlg = () => { const t = L(); return `<h3>${t.minorH}</h3>${waiting(e.sid).filter((p) => p.minor).map((p) => `<label class="an-ck"><input type="checkbox" checked id="mi-${esc(p.id)}" data-minor="${esc(p.id)}" data-keep><span><b>${esc(title(p))}</b><br><span class="muted">${esc(typeName(p.type))}${p.change ? `, ${t.change}` : ''}${p.quotes[0]?.text ? ` · ${quoted(esc(p.quotes[0].text))}` : ''}</span></span></label>`).join('')}<div class="an-row">${btn('minorGo', '', t.minorGo, 'primary')}${btn('closeDlg', '', t.cancel, 'ghost')}</div>`; }; draw(); },
+  minorGo: () => { const ids = [...document.querySelectorAll('[data-minor]:checked')].map((x) => x.dataset.minor); if (!ids.length) return; act(async () => {
+    const items = ids.map((id) => D.props.find((p) => p.id === id)), { results } = await req('proposals/decide', { decisions: items.map((p) => ({ id: p.id, rev: p.rev, decision: 'approve' })) });
+    results.filter((r) => r.ok).forEach((r) => decided.set(r.id, { item: items.find((p) => p.id === r.id), decision: 'approve' }));
+    V.dlg = null; V.prop = null; V.hl = null;
+    const bad = results.filter((r) => !r.ok && r.code !== 'decided').length;
+    toast(bad ? L().notAll(bad) : L().approvedN(results.length)); await refresh();
+  }); },
+  decisions: () => act(showDecisions),
+  // questions
+  qmore: (text) => { if (V.more.has(text)) V.more.delete(text); else V.more.add(text); draw(); },
+  qup: (i) => act(() => editQuestions([{ op: 'move', id: D.q.questions[i].id, before: D.q.questions[i - 1].id }])),
+  qdel: (id) => act(() => editQuestions([{ op: 'remove', id: Number(id) }])),
+  createList: () => act(async () => { const day = $('qopen').checked ? null : $('qd').value || null; const q = await req('questions', { who: $('qw').value, date: day }); V.form = null; V.qfile = q.name; await refresh(); }),
+};
+async function showDecisions() {
+  const { decisions } = await req('decisions'), last = new Map();
+  decisions.forEach((d) => { if (!last.has(d.id)) last.set(d.id, d); });
+  const items = [...last.values()].filter((d) => d.decision !== 'reopen');
+  V.dlg = () => { const t = L(); return `<h3>${t.lastDecisions}</h3>${items.map((d) => `<div class="an-dec"><span><b>${esc(d.type === 'value' ? d.title.replace(/: (\w+)$/, (m, k) => `: ${t.kinds[k] || k}`) : d.title)}</b><br><span class="muted">${esc(typeName(d.type))} · ${d.decision === 'approve' ? t.approved : `${t.rejected}: ${esc(d.reason || '')}`}</span></span>${d.type === 'link' ? '' : lnk('undo', d.id, t.undo)}</div>`).join('') || `<p class="muted">${t.noDecisions}</p>`}<div class="an-row">${btn('closeDlg', '', t.close)}</div>`; };
+}
+
+// ---------- events ----------
+document.addEventListener('click', (e) => {
+  const x = e.target.closest('[data-an]');
+  if (x && !x.disabled) { A[x.dataset.an](x.dataset.a); return; }
+  if (e.target.classList?.contains('an-dlg')) A.closeDlg();
+});
+document.addEventListener('submit', (e) => {
+  if (e.target.dataset.form !== 'qadd') return;
+  e.preventDefault();
+  const v = plain($('nq').value);
+  if (v) act(async () => { $('nq').value = ''; await editQuestions([{ op: 'add', part: 'deepen', text: v }]); $('nq')?.focus(); });
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && V.mode === 'analysis') { if (V.dlg) A.closeDlg(); else if (V.sheet) A.closeSheet(); else if (V.ed) A.editSeg(''); }
+  if (e.key === 'Enter' && e.target.dataset?.q) { e.preventDefault(); e.target.blur(); }
+  if (e.key === 'Enter' && e.target.matches?.('.an-one [data-why]')) { e.preventDefault(); document.querySelector('[data-an="reject"]').click(); }
+});
+document.addEventListener('focusout', (e) => {
+  const id = e.target.dataset?.q;
+  if (!id || !D.q || !e.target.isConnected) return;
+  const v = plain(e.target.textContent), old = D.q.questions.find((q) => String(q.id) === id);
+  if (old && v && v !== old.text) editQuestions([{ op: 'edit', id: old.id, text: v }]); else if (!v && old) e.target.textContent = old.text;
+});
+document.addEventListener('change', (e) => {
+  const x = e.target, d = x.dataset;
+  if (d.assign) editDraft([{ op: 'assign', ids: [d.assign], speaker: x.value }]);
+  else if (d.who) editDraft([{ op: 'speaker', id: d.who, name: plain($(`n-${d.who}`).value), role: plain($(`r-${d.who}`).value), me: $(`m-${d.who}`).checked }]);
+  else if (d.day !== undefined && x.value) editDraft([{ op: 'date', date: x.value }]);
+  else if (d.qwho !== undefined && D.q) editQuestions([{ op: 'who', who: x.value }]);
+  else if (d.qdate !== undefined && x.value) { $('qopen').checked = false; if (D.q) setDay(x.value); }
+  else if (d.qopen !== undefined) { if (!D.q) return; if (x.checked) setDay(null); else { x.checked = !D.q.date; $('qd').showPicker?.(); $('qd').focus(); } }
+  else if (x.id === 'qfile') { V.qfile = x.value; refresh(); }
+  else if (x.id === 'anThread') app.switchConversation(x.value);
+  else if (x.id === 'anFile' && x.files[0]) { const f = x.files[0]; x.value = ''; upload(f); }
+});
+const setDay = (date) => act(async () => { await asking; const was = D.q.name, q = await req(`questions/${encodeURIComponent(was)}/date`, { date }); if (V.qfile === was || q.name !== was) V.qfile = q.name; await refresh(); });
+async function upload(file) {
+  if (file.size > MAX_UPLOAD) { toast(L().errors.too_big, 7000); return; }
+  V.uploading = true; draw();
+  try { const r = await req(`recordings/upload?name=${encodeURIComponent(file.name)}`, file, true); V.uploading = false; goto({ view: 'conv', key: r.id, step: 'talk', panel: 'ctx' }); } catch (e) { toast(e.message, 7000); } finally { V.uploading = false; draw(); }
+}
+
+let soon;
+const later = () => { if (V.mode !== 'analysis') return; clearTimeout(soon); soon = setTimeout(refresh, 150); };
+function listen(es) {
+  if (!es) return;
+  const on = (name, fn) => es.addEventListener(name, (e) => { try { fn(JSON.parse(e.data)); } catch { fn(null); } });
+  ['analysis_changed', 'stage', 'chat_done', 'recording'].forEach((n) => on(n, later));
+  on('analysis_run', (r) => { if (!D.ov || !r) return; const was = D.ov.run?.status; D.ov.run = r; D.run[r.source_id] = r; if (r.status !== 'running') V.stopping = false; if (was !== r.status || r.status !== 'running') later(); else draw(); });
+  on('map', () => { mapVersion += 1; draw(); later(); });
+  ['conversations', 'settings', 'agent'].forEach((n) => on(n, () => setTimeout(draw)));
+  es.addEventListener('open', () => { D.src = {}; later(); });
+}
+window.addEventListener('fde:stream', (e) => listen(e.detail));
+
+// ---------- start: the parts of the page this mode needs ----------
+function build() {
+  const icon = { live: '<circle cx="12" cy="12" r="3.2" fill="currentColor"/><path d="M6.5 6.5a8 8 0 0 0 0 11M17.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', analysis: '<path d="m4 12.5 5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' };
+  const seg = `<div class="an-seg" role="group">${['live', 'analysis'].map((m) => `<button type="button" data-an="mode" data-a="${m}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">${icon[m]}</svg><span></span></button>`).join('')}</div>`;
+  const el = (html) => { const x = document.createElement('template'); x.innerHTML = html; return x.content; };
+  document.querySelector('.side-brand').after(el(seg));
+  document.querySelector('.mobile-bar').append(el(seg));
+  document.querySelector('.side-divider').after(el('<div class="an-nav" id="anNav"></div>'));
+  document.querySelector('section.work').prepend(el('<div class="an-back" id="anBack"></div>'));
+  $('live').before(el('<section class="an-main" id="anMain"></section>'));
+  $('live').after(el(`<aside class="an-panel" id="anPanel"><div class="an-strip" id="anStrip"></div><div class="an-tabs" id="anTabs"></div><div class="an-tabc" id="anCtx"></div>
+    <div class="an-tabc" id="anChat" hidden><div class="an-threads" id="anThreads"></div><div class="an-sees" id="anSees"></div></div>
+    <div class="an-tabc an-mapbox" id="anMap" hidden><iframe id="anMapFrame" title="Map" sandbox="allow-scripts" hidden></iframe><div class="an-mapfoot"><div id="anMapText"></div><div id="anMapGo"></div></div></div></aside>`));
+  document.body.append(el(`<div id="anOver"></div><input type="file" id="anFile" accept="${AUDIO}" hidden>`));
+}
+build();
+draw();
+listen(app.activeEs);
+new MutationObserver(() => { $('msg').dataset.ph = $('msg').placeholder; draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+new MutationObserver(() => draw()).observe($('convList'), { childList: true });
+if (saved.mode === 'analysis') setMode('analysis');

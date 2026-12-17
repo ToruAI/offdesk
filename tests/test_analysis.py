@@ -263,6 +263,22 @@ class ProposalTests(Case):
         self.assertEqual(BODY[quote['place']['start']:quote['place']['end']], 'było „sto dwadzieścia” zwrotów – każdy')
         self.assertEqual(self.api.proposals.list(source='other'), [])
 
+    def test_chat_agent_is_told_once_what_is_open_on_the_screen(self):
+        self.propose()
+        self.app.live = self.client / 'raw'
+        item = next(i for i in self.api.proposals.list() if i['item'] == 'node')
+        self.api.post(['focus'], {'scope': 'main', 'source_id': self.source, 'proposal_id': item['id']})
+        self.assertNotIn('analysis mode', self.app.context_line('map'))  # another chat
+        line = self.app.context_line('main')
+        for text in (self.source, item['id'], item['title'], item['quotes'][0]['text'], 'update_node', 'you cannot'):
+            self.assertIn(text, line)
+        self.assertNotIn('analysis mode', self.app.context_line('main'))  # the next message may be about something else
+        self.api.post(['focus'], {'scope': 'main', 'source_id': 'gone', 'proposal_id': 'gone'})
+        self.assertNotIn('analysis mode', self.app.context_line('main'))
+        with patch('tools.live.analysis_api.FOCUS_SECONDS', -1):
+            self.api.post(['focus'], {'source_id': self.source})
+        self.assertNotIn('analysis mode', self.app.context_line('main'))
+
     def test_place_agrees_with_the_graph_rule_for_quotes(self):
         for quote in ('Subiekt', 'SUBIEKT.\n', 'było "sto', 'nie ma tego', '', 'zwrotów - każdy', 'Anna:  Zwroty'):
             self.assertEqual(find_place(BODY, quote) is not None, quote_found(BODY, quote), quote)
@@ -491,6 +507,15 @@ class QuestionTests(Case):
             ('deepen', 'Co się psuje w dziale zakupów?'), ('deepen', 'Ile zwrotów?'), ('widen', 'Skąd firma ma klientów?')])
         self.assertEqual(moved['documents'], ['raport zwrotów', 'faktury'])
         self.assertIn('### 2. Ile zwrotów?', (self.dir / 'anna.md').read_text())
+
+    def test_the_other_person_is_a_part_of_the_title(self):
+        data = self.api.questions.read('anna.md')
+        self.assertEqual(data['who'], 'Anna')
+        data = self.api.questions.edit('anna.md', data['rev'], [{'op': 'who', 'who': 'Marek, magazyn'}])
+        self.assertEqual((data['who'], data['title']), ('Marek, magazyn', 'Visit (data nieustalona) — Marek, magazyn'))
+        self.assertEqual((self.dir / 'anna.md').read_text(), QUESTIONS.replace('— Anna', '— Marek, magazyn'))
+        data = self.api.questions.edit('anna.md', data['rev'], [{'op': 'who', 'who': ''}])
+        self.assertEqual((data['who'], data['title']), ('', 'Visit (data nieustalona)'))
 
     def test_names_stay_inside_the_folder(self):
         for name in ('../fde.json', '/etc/passwd.md', 'README.md', '.hidden.md', 'a/b.md'):

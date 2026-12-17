@@ -1513,6 +1513,7 @@ def make_handler(app):
                'copilot.js': 'text/javascript', 'copilot.css': 'text/css',
                'audio-buffer.js': 'text/javascript', 'hosted-i18n.js': 'text/javascript'}
     analysis = AnalysisApi(app)
+    statics.update({'analysis.js': 'text/javascript', 'analysis-i18n.js': 'text/javascript', 'analysis.css': 'text/css'})
 
     class H(BaseHTTPRequestHandler):
         server_version = 'fde-live'

@@ -2,7 +2,9 @@
 
 Endpoints and payloads: tools/live/README.md, section "Analysis mode".
 """
+import json
 import re
+import time
 from datetime import date
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -16,6 +18,13 @@ from tools.live.transcripts import Recordings
 PREFIX = '/api/analysis/'
 AUDIO_TYPES = {'.m4a': 'audio/mp4', '.mp4': 'audio/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.webm': 'audio/webm',
                '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.aac': 'audio/aac', '.flac': 'audio/flac', '.aiff': 'audio/aiff'}
+FOCUS_SECONDS = 30  # the screen sends it right before the message
+OPEN_PROPOSAL = ('Open proposal, waiting for the FDE\'s decision ({what}): {data} '
+                 'When the FDE says "this", "it" or "the proposal", they mean this one. Answer from the text of its source (get_sources), '
+                 'with the time and the speaker. When they ask for a correction, change this very node with update_node (for a number: '
+                 'the value node) or add a link with link_node; never add a second node for the same thing. The corrected version shows '
+                 'on the screen at once and the FDE approves or rejects it with a button; you cannot. A wrong link is removed by the FDE '
+                 'with the x next to it.')
 
 
 class AnalysisApi:
@@ -25,6 +34,9 @@ class AnalysisApi:
         self.questions = QuestionFiles(app)
         self.agent = Proposer(app, self.questions)
         self.proposals = Proposals(app, busy=self.agent.busy)
+        self.open = None  # what the FDE has on the screen: used by the next chat message, then forgotten
+        if line := getattr(app, 'context_line', None):
+            app.context_line = lambda scope='main': line(scope) + self.on_screen(scope)
 
     def serve(self, handler, method):
         """Answer one request of the screen's HTTP handler; the handler already checked host and token."""
@@ -84,6 +96,9 @@ class AnalysisApi:
                 if body.get('questions_file'):  # the list used in this conversation gets its day
                     saved['questions_file'] = self.questions.set_date(body['questions_file'], saved['date'])['name']
                 return saved
+            case ['focus']:
+                self.open = {**body, 'until': time.monotonic() + FOCUS_SECONDS}
+                return {'ok': True}
             case ['run']:
                 return {'run': self.agent.start(body.get('source_id'), confirm=body.get('confirm') is True)}
             case ['run', 'stop']:
@@ -99,6 +114,38 @@ class AnalysisApi:
             case ['questions', name, 'date']:
                 return self.questions.set_date(name, body.get('date'))
         raise ApiError(404, 'not_found', 'not found')
+
+    def on_screen(self, scope):
+        """The open conversation and proposal, for the chat agent: "where is this from?" needs to know what "this" is."""
+        seen = self.open
+        if not seen or seen.get('scope', 'main') != scope:
+            return ''
+        self.open = None
+        if time.monotonic() > seen['until']:
+            return ''
+        parts = []
+        try:
+            if seen.get('source_id'):
+                s = self.agent.source(seen['source_id'])
+                parts.append(f'Open conversation: "{s["name"]}", {s["date"]}, source UUID {s["id"]}.')
+            elif seen.get('recording_id'):
+                f = self.recordings.file(seen['recording_id'])
+                draft = self.recordings.dir / seen['recording_id'] / 'draft.json'
+                parts.append(f'Open recording: {self.recordings.rel(f)}; not saved as a source yet, so it is not evidence.'
+                             + (f' Its transcript: {draft}' if draft.is_file() else ' It has no transcript yet.'))
+        except ApiError:
+            pass  # removed in the meantime
+        item = next((i for i in self.proposals.list() if i['id'] == seen['proposal_id']), None) if seen.get('proposal_id') else None
+        if item:
+            data = {'title': item['title'], 'type': item['type'], 'fields': item['fields'], 'change_before_after': item['change'],
+                    'problem': item['problem'], 'ends': item.get('ends'),
+                    'links': [{'relation': link['relation'], 'outgoing': link['outgoing'], 'other': link['other'],
+                               'quote': link['quote']['text']} for link in item['links']],
+                    'quotes': [{'text': q['text'], 'source_id': q['source_id'], 'time': (q['place'] or {}).get('time'),
+                                'speaker': (q['place'] or {}).get('speaker')} for q in item['quotes']]}
+            parts.append(OPEN_PROPOSAL.format(what='link' if item['item'] == 'link' else f'node UUID {item["id"]}',
+                                              data=json.dumps(data, ensure_ascii=False, default=str)))
+        return '\n[analysis mode on the screen. ' + ' '.join(parts) + ']' if parts else ''
 
     def source(self, sid):
         """One source as numbered lines, for the transcript beside the proposals."""

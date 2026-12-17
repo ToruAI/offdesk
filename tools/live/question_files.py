@@ -14,6 +14,7 @@ from tools.live.analysis_common import ApiError
 NAME_RE = re.compile(r'^[\w][\w .-]{0,100}\.md$')
 DATED_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})-?')
 FIELD_RE = re.compile(r'^(\s*-\s*)(?:\*\*)?([^:*\n]{2,40}?)(?:\*\*)?:(?:\*\*)?\s*(.*)$')
+TITLE_RE = re.compile(r'^(# .*?)(?:\s+[—–-]\s+(.*?))?\s*$')
 NUMBER_RE = re.compile(r'^(###\s+)(\d+)\.\s*')
 PARTS = {'deepen': ('deepen', 'pogłęb'), 'widen': ('widen', 'poszerz'), 'documents': ('documents', 'dokument')}
 HEADINGS = {'deepen': '## Deepen', 'widen': '## Widen', 'documents': '## Ask for documents'}
@@ -42,13 +43,13 @@ def part_of(heading):
 
 def parse(text):
     """Title, goal, questions (id = block number) and the documents to ask for."""
-    out, part = {'title': '', 'goal': '', 'questions': [], 'documents': []}, None
+    out, part = {'title': '', 'who': '', 'goal': '', 'questions': [], 'documents': []}, None
     for i, block in enumerate(split(text)):
         head = block[0].strip() if block else ''
         if i == 0:
             for line in block:
                 if line.startswith('# '):
-                    out['title'] = line[2:].strip()
+                    out['title'], out['who'] = line[2:].strip(), TITLE_RE.match(line).group(2) or ''
                 elif re.match(r'^(goal|cel)\b[^:]*:', line, re.I):
                     out['goal'] = line.split(':', 1)[1].strip()
         elif head.startswith('### '):
@@ -154,6 +155,12 @@ def apply(text, ops):
                     raise ApiError(400, 'part', 'Give the question to move before, or the part to move to.')
                 blocks.insert(_part_end(blocks, op['part']), b)
             order = True
+        elif kind == 'who':
+            at = next((i for i, line in enumerate(blocks[0]) if line.startswith('# ')), None)
+            if at is None:
+                blocks[0].insert(0, '# Visit\n')
+            head, who = TITLE_RE.match(blocks[0][at or 0]).group(1), _clean(op.get('who'), 120)
+            blocks[0][at or 0] = f'{head} — {who}\n' if who else f'{head}\n'
         elif kind == 'document':
             if not _clean(op.get('text')):
                 raise ApiError(400, 'empty', 'Give the name of the document.')

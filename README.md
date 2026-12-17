@@ -167,7 +167,7 @@ Agent-agnostic skills in [`skills/`](skills/) (Claude Code, Codex, Antigravity):
 
 | Skill | What it does |
 |---|---|
-| [`/offdesk`](skills/offdesk/SKILL.md) | Discovery: first intake (`start`), gap-driven visit questions (`questions`), transcript or notes → graph proposals (`after-visit`), the live screen (`live`). |
+| [`/offdesk`](skills/offdesk/SKILL.md) | Discovery: first intake (`start`), gap-driven visit questions (`questions`), transcript or notes → graph proposals (`after-visit`), the live screen (`live`). The screen has two modes: **Live** for the conversation itself and **Analysis** for the work after it (transcript, proposals one at a time with their quotes, debrief, next questions). |
 | [`/offdesk-poc`](skills/offdesk-poc/SKILL.md) | Ranks problems by computed loss and POC readiness, walks the impact chain, locks `POC_SPEC.md` (scope, KPI, definition of done) and builds a POC fitted to the company. |
 | [`/offdesk-eval`](skills/offdesk-eval/SKILL.md) | Audits a built POC against the graph on six evidence-backed dimensions, runs it, and gives a verdict citing Relate UUIDs. |
 
