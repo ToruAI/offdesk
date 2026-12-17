@@ -62,7 +62,7 @@ If the connection breaks, the sign-in lapses or the server restarts, recording g
 ## What protects the data
 
 - Without a session only the sign-in page, its static files and `/healthz` answer.
-- The password is kept as a scrypt hash. Five wrong passwords from one place start a wait that doubles up to 15 minutes. A browser that signed in before has its own count, so a stranger cannot lock you out.
+- The password is kept as a scrypt hash. Five wrong passwords from one place start a wait that doubles up to 15 minutes. A browser that signed in before has its own count, so a stranger who keeps guessing cannot lock it out. A new device may have to wait until the guessing stops (up to 15 minutes).
 - The session cookie is `HttpOnly`, `Secure`, `SameSite=Strict`. A session ends after 12 idle hours, after 7 days, on sign-out and on a restart. Every change also needs the right `Origin` and a token from the page.
 - Each client has its own address, state and agent. Folder names are looked up in the list of clients; links to other folders are refused.
 - The agent has no shell, no web access and no Git here, and sees only the folder of its client (Claude Code runs with `--restricted`). Transcripts contain other people's words, so they must not be able to make the agent run anything. Antigravity (`agy`) is off, because it has no such switch.

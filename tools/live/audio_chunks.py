@@ -21,6 +21,13 @@ def _read(app, stamp):
         return None
 
 
+def taken(app, stamp):
+    """Clearing the transcript keeps the audio, so a new recording in the same minute must not
+    get the old name: its audio would count as already received."""
+    return any(p.exists() for p in (app.live / f'{stamp}.jsonl', _marker(app, stamp),
+                                    *(app.client / 'raw' / f'{stamp}{ext}' for ext in TYPES.values())))
+
+
 def append(app, stamp, offset, kind, data):
     """Return (HTTP status, reply). The caller has checked the stamp format."""
     if not (offset.isascii() and offset.isdigit()) or kind not in TYPES:

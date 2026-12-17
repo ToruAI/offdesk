@@ -124,6 +124,8 @@ class HostedTests(unittest.TestCase):
         self.assertEqual(page.headers['X-Frame-Options'], 'SAMEORIGIN')
         self.assertIn(csrf, page.text)
         self.assertIn('data-base="/c/acme"', page.text)
+        scripts = [page.text.index(f'src="/static/{n}.js"') for n in ('hosted', 'app')]
+        self.assertEqual(scripts, sorted(scripts))  # the prefix must be in place before app.js asks for anything
         self.assertNotIn(self.clients.open['acme'][0].secret, page.text)
         view = self.ask('GET', '/c/acme/view/index.html', cookie=cookie)
         self.assertIn('map of acme', view.text)
@@ -334,6 +336,21 @@ class HostedTests(unittest.TestCase):
         self.assertEqual(piece(12, b'dd'), (200, 14))  # late repeat after closing
         self.assertEqual(piece(14, b'ee')[0], 400)
         self.assertEqual(f.read_bytes(), b'rewritten by ffmpeg')
+
+    def test_clearing_and_recording_again_in_the_same_minute(self):
+        who = self.signed_in()
+
+        def record(data):
+            stamp = json.loads(self.post('/c/acme/api/recording/start', {'consent': True}, who).text)['stamp']
+            r = self.post(f'/c/acme/api/recording/audio?stamp={stamp}&offset=0&type=webm', data, who)
+            self.assertEqual(json.loads(r.text), {'ok': True, 'size': len(data)})
+            self.assertEqual(self.post('/c/acme/api/recording/stop', {'stamp': stamp, 'bytes': len(data)}, who).status, 200)
+            return self.root / 'acme' / 'raw' / f'{stamp}.webm'
+        test = record(b'microphone test')
+        self.assertEqual(self.post('/c/acme/api/transcript/clear', {}, who).status, 200)
+        real = record(b'the real meeting, much longer than the test')
+        self.assertNotEqual(test, real)
+        self.assertEqual(real.read_bytes(), b'the real meeting, much longer than the test')
 
     def test_mp4_from_a_phone_and_repeated_lines(self):
         who = self.signed_in()

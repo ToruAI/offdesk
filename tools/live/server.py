@@ -764,7 +764,7 @@ class Live:
             stamp = datetime.now().strftime('%Y-%m-%d-%H%M')
             n = 2
             base = stamp
-            while (self.live / f'{stamp}.jsonl').exists():
+            while audio_chunks.taken(self, stamp):
                 stamp, n = f'{base}-{n}', n + 1
             at = now_iso()
             self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'consent', 'at': at, 'who': who or None,
