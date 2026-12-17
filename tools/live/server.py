@@ -40,6 +40,7 @@ sys.path.insert(0, str(FRAMEWORK))
 from tools import workspace  # noqa: E402  (read-only graph access and visit artifacts)
 from tools import doctor  # noqa: E402  (setup check: Claude login, ElevenLabs key, HTTPS certificates)
 from tools.live.copilot import Copilot  # noqa: E402  (goal, current questions, web checks in the background)
+from tools.live.analysis_api import AnalysisApi  # noqa: E402  (analysis mode after a conversation)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
 STAMP_RE = re.compile(r'^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$')
@@ -1505,6 +1506,7 @@ def token_from_elevenlabs(key):
 def make_handler(app):
     statics = {'app.js': 'text/javascript', 'stt.js': 'text/javascript', 'app.css': 'text/css',
                'copilot.js': 'text/javascript', 'copilot.css': 'text/css'}
+    analysis = AnalysisApi(app)
 
     class H(BaseHTTPRequestHandler):
         server_version = 'fde-live'
@@ -1567,6 +1569,8 @@ def make_handler(app):
                 return self.send(204, b'', 'image/x-icon')
             if path.startswith('/static/') and path[8:] in statics:
                 return self.send(200, (STATIC / path[8:]).read_bytes(), statics[path[8:]] + '; charset=utf-8')
+            if path.startswith('/api/analysis/'):
+                return analysis.serve(self, 'GET')
             if path == '/api/state':
                 if app.setup:  # something was missing: look again, it may be installed by now
                     threading.Thread(target=app.check_setup, daemon=True).start()
@@ -1649,6 +1653,8 @@ def make_handler(app):
                 return self.send(403, {'error': 'forbidden'})
             u = urlparse(self.path)
             path, qs = u.path, dict(p.split('=', 1) for p in u.query.split('&') if '=' in p)
+            if path.startswith('/api/analysis/'):
+                return analysis.serve(self, 'POST')
             try:
                 if path == '/api/questions/answer':
                     b = self.json_body()

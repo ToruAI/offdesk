@@ -6,6 +6,9 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Added
 
+- Backend of the analysis mode of the live screen (`/api/analysis/`; the screen itself is not there yet): the work after a conversation without a terminal. Transcription with speaker separation that never pays twice for one recording without confirmation, corrections and removed fragments before saving, consent, an agent run limited to graph tools with progress and stop, decisions on proposals with the quote and its place, debrief, question editing and a list of what waits for a decision.
+- Question files without a date in the name (`questions/<who>.md`) count as the next conversation. They get the date when the day is known or the conversation is saved.
+- An agent's change to a reviewed node keeps the previous values (`previous_version`), so rejecting the change brings them back. Links have their own review: `Graph.link_node(review=...)` and `Graph.review_link`.
 - Online calls are transcribed in two tracks: "Mikrofon" (you) and "Komputer" (the call). The recording keeps them in separate channels, left and right.
 - Live screen: the goal of the conversation is visible and editable above the chat. It starts from the visit plan and follows what you type in the chat (with undo); questions and web checks serve it.
 - Live screen: companies, numbers, products and claims from the call are checked on the web in the background. A fact shows up with its source, confidence and one sentence on why it matters; what does not serve the goal goes to a folded list. "check X" in the chat starts a check, and the chat itself can search the web. One switch turns all of it off. Only a short search phrase leaves the computer, never the transcript or the goal.
@@ -16,6 +19,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 - A call recording no longer starts silently with the microphone only: if the call audio is missing, the screen says why and does not record. During a recording the status shows when the call side is silent.
 - Words from the speakers picked up by the microphone are removed from the microphone track.
+- A recording saved as a source under a different date than its file name no longer keeps the stage at "after visit".
 
 ### Changed
 

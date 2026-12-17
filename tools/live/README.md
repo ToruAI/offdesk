@@ -76,7 +76,45 @@ Limits: 3 checks at once, 6 waiting, 90 seconds and 0.25 USD each, no repeated p
 
 `GET /api/state`, `GET /api/conversations`, `GET /api/events` (server-sent events: chat, cards, conversations, agent, tabs, map, stage, transcript), `POST /api/conversations`, `/api/conversations/<id>`, `/api/agent`, `/api/chat`, `/api/chat/stop`, `/api/analyze`, `/api/cards/<id>`, `/api/goal`, `/api/research`, `/api/research/<id>`, `/api/stt-token`, `/api/recording/{start,audio,transcript,stop}`, `DELETE /api/tabs/<name>`. Writes need the `X-FDE-Token` header (a random value made at start and put into the page); every request must carry `Host: localhost:<port>` or `127.0.0.1:<port>`. The map and tabs are served with `Content-Security-Policy: sandbox allow-scripts` and shown in sandboxed iframes, so a tab cannot call the API.
 
+## Analysis mode
+
+The work after a conversation (`guidelines/after-visit.md`) as an API under `/api/analysis/`. Code: `analysis_api.py` (routes; `server.py` only hands requests over), `transcripts.py`, `proposer.py`, `proposals.py`, `question_files.py`. Same checks as the other endpoints: `Host`, and `X-FDE-Token` for `POST`. An error is `{"error": "<English sentence>", "code": "<stable code>", ...}`; the page translates by `code`.
+
+| Endpoint | What |
+|---|---|
+| `GET overview` | stage and `todo`: recordings, conversations without proposals, proposals by type, questions |
+| `GET recordings` | recordings in `raw/` with `status`: `new`, `transcribing`, `interrupted`, `failed`, `draft`, `saved`, `no_audio` |
+| `POST recordings/upload?name=` | body = audio file, at most 50 MB; never replaces a file |
+| `POST recordings/<id>/transcribe` | `{speakers?, language?, confirm?}`; a repeated request needs `confirm: true` (409 `already_transcribed`) |
+| `GET recordings/<id>` | draft: speakers, fragments, `flags` (emails, long numbers, surnames), `rev` |
+| `POST recordings/<id>/edit` | `{rev, ops}`: `speaker`, `assign`, `text`, `cut`, `split`, `remove`, `restore`, `reset`, `date`; all or none |
+| `POST recordings/<id>/save` | `{rev, consent: true, name?, confirm_flags?, questions_file?}`; creates the `interview` source |
+| `GET recordings/<id>/audio` | the recording, with byte ranges |
+| `GET sources/<uuid>` | a source with its text |
+| `POST run`, `GET run?source=`, `POST run/stop` | agent run for `{source_id, confirm?}`: phase, counts of written proposals, steps, cost |
+| `GET proposals?source=` | what waits: value, change (before and after), quotes with their place, links, `minor`, `rev` |
+| `POST proposals/decide` | `{decisions: [{id, rev, decision, changes?, reason?}]}`, decision `approve`, `reject` or `reopen`; several at once only approvals of `minor` items |
+| `POST proposals/reject-link` | `{id, reason}`: one link shown with a proposal, the node stays |
+| `GET decisions` | last decisions |
+| `GET debrief/<uuid>` | debrief of a conversation with places of the quotes, its question files and the next list |
+| `GET questions`, `GET questions/<file>`, `POST questions` | question lists; a new one from `{who, date?, goal?}` |
+| `POST questions/<file>/edit` | `{rev, ops}`: `edit`, `add`, `remove`, `move`, `document`; other lines of the file stay as they were |
+| `POST questions/<file>/date` | `{date}` or `{date: null}`: renames the file |
+
+Events on `/api/events`: `analysis_changed` (`what`: `recordings` or `proposals`) and `analysis_run` (state of the run).
+
+Rules kept by the code, not by the prompt:
+
+- One paid transcription per recording, recognised by path and by content. The raw answer is written to disk first; an answer left by the `transcribe` skill next to the file is reused. Call recordings with two channels are separated by voice, not by channel (ElevenLabs bills each channel separately).
+- No consent, no source. The source holds only what is left after removals and is fixed once something quotes it.
+- The agent runs without built-in tools, with `tools.mcp --proposals`: it cannot set review or verification. Its links to reviewed nodes are stored with `review: proposed`. It needs `claude`; `agy` cannot be limited this way.
+- Problems, numbers, people and responsibility are decided one at a time. A decision never changes basis or verdict; correcting a confirmed number makes it unverified again.
+
+Files, all in `raw/analysis/` (not in git): `<recording>/response.json`, `draft.json`, `job.json`, `runs/<source>.json`, `decisions.jsonl`.
+
 ## Settings (environment)
+
+- `FDE_SCRIBE_MODEL` — transcription model of the analysis mode (default `scribe_v3`).
 
 - `ELEVENLABS_API_KEY` — or a line `ELEVENLABS_API_KEY=...` in `~/.claude/.env`. Read by the server only; never printed, logged or sent to the page.
 - `FDE_LIVE_AGENT` — preferred CLI backend: `claude` or `agy` (default: `claude` if installed, else `agy`). Can also be passed via `--agent` or switched in the UI when both are installed.
