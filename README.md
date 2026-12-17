@@ -130,7 +130,7 @@ git clone https://github.com/ToruAI/offdesk.git && cd offdesk
 uv sync
 uv run offdesk render examples/demo-en --check
 uv run offdesk live examples/demo-en --open        # live screen on http://127.0.0.1:8470 or the next free port
-uv run python -m unittest discover -s tests        # 121 tests, no keys needed
+uv run python -m unittest discover -s tests        # 151 tests, no keys needed
 ```
 
 In Claude Code the clone is pre-wired: `.mcp.json` connects the `offdesk` MCP server to `examples/demo-en` and `.claude/skills/` links the three skills. For Codex or Antigravity, run `uv run offdesk install-skills --target codex --client examples/demo-en` (or `--target agy`) and add the same MCP command to that agent's config.
@@ -167,7 +167,7 @@ Agent-agnostic skills in [`skills/`](skills/) (Claude Code, Codex, Antigravity):
 
 | Skill | What it does |
 |---|---|
-| [`/offdesk`](skills/offdesk/SKILL.md) | Discovery: first intake (`start`), gap-driven visit questions (`questions`), transcript or notes → graph proposals (`after-visit`), the live screen (`live`). |
+| [`/offdesk`](skills/offdesk/SKILL.md) | Discovery: first intake (`start`), gap-driven visit questions (`questions`), transcript or notes → graph proposals (`after-visit`), the live screen (`live`). The screen has two modes: **Live** for the conversation itself and **Analysis** for the work after it (transcript, proposals one at a time with their quotes, debrief, next questions). |
 | [`/offdesk-poc`](skills/offdesk-poc/SKILL.md) | Ranks problems by computed loss and POC readiness, walks the impact chain, locks `POC_SPEC.md` (scope, KPI, definition of done) and builds a POC fitted to the company. |
 | [`/offdesk-eval`](skills/offdesk-eval/SKILL.md) | Audits a built POC against the graph on six evidence-backed dimensions, runs it, and gives a verdict citing Relate UUIDs. |
 
@@ -217,7 +217,7 @@ MCP for any other host:
 - `tools/workflow.py`: gaps, computed losses, POC readiness, stage.
 - `tools/mcp/`, `tools/search.py`, `tools/render.py` + `tools/map/`, `tools/live/`, `tools/export.py`, `tools/sc_sync.py`.
 - `guidelines/`: the agent's handbook (visits, evidence and value, verification, POC). `templates/client/`: a new client workspace.
-- `offdesk/`: the CLI (`uvx offdesk`); the wheel bundles the framework. `npm/`: the `npx offdesk` launcher. `tests/`: 121 tests.
+- `offdesk/`: the CLI (`uvx offdesk`); the wheel bundles the framework. `npm/`: the `npx offdesk` launcher. `tests/`: 151 tests.
 
 ### Python API
 

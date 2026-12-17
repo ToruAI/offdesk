@@ -36,7 +36,14 @@
   arrows.forEach((a, id) => everyEdge.push({ s: a.from, t: a.to, r: 'ARROW', label: byId.get(id).name, id }));
   const everLinked = new Set(everyEdge.flatMap((e) => [e.s, e.t]));
   const loose = all.filter((n) => !everLinked.has(n.id));
-  const linkedNodes = all.filter((n) => everLinked.has(n.id));
+  // The analysis mode opens the map with #around=<id>: only this node and what it touches, or #around=<id,id>: the two ends of a link.
+  const around = (new URLSearchParams(location.hash.slice(1)).get('around') || '').split(',').filter((id) => drawn.has(id));
+  const near = new Set(around);
+  if (around.length) {
+    document.documentElement.classList.add('around');
+    if (around.length === 1) everyEdge.filter((e) => e.s === around[0] || e.t === around[0]).forEach((e) => near.add(e.s).add(e.t));
+  }
+  const linkedNodes = all.filter((n) => everLinked.has(n.id) && (!around.length || near.has(n.id)));
   const groundedIn = (id) => D.edges.filter((e) => e.r === 'STEMS_FROM' && e.s === id).map((e) => byId.get(e.t)).filter(Boolean);
 
   // ---------- classification & text wrapping ----------
@@ -173,7 +180,7 @@
     if (!e.tether) ln.setAttribute('marker-end', 'url(#arrow)');
     const hit = el('path', { class: 'hit' }, g);
     const lg = el('g', { class: `edge${e.weak ? ' weak' : ''}${e.tether ? ' tether' : ''}` }, labelLayer);
-    const text = el('text', { 'dominant-baseline': 'central' }, lg, e.tether ? '' : e.label);
+    const text = el('text', { 'dominant-baseline': 'central' }, lg, e.tether && !around.length ? '' : e.label);
     e.g = g; e.ln = ln; e.hit = hit; e.lg = lg; e.text = text;
     for (const grp of [g, lg]) {
       grp.addEventListener('click', (ev) => { ev.stopPropagation(); if (!moved) select(e.id || e.a.id); });
@@ -259,7 +266,7 @@
     if (sectioned) {
       for (const p of problemNodes) {
         const targets = probTargets.get(p.id) || [];
-        const it = { key: p.id, id: p.id, node: p, sec: 'problems', weight: targets.length, isProb: true, anchorKey: null, multiCount: targets.length, x: 0, y: 0 };
+        const it = { key: p.id, id: p.id, node: p, sec: 'problems', weight: targets.length, isProb: true, anchorKey: null, multiCount: 1, x: 0, y: 0 }; // drawn once here
         register(it);
         const seenT = new Set();
         for (const t of targets) {
@@ -268,6 +275,10 @@
           const b = itemByKey.get(t.target);
           if (b) drawEdges.push({ sKey: it.key, tKey: b.key, a: it, b, r: t.r, label: t.label, weak: false, tether: true, bend: 0 });
         }
+      }
+      for (const e of allBaseEdges) { // one problem causes another
+        const a = itemByKey.get(e.s), b = itemByKey.get(e.t);
+        if (a?.isProb && b?.isProb && a !== b) drawEdges.push({ sKey: a.key, tKey: b.key, a, b, r: e.r, label: e.label, weak: false, tether: true, bend: 0 });
       }
     } else {
       const anchorMap = new Map(); // anchorKey -> [{ p, t, totalTargets }]
@@ -551,6 +562,28 @@
       const totalW = freeProbs.reduce((s, p) => s + p.w, 0) + (freeProbs.length - 1) * gap;
       let cx = -totalW / 2;
       for (const p of freeProbs) { p.x = cx + p.w / 2; p.y = rowY; cx += p.w + gap; }
+    }
+  }
+
+  /** A few nodes in a narrow panel: one band under another in the order of the big map, wrapped to the width. */
+  function layoutAround() {
+    const GAP_X = 80, GAP_Y = 66, room = Math.max(380, stage.getBoundingClientRect().width - 60);
+    const step = (it) => Number(it.node.journey_step ?? 9999), rowOf = (row) => row.reduce((s, it) => s + it.w, 0) + GAP_X * (row.length - 1);
+    const focused = (row) => row.some((it) => around.includes(it.id));
+    let y = 0;
+    for (const sec of ['people', 'processes', 'problems', 'systems', 'money']) {
+      const rows = [[]];
+      items.filter((it) => it.sec === sec).sort((a, b) => focused([b]) - focused([a]) || step(a) - step(b) || a.node.name.localeCompare(b.node.name)).forEach((it) => {
+        if (rows.at(-1).length && rowOf([...rows.at(-1), it]) > room) rows.push([]);
+        rows.at(-1).push(it);
+      });
+      for (const [i, row] of rows.filter((x) => x.length).entries()) {
+        const h = Math.max(...row.map((it) => it.h));
+        let x = -rowOf(row) / 2;
+        if (rows.length > 1 && !focused(row)) x += (i % 2 ? 1 : -1) * Math.min(rowOf(row) / 2 + 14, Math.max(0, room - rowOf(row)) / 2); // lines go past it
+        for (const it of row) { it.x = x + it.w / 2; it.y = y + h / 2; x += it.w + GAP_X; }
+        y += h + GAP_Y;
+      }
     }
   }
 
@@ -854,7 +887,7 @@
 
   function draw(opts = {}) {
     const { keepSelection = null, preserveView = false, pinAnchor = null } = opts || {};
-    sectioned = false;
+    sectioned = around.length > 0;
     let baseEdges = everyEdge.filter((e) => !e.weak);
     if (!baseEdges.length) baseEdges = everyEdge;
 
@@ -868,7 +901,7 @@
 
     buildScene(entityNodes, entityEdges, problemNodes, baseEdges);
     $('nothing').hidden = items.length > 0;
-    if (items.length) layoutProcessBackbone();
+    if (items.length) (around.length ? layoutAround : layoutProcessBackbone)();
     items.forEach(placeItem);
     drawEdges.forEach(routeEdge);
     select(keepSelection);
@@ -887,7 +920,37 @@
     }
   }
 
+  // ---------- a node picked outside the map (the screen asks for it, the frame itself is sandboxed) ----------
+  let wanted = null;
+  function focusOn(id) {
+    wanted = id;
+    if (!drawn.has(id)) return;
+    touched = true; // open() would fit the whole map again
+    window.__FDE_VIEW__.selectOnMap(id);
+    const r = stage.getBoundingClientRect(), info = $('info').getBoundingClientRect();
+    const bottom = info.width > r.width * 0.7; // the details cover the side, on a phone the bottom
+    const w = bottom ? r.width : r.width - info.width, h = bottom ? r.height - info.height : r.height;
+    const box = (list) => {
+      const x1 = Math.min(...list.map((it) => it.x - it.w / 2)), x2 = Math.max(...list.map((it) => it.x + it.w / 2));
+      const y1 = Math.min(...list.map((it) => it.y - it.h / 2)), y2 = Math.max(...list.map((it) => it.y + it.h / 2));
+      return { x: (x1 + x2) / 2, y: (y1 + y2) / 2, k: Math.min((w - 60) / (x2 - x1), (h - 60) / (y2 - y1)) };
+    };
+    const hit = items.filter((it) => lockedFocus?.keys.has(it.key) || it.hiddenIds?.has(id));
+    if (!hit.length || r.width < 10) return;
+    let to = box(hit);
+    if (to.k < 0.55) to = box(itemsById.get(id).slice(0, 1)); // its places are too far apart to show them together
+    const k = Math.min(1, to.k);
+    view = { k, x: w / 2 - to.x * k, y: h / 2 - to.y * k };
+    touched = true;
+    apply();
+  }
+  stage.addEventListener('pointerdown', () => { wanted = null; });
+  window.addEventListener('message', (ev) => {
+    if (ev.source === window.parent && window.parent !== window && ev.data?.fde === 'focus') focusOn(String(ev.data.id));
+  });
+
   renderLegend();
   draw();
-  new ResizeObserver(() => { if (!touched) fit(); }).observe(stage);
+  if (around.length) { lockedFocus = buildFocus(around[0]); paint(); }
+  new ResizeObserver(() => { if (wanted) focusOn(wanted); else if (!touched) fit(); }).observe(stage);
 })();

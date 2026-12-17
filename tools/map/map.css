@@ -200,3 +200,5 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 .p-drawer .x{position:absolute;top:10px;right:10px;border:0;background:none;font-size:20px;line-height:1;cursor:pointer;color:var(--soft);padding:4px 8px}
 .p-drawer ul{list-style:none;margin:0;padding:0}.p-drawer li{padding:3px 0}.p-drawer li button{border:0;background:none;padding:0;cursor:pointer;font-weight:600;text-align:left}.p-drawer li button:hover{color:var(--accent)}
 @media(max-width:640px){.tools input{width:120px}#info,.p-drawer{top:auto;left:0;width:100%;height:55%;border-left:0;border-top:1px solid var(--line)}#process.drawer-open .p-wrap{margin-right:0}}
+.around .bar,.around #legend,.around #loose,.around #info,.around .lane-title{display:none!important}
+.around .edge.tether.on text{display:block!important}

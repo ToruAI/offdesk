@@ -318,7 +318,8 @@ const visibleText = (t) => String(t || '').replace(/```fde-question\s*\n([\s\S]*
 }).replace(/```fde-answered\s*\n([\s\S]*?)```/g, '').replace(/```fde-(?:question|answered)(?![\s\S]*```)[\s\S]*$/, '').trim();
 
 // ---------- sidebar view navigation ----------
-function show(p) {
+function show(p, auto = false) { // the analysis mode may answer instead: it keeps its own view in the middle
+  if (!window.dispatchEvent(new CustomEvent('fde:show', { cancelable: true, detail: { pane: p, auto } }))) return;
   document.body.classList.remove('mobile-trans');
   document.querySelectorAll('.ttab[data-p]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.p === p)));
   document.querySelectorAll('.pane[data-pane]').forEach((x) => { x.hidden = x.dataset.pane !== p; });
@@ -447,8 +448,8 @@ function renderTabs(tabs, announce) {
     if (frame.dataset.v !== String(t.mtime)) { frame.dataset.v = String(t.mtime); frame.src = `/view/tabs/${encodeURIComponent(t.name)}?v=${t.mtime}`; }
   }
   tabs.forEach((t) => S.seenTabs.add(`${t.name}:${t.mtime}`));
-  if (announce && fresh.length) { const t = fresh[fresh.length - 1]; show(`t:${t.name}`); toast(`${t.title}`); }
-  else show(document.querySelector(`.ttab[data-p="${CSS.escape(sel)}"]`) ? sel : 'chat');
+  if (announce && fresh.length) { const t = fresh[fresh.length - 1]; show(`t:${t.name}`, true); toast(`${t.title}`); }
+  else show(document.querySelector(`.ttab[data-p="${CSS.escape(sel)}"]`) ? sel : 'chat', true);
 }
 
 class SideChat {
@@ -1324,6 +1325,7 @@ function connect(skipInitialLoad = false) {
   if (activeEs) { try { activeEs.close(); } catch {} }
   const es = new EventSource('/api/events');
   activeEs = es;
+  window.dispatchEvent(new CustomEvent('fde:stream', { detail: es }));
   let broken = false, first = !skipInitialLoad;
   es.addEventListener('open', () => {
     if (es !== activeEs) return;
@@ -1409,3 +1411,6 @@ function connect(skipInitialLoad = false) {
   on('analysis', (a) => { if (!a.running) { $('analyze').disabled = false; $('analyzeLbl').textContent = T().analyze; } });
 }
 connect();
+
+// for analysis.js, which adds the analysis mode to this page
+export { S, $, esc, toast, show, current, refreshToken, openSettings, switchConversation, displayConvTitle, scrollChat, activeEs };

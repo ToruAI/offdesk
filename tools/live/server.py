@@ -1505,6 +1505,7 @@ def token_from_elevenlabs(key):
 
 def make_handler(app):
     statics = {'app.js': 'text/javascript', 'stt.js': 'text/javascript', 'app.css': 'text/css'}
+    statics.update({'analysis.js': 'text/javascript', 'analysis-i18n.js': 'text/javascript', 'analysis.css': 'text/css'})
     analysis = AnalysisApi(app)
 
     class H(BaseHTTPRequestHandler):
