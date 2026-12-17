@@ -136,7 +136,7 @@ CHECK_PROMPT = """You check one thing on the public web, answer the QUESTIONS ab
 - "url": the exact address of the page that says the fact. "source": the name of that one site.
 - "confidence": high = official or first-hand source that says it directly; medium = a credible secondary source; low = indirect, old or possibly about something else with the same name.
 - If you did not find it, or cannot tell which of several things with this name is meant: found = false. Never guess.
-- "lead_name": a person or company named on these pages that stands behind the thing and would tell more than the thing itself: the parent group, the owner, the president. Full name as on the page. "" when there is none, when it is the thing itself, or when the fact already says what that person or group runs. "lead_kind": person or company."""
+- "lead_name": a person or company named on these pages that stands behind the thing and would tell more than the thing itself: the parent group, the owner, the president. Full name as on the page. Give it also when the fact names it but does not say how big it is or what else it has; take the group rather than its president when both are named. "" when there is none, when it is the thing itself, or when the fact already says how big it is. "lead_kind": person or company."""
 HOW_OPEN = 'Search, then open the best page when the search results alone do not settle it. At most three searches and two pages. Open only public pages that came up in your search. Prefer an official register, the organisation\'s own page or a serious publication.'
 HOW_SEARCH = 'Use search results only, at most four searches. Prefer an official register, the organisation\'s own page or a serious publication.'
 KNOWN_NOTE = """
