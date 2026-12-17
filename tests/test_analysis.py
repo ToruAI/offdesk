@@ -389,6 +389,24 @@ class ProposalTests(Case):
         self.assertEqual(self.api.proposals.decided()[0]['undo'], 'full')
         self.back(note, before)
 
+    def test_the_same_link_said_twice_is_rejected_and_undone_as_one(self):
+        _, _, _, person = self.propose()
+        first = self.link_of(person, 'OWNS')
+        with Graph(workspace.graph_path(self.client)) as g:
+            row = next(r for r in self.api.proposals._rows(g) if r['id'] == first['id'])
+            g.link_node(row['source'], row['target'], row['relation'], source_id=self.source, quote='Subiekt', review='proposed')
+        before = self.exported()
+        twins = [x for x in next(p for p in self.api.proposals.list() if p['id'] == person)['links'] if x['relation'] == 'OWNS']
+        self.assertEqual(len(twins), 2)
+        done = self.api.proposals.reject_link([x['id'] for x in twins], 'odpowiada Kasia')
+        self.assertEqual(done['also'], [twins[1]['id']])
+        self.assertFalse([x for x in next(p for p in self.api.proposals.list() if p['id'] == person)['links'] if x['relation'] == 'OWNS'])
+        self.api.proposals.undo(decision=done['decision_id'])
+        self.assertEqual(self.exported(), before)
+        rejected = self.exported()
+        self.fails('decided', self.api.proposals.reject_link, [twins[0]['id'], 'nie ma'], 'powód')
+        self.assertEqual(self.exported(), rejected)  # all or nothing
+
     def test_undo_of_several_approved_together(self):
         _, _, system, _ = self.propose()
         with Graph(workspace.graph_path(self.client)) as g:

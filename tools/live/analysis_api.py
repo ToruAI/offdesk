@@ -99,7 +99,7 @@ class AnalysisApi:
             case ['proposals', 'undo']:
                 return self.proposals.undo(decision=body.get('decision_id'), batch=body.get('batch'))
             case ['proposals', 'reject-link']:
-                return self.proposals.reject_link(body.get('id'), body.get('reason'))
+                return self.proposals.reject_link(body.get('ids') or body.get('id'), body.get('reason'))
             case ['questions']:
                 return self.questions.create(body.get('who'), body.get('date'), body.get('goal'))
             case ['questions', name, 'edit']:

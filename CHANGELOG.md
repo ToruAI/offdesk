@@ -13,7 +13,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 - "Undo" of a decision brings back exactly what was there before it: the text, the verification, the numbers and links decided together with it, and the change proposed by the agent. Your correction opens again as a draft. It also works for single links, for several items approved together, and later from the list of decisions. When something changed after the decision, nothing is overwritten and the screen says what changed. Decisions made before this version get only their status back.
 - A correction you are writing survives a reload of the page. When the agent changes the proposal in the meantime, you see the new version first and can bring your text back.
 - A new layout of the company map, computed from types and links for any company: companies, departments and people as a tree, processes in order, systems and data below. Lines go around the boxes; those that would cross another one wait under "More links" and show when you point at an element. Selecting an element comes closer to it and its links, and closing the details returns to the earlier view. From the details you can ask the agent about the element.
-- A link said by several people is drawn once, and its details show every source. A decision shows on the map at once.
+- A link said in several places is drawn once on the map and shown once in a proposal, with all its quotes; rejecting it names every quote it covers and is one decision to undo. A decision shows on the map at once.
 - Light and dark theme can be chosen on the screen. A message you have not sent is kept for its thread.
 - Analysis of a meeting in the live screen: upload or pick a recording, transcribe it, correct speakers and text, save, run the agent, decide on one proposal at a time with its quote beside it, read the debrief and edit the questions for the next conversation. The agent chat and the map stay beside the open proposal: the agent knows which one is open and can correct it, the map shows where it lands and opens whole with one click. Works on a phone, in Polish and English.
 - Backend of the analysis mode (`/api/analysis/`): the work after a conversation without a terminal. Transcription with speaker separation that never pays twice for one recording without confirmation, corrections and removed fragments before saving, consent, an agent run limited to graph tools with progress and stop, decisions on proposals with the quote and its place, debrief, question editing and a list of what waits for a decision.
@@ -29,6 +29,8 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Fixed
 
+- A decision no longer looks undecided, and is no longer missing from the summary, when a list of proposals read before it arrives after it.
+- When another client is opened at the address of a running recording, the sound and the transcript lines wait in the browser and go only to their own client, also after the page was closed. Until now the lines could be lost.
 - The browser keeps drafts and positions separately for each client. Until now another client opened on the same port could show them, and a page left open could send its message to the other client.
 - The server mode no longer tells the browser where the client folders are on the disk.
 - The map is made again after an update of offdesk, not only after a change of the data. Until now an old page could stay without the new functions.

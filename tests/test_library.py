@@ -362,6 +362,16 @@ class MessageTests(Case):
         self.assertTrue(self.post('/api/chat', text='Następne', scope='main', msg_id='m2')[1]['started'])
         self.prompts(2)
 
+    def test_lines_kept_by_the_browser_come_late_and_once(self):
+        stamp = self.record('main', 'pierwsza linia')
+        self.app.stop_recording(stamp)
+        self.serve()
+        looked, self.app.copilot.on_spans = [], lambda *a: looked.append(a)
+        for _ in range(2):  # the answer was lost, so the browser sends the line again
+            self.post('/api/recording/transcript', stamp=stamp, late=True, spans=[{'id': 'a1', 't0': 9000, 't1': 9500, 'text': 'spóźniona linia'}])
+        self.assertEqual([x['text'] for x in self.app.spans(self.app.transcript_file(stamp))].count('spóźniona linia'), 1)
+        self.assertEqual(looked, [])  # the talk is over: nothing paid starts
+
     def test_long_material_is_cut_and_new_lines_follow(self):
         conv = self.app.create_conversation('Zwroty')['id']
         stamp = self.record(conv, 'pierwsza linia ' + 'x' * 3000)

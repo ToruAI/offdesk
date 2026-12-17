@@ -149,7 +149,7 @@ The API is under `/api/analysis/`. Code: `analysis_api.py` (routes; `server.py` 
 | `POST run`, `GET run?source=`, `POST run/stop` | agent run for `{source_id, confirm?}`: phase, counts of written proposals, steps, cost |
 | `GET proposals?source=` | what waits: value, change (before and after), quotes with their place, links, `minor`, `rev` |
 | `POST proposals/decide` | `{decisions: [{id, rev, decision, changes?, reason?}]}`, decision `approve`, `reject` or `reopen`; several at once only approvals of `minor` items |
-| `POST proposals/reject-link` | `{id, reason}`: one link shown with a proposal, the node stays |
+| `POST proposals/reject-link` | `{id, reason}`, or `{ids, reason}` for the same link said in several places: one link shown with a proposal, the node stays |
 | `GET decisions` | last decisions |
 | `GET debrief/<uuid>` | debrief of a conversation with places of the quotes, its question files and the next list |
 | `GET questions`, `GET questions/<file>`, `POST questions` | question lists; a new one from `{who, date?, goal?}` |

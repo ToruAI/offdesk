@@ -316,21 +316,31 @@ class Proposals:
             raise ApiError(404, 'decided', 'This link does not exist or was already decided.')
         self._set_link(graph, row, review, note or None)
 
-    def reject_link(self, key, reason):
-        """Reject one link shown inside a node proposal, for example a wrong owner, and keep the node."""
+    def reject_link(self, keys, reason):
+        """Reject one link shown inside a node proposal, for example a wrong owner, and keep the node.
+
+        The same link said in several places is several records: `keys` names all of them, and they are one decision."""
+        keys = list(dict.fromkeys(keys if isinstance(keys, list) else [keys]))
         reason = re.sub(r'\s+', ' ', str(reason or '')).strip()[:500]
         if not reason:
             raise ApiError(400, 'reason', 'Give a reason for rejecting it.')
         if self.busy():
             raise ApiError(409, 'agent_running', 'The agent is still writing proposals. Wait for it or stop it first.')
         with graph_writer(self.client) as graph:
-            row = next((r for r in self._rows(graph) if r['id'] == key), None)
-            if row is None:
+            found = {r['id']: r for r in self._rows(graph)}
+            if not keys or any(key not in found for key in keys):
                 raise ApiError(404, 'decided', 'This link does not exist or was already decided.')
-            entry = {'id': key, 'type': 'responsibility' if row['relation'] in RESPONSIBILITY else 'link',
+            row = found[keys[0]]
+            if len({(found[k]['source'], found[k]['target'], found[k]['relation']) for k in keys}) > 1:
+                raise ApiError(400, 'links', 'These are different links. Reject them one by one.')
+
+            def reject():
+                for key in keys:
+                    self._review_link(graph, key, 'rejected', f'Rejected {now_iso()[:10]}: {reason}')
+                return keys[1:]
+            entry = {'id': keys[0], 'type': 'responsibility' if row['relation'] in RESPONSIBILITY else 'link',
                      'title': f'{row["source_name"]} → {row["target_name"]}', 'decision': 'reject', 'reason': reason}
-            done = self._carry_out(graph, entry, [row['source'], row['target']], lambda: self._review_link(
-                graph, key, 'rejected', f'Rejected {now_iso()[:10]}: {reason}'))
+            done = self._carry_out(graph, entry, [row['source'], row['target']], reject)
         self.app.hub.send('analysis_changed', {'what': 'proposals', 'at': now_iso()})
         return done
 

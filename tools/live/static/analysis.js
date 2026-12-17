@@ -60,14 +60,23 @@ async function req(path, body, raw = false) {
   return d;
 }
 
+/** A decision on its way. A list read before its answer is already old: refresh() drops it and reads again. */
+let writing = null, written = 0;
+async function settle(path, body) {
+  const job = req(path, body);
+  writing = job.catch(() => undefined);
+  try { return await job; } finally { written += 1; writing = null; }
+}
 let going = null, again = false;
 function refresh() {
   if (going) { again = true; return going; }
   going = (async () => {
     do {
       again = false;
+      const at = written;
       try {
         const [ov, recs, props, qs] = await Promise.all([req('overview'), req('recordings'), req('proposals'), req('questions')]);
+        if (writing || at !== written) { await writing; again = true; continue; }
         Object.assign(D, { ov, recs: recs.recordings, busy: props.busy, files: qs.files, next: qs.next, error: null });
         takeProposals(props.proposals);
         await details();
@@ -253,9 +262,15 @@ function cite(q, i, e) {
   const where = q.place ? [q.place.time, q.place.speaker].filter(Boolean).join(', ') : t.noPlace;
   return `<blockquote class="an-cit${active === q ? ' on' : ''}" data-an="quote" data-a="${i}">${quoted(esc(q.text))}<small>${esc(where)}${q.source_id !== e.sid && q.source ? ` · ${esc(shortName(q.source))}` : ''} ${lnk('inTalk', i, t.inTalk, 'an-m')}</small></blockquote>`;
 }
+/** The same link said in several places is one link with several quotes, as on the map. */
+const sameLink = (a, b) => a.relation === b.relation && a.outgoing === b.outgoing && a.other.id === b.other.id;
+const openOf = (id) => alike(id).filter((l) => l.review === 'proposed');
+/** What exactly is about to be rejected, when the link has more than one record; those approved before stay. */
+const unlinkQuotes = (id) => { const all = openOf(id), stay = alike(id).length - all.length; return all.length + stay > 1 ? `<p>${stay ? L().unlinkSome : L().unlinkAll(all.length)}</p>${all.map((l) => `<blockquote class="an-cit">${quoted(esc(l.quote.text))}<small>${esc([l.quote.place?.time, l.quote.place?.speaker].filter(Boolean).join(', ') || L().noPlace)}</small></blockquote>`).join('')}` : ''; };
+const alike = (id) => { const all = openProposal().links, l = all.find((x) => x.id === id); return all.filter((x) => sameLink(x, l)); };
 function chips(p) {
   const t = L(), done = decided.has(p.id);
-  return p.links.map((l) => `<span class="an-tag n"><button type="button" class="an-chip" data-an="linkQuote" data-a="${esc(l.id)}" title="${esc(t.showLink)}">${esc((l.outgoing ? t.rel : t.relIn)[l.relation] || l.relation)}: ${esc(l.other.name)}${l.first_hand === false && /OWNS|DECIDES_ON/.test(l.relation) ? ` (${t.secondHand})` : ''}</button>${done || l.review !== 'proposed' ? '' : `<button type="button" class="an-ib xs" data-an="unlink" data-a="${esc(l.id)}" title="${esc(t.unlink)}" aria-label="${esc(t.unlink)}: ${esc(l.other.name)}">×</button>`}</span>`).join('');
+  return p.links.filter((l, i, all) => all.findIndex((x) => sameLink(x, l)) === i).map((l) => { const all = p.links.filter((x) => sameLink(x, l)), open = all.filter((x) => x.review === 'proposed'); return `<span class="an-tag n"><button type="button" class="an-chip" data-an="linkQuote" data-a="${esc(l.id)}" title="${esc(t.showLink)}">${esc((l.outgoing ? t.rel : t.relIn)[l.relation] || l.relation)}: ${esc(l.other.name)}${all.every((x) => x.first_hand === false) && /OWNS|DECIDES_ON/.test(l.relation) ? ` (${t.secondHand})` : ''}${all.length > 1 ? ` · ${t.quotesN(all.length)}` : ''}</button>${done || !open.length ? '' : `<button type="button" class="an-ib xs" data-an="unlink" data-a="${esc(l.id)}" title="${esc(t.unlink)}" aria-label="${esc(t.unlink)}: ${esc(l.other.name)}">×</button>`}</span>`; }).join('');
 }
 function fixForm(p) {
   const t = L(), can = (k) => p.editable.includes(k), id = (k) => `f-${k}-${p.id}`;
@@ -638,7 +653,7 @@ function nextAfter(id, e) {
 }
 async function decide(id, decision, extra = {}) {
   const was = V.prop, e = entry(), item = D.props.find((p) => p.id === id);
-  const { results } = await req('proposals/decide', { decisions: [{ id, rev: item.rev, decision, ...extra }] });
+  const { results } = await settle('proposals/decide', { decisions: [{ id, rev: item.rev, decision, ...extra }] });
   decided.set(id, { item: { ...item, title: extra.changes?.name || item.title, fields: { ...item.fields, ...extra.changes } }, decision, reason: extra.reason });
   for (const other of results[0].also || []) { const p = D.props.find((x) => x.id === other); if (p && !decided.has(other)) decided.set(other, { item: p, decision, reason: decision === 'reject' ? L().withProblem : undefined }); }
   corrected.delete(id); typed.delete(id);
@@ -749,7 +764,7 @@ const A = {
   reject: (id) => { const x = document.querySelector('.an-form [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(() => decide(id, 'reject', { reason })); },
   undo: (what) => act(async () => { // 'd:' one decision, 'b:' a group approved together, otherwise the last decision on this element
     const [kind, key] = /^[db]:/.test(what) ? [what[0], what.slice(2)] : ['', what];
-    const back = kind ? await req('proposals/undo', kind === 'd' ? { decision_id: key } : { batch: key }) : (await req('proposals/decide', { decisions: [{ id: key, decision: 'reopen' }] })).results[0];
+    const back = kind ? await settle('proposals/undo', kind === 'd' ? { decision_id: key } : { batch: key }) : (await settle('proposals/decide', { decisions: [{ id: key, decision: 'reopen' }] })).results[0];
     for (const { id } of back.restored) { decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); }
     onMap(back.restored.map((x) => x.id), 'proposed');
     const first = back.restored[0].id;
@@ -764,14 +779,15 @@ const A = {
   }),
   quote: (i) => { V.hl = quotesOf(openProposal())[i]; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); sourceOfQuote().then(draw); },
   inTalk: (i) => { V.hl = quotesOf(openProposal())[i]; openPanel('ctx'); sourceOfQuote().then(draw); },
-  linkQuote: (id) => { V.hl = openProposal().links.find((l) => l.id === id).quote; openPanel('ctx'); sourceOfQuote().then(draw); },
+  linkQuote: (id) => { const all = alike(id).map((l) => l.quote); V.hl = all[(all.indexOf(V.hl) + 1) % all.length]; // again: the next quote
+    openPanel('ctx'); sourceOfQuote().then(draw); },
   debQuote: (i) => { const d = D.deb[entry().sid].debrief, x = i === '-1' ? d.worked : d.improve[i]; V.hl = { text: x.quote, place: x.place, source_id: entry().sid }; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); },
   debTalk: (i) => { A.debQuote(i); openPanel('ctx'); },
-  unlink: (id) => { const l = openProposal().links.find((x) => x.id === id); V.dlg = () => { const t = L(); return `<h3>${t.unlinkH}</h3><p>${esc((l.outgoing ? t.rel : t.relIn)[l.relation] || l.relation)}: <b>${esc(l.other.name)}</b></p>${whyForm(id)}<div class="an-row">${btn('unlinkGo', id, t.reject, 'no')}${btn('closeDlg', '', t.cancel, 'ghost')}</div>`; }; draw(); document.querySelector('.an-dlg [data-why]').focus(); },
-  unlinkGo: (id) => { const x = document.querySelector('.an-dlg [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(async () => { const done = await req('proposals/reject-link', { id, reason }); V.dlg = null; V.hl = null; toast(L().unlinked, 7000, L().undo, () => A.undo(`d:${done.decision_id}`)); await refresh(); }); },
+  unlink: (id) => { const l = openProposal().links.find((x) => x.id === id); V.dlg = () => { const t = L(); return `<h3>${t.unlinkH}</h3><p>${esc((l.outgoing ? t.rel : t.relIn)[l.relation] || l.relation)}: <b>${esc(l.other.name)}</b></p>${unlinkQuotes(id)}${whyForm(id)}<div class="an-row">${btn('unlinkGo', id, t.reject, 'no')}${btn('closeDlg', '', t.cancel, 'ghost')}</div>`; }; draw(); document.querySelector('.an-dlg [data-why]').focus(); },
+  unlinkGo: (id) => { const x = document.querySelector('.an-dlg [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(async () => { const done = await settle('proposals/reject-link', { ids: openOf(id).map((l) => l.id), reason }); V.dlg = null; V.hl = null; toast(L().unlinked, 7000, L().undo, () => A.undo(`d:${done.decision_id}`)); await refresh(); }); },
   minor: () => { const e = entry(); V.dlg = () => { const t = L(); return `<h3>${t.minorH}</h3>${waiting(e.sid).filter((p) => p.minor).map((p) => `<label class="an-ck"><input type="checkbox" checked id="mi-${esc(p.id)}" data-minor="${esc(p.id)}" data-keep><span><b>${esc(title(p))}</b><br><span class="muted">${esc(typeName(p.type))}${p.change ? `, ${t.change}` : ''}${p.quotes[0]?.text ? ` · ${quoted(esc(p.quotes[0].text))}` : ''}</span></span></label>`).join('')}<div class="an-row">${btn('minorGo', '', t.minorGo, 'primary')}${btn('closeDlg', '', t.cancel, 'ghost')}</div>`; }; draw(); },
   minorGo: () => { const ids = [...document.querySelectorAll('[data-minor]:checked')].map((x) => x.dataset.minor); if (!ids.length) return; act(async () => {
-    const items = ids.map((id) => D.props.find((p) => p.id === id)), { results, batch } = await req('proposals/decide', { decisions: items.map((p) => ({ id: p.id, rev: p.rev, decision: 'approve' })) });
+    const items = ids.map((id) => D.props.find((p) => p.id === id)), { results, batch } = await settle('proposals/decide', { decisions: items.map((p) => ({ id: p.id, rev: p.rev, decision: 'approve' })) });
     results.filter((r) => r.ok).forEach((r) => decided.set(r.id, { item: items.find((p) => p.id === r.id), decision: 'approve' }));
     onMap(results.filter((r) => r.ok).map((r) => r.id), 'approved');
     V.dlg = null; V.prop = null; V.hl = null;

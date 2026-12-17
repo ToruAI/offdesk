@@ -130,7 +130,7 @@ git clone https://github.com/ToruAI/offdesk.git && cd offdesk
 uv sync
 uv run offdesk render examples/demo-en --check
 uv run offdesk live examples/demo-en --open        # live screen on http://127.0.0.1:8470 or the next free port
-uv run python -m unittest discover -s tests        # 266 tests, no keys needed
+uv run python -m unittest discover -s tests        # 268 tests, no keys needed
 ```
 
 In Claude Code the clone is pre-wired: `.mcp.json` connects the `offdesk` MCP server to `examples/demo-en` and `.claude/skills/` links the three skills. For Codex or Antigravity, run `uv run offdesk install-skills --target codex --client examples/demo-en` (or `--target agy`) and add the same MCP command to that agent's config.

@@ -815,7 +815,8 @@ class Live:
         self.hub.send('recording', self.recording)
         return self.recording
 
-    def add_spans(self, stamp, spans):
+    def add_spans(self, stamp, spans, late=False):
+        """`late`: lines a browser kept after a broken connection; the talk is over, so nothing is looked up for them."""
         path = self.transcript_file(stamp)
         if not path.exists():
             raise ValueError('unknown recording')
@@ -833,7 +834,8 @@ class Live:
             md.close()
         if out:
             self.hub.send('transcript', {'stamp': stamp, 'spans': out})
-            self.copilot.on_spans(stamp, out)
+            if not late:
+                self.copilot.on_spans(stamp, out)
         return len(out)
 
     def stop_recording(self, stamp):
@@ -1875,7 +1877,7 @@ def make_handler(app):
                     stamp = str(b.get('stamp', ''))
                     if not STAMP_RE.match(stamp):
                         return self.send(400, {'error': 'stamp'})
-                    return self.send(200, {'ok': True, 'added': app.add_spans(stamp, audio_chunks.new_spans(app, stamp, b.get('spans') or []))})
+                    return self.send(200, {'ok': True, 'added': app.add_spans(stamp, audio_chunks.new_spans(app, stamp, b.get('spans') or []), late=b.get('late') is True)})
                 if path == '/api/recording/stop':
                     b = self.json_body()
                     stamp = str(b.get('stamp', ''))

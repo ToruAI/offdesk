@@ -176,7 +176,17 @@ const hooks = { sources: () => undefined, context: () => null };
 const isChatScope = (sc) => sc === 'main' || String(sc || '').startsWith('conv-');
 
 /** offdesk was started again on this address for another client: nothing from this page may reach it. */
-let strange = false;
+let strange = false, lateSpans = store.get('fde-spans', []);
+/** Lines of the transcript wait in the browser until the server has them, so a page closed without a connection loses none. */
+function keepSpan(stamp, span) { store.set('fde-spans', [...store.get('fde-spans', []), { stamp, span }]); }
+function dropSpan(id) { store.set('fde-spans', store.get('fde-spans', []).filter((x) => x.span.id !== id)); }
+async function sendLateSpans() {
+  const list = lateSpans; lateSpans = []; // what an earlier page left; the lines of this page are sent as they come
+  for (const { stamp, span } of list) {
+    try { await untilSent(() => api('/api/recording/transcript', { stamp, spans: [span], late: true })); } catch (e) { if (e.status !== 400) continue; } // 400: there is no such recording any more
+    dropSpan(span.id);
+  }
+}
 function otherClient() {
   if (strange) return;
   strange = true;
@@ -189,7 +199,7 @@ async function refreshToken() {
   const html = await fetch('/', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''));
   const m = html.match(/name="fde-token"\s+content="([^"]+)"/), now = clientOf(html);
   if (now && now !== CLIENT) { otherClient(); return false; }
-  if (now && strange) { strange = false; setTimeout(ensureEvents); } // its own client is back
+  if (now && strange) { strange = false; $('toast').hidden = true; setTimeout(() => { connect(true); load().catch(() => {}); }); } // its own client is back
   if (m && m[1]) {
     TOKEN = m[1];
     const meta = document.querySelector('meta[name="fde-token"]');
@@ -1432,7 +1442,7 @@ async function startRec(consent) {
   const label = (i, text) => (sides[i].who ? `${sides[i].who}: ${text}` : text);
   // speakers leak the call into the microphone: drop a microphone line that repeats what the call just said
   const words = (x) => x.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-  const callHeard = [], chains = sides.map(() => Promise.resolve());
+  const callHeard = [], chains = sides.map(() => Promise.resolve()), sending = sides.map(() => Promise.resolve());
   // returns the microphone text without runs of 3+ words the call said at about the same time
   const stripEcho = (s) => {
     const said = callHeard.filter((c) => c.t1 > s.t0 - 5000 && c.t0 < s.t1 + 5000).map((c) => c.text).concat(partials[1] || '').map(words);
@@ -1449,11 +1459,12 @@ async function startRec(consent) {
     onSpan: (s) => { if (i === 1) callHeard.push(s); const prev = chains[i]; chains[i] = prev.then(async () => {
       if (sides.length === 2 && i === 0) { await new Promise((ok) => setTimeout(ok, 1500)); const own = stripEcho(s); if (!words(own).length) return null; s = { ...s, text: own }; }
       const span = { ...s, text: label(i, s.text), id: crypto.randomUUID() };
-      return untilSent(() => api('/api/recording/transcript', { stamp: L.stamp, spans: [span] })); }).catch((e) => toast(e.message)); },
+      keepSpan(L.stamp, span); // at once, also while an earlier line is still waiting for the connection
+      sending[i] = sending[i].then(() => untilSent(() => api('/api/recording/transcript', { stamp: L.stamp, spans: [span] }))).then(() => dropSpan(span.id)).catch((e) => toast(e.message)); }).catch((e) => toast(e.message)); },
     onPartial: (text) => { partials[i] = text; showPartial(partials.map((p, k) => (p ? label(k, p) : '')).filter(Boolean).join('  |  ')); },
     onState: (st) => { states[i] = st; sttState([...states].sort((a, b) => worst.indexOf(a.status) - worst.indexOf(b.status))[0]); if (sides.length === 2 && states.every((x) => x.status === 'live')) $('sttStatus').textContent = T().twoTracks; },
   }));
-  L.stt = { level: () => Math.max(...stts.map((x) => x.level())), stop: async () => { await Promise.all(stts.map((x) => x.stop())); await Promise.all(chains); } };
+  L.stt = { level: () => Math.max(...stts.map((x) => x.level())), stop: async () => { await Promise.all(stts.map((x) => x.stop())); await Promise.all(chains); await Promise.all(sending); } };
   let heardCall = false;
   L.clock = setInterval(() => {
     if (sides.length === 2 && states.every((x) => x.status === 'live')) {
@@ -1476,6 +1487,7 @@ async function stopRec() {
   if (sent === null) { try { await api('/api/recording/stop', { stamp: L.stamp }); } catch (e) { toast(e.message); } }
   showPartial(''); setRecUi();
   window.dispatchEvent(new CustomEvent('fde:recorded', { detail: { stamp: L.stamp, scope: recScope, waiting: sent === false ? L.audio.waiting() : 0 } }));
+  if (strange) location.reload(); // the sound and the lines wait in this browser for their client
 }
 window.addEventListener('beforeunload', (e) => { if (local) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -1546,7 +1558,7 @@ async function load() {
   if ($('mapFrame').src !== 'about:blank' || st.map) reloadMap();
   for (const sc of st.busy_scopes || []) if (!isChatScope(sc)) sideFor(sc)?.start();
   setRecUi();
-  sendLeftAudio();
+  sendLeftAudio(); sendLateSpans();
   if (first && document.fonts) document.fonts.ready.then(() => follow(() => undefined));
   return st;
 }
