@@ -20,7 +20,7 @@ const I18N = {
   en: {
     appTitle: 'FDE Live',
     tab_chat: 'Agent', tab_map: 'Company map', tab_trans: 'Transcript', newViewTitle: 'New view',
-    consent: 'consent', audioMic: 'Mic', audioCall: 'Call: mic + PC', audioRaw: 'Mic (no AEC)',
+    audioMic: 'Mic', audioCall: 'Call: mic + PC', audioRaw: 'Mic (no AEC)',
     recStart: 'record', recStop: 'stop', recOther: 'recording elsewhere', recStopping: 'stopping…',
     analyze: 'Analyze', analyzing: 'Analyzing…', settings: 'Settings',
     newConv: 'New conversation', search: 'Search…', conversations: 'Conversations',
@@ -80,7 +80,7 @@ const I18N = {
     sideEmpty: 'Tell the tab agent what to change, e.g. "add a source column" or "show only valued problems".',
     sidePh: 'What should change in this view?', sideHint: 'Enter sends',
     noAgentToast: 'Neither claude nor agy CLI was found in PATH: chat and analysis will not run.',
-    consentNeeded: 'Tick participant consent before recording.',
+    consentTitle: 'Did the other person agree to be recorded?', consentText: 'Nothing is recorded until you confirm. The consent is saved with the time.', consentYes: 'Yes, they agreed',
     noSysAudio: 'No computer/tab audio shared — recording microphone only.',
     recSaved: (s) => `Recording saved: raw/${s}.webm, transcript raw/live/${s}.md`,
     costLabel: (c) => `est. $${Number(c).toFixed(3)}`,
@@ -92,7 +92,7 @@ const I18N = {
   pl: {
     appTitle: 'FDE na żywo',
     tab_chat: 'Agent', tab_map: 'Mapa firmy', tab_trans: 'Transkrypcja', newViewTitle: 'Nowy widok',
-    consent: 'zgoda', audioMic: 'Mikrofon', audioCall: 'Call: mikr. + PC', audioRaw: 'Mikrofon (bez echa)',
+    audioMic: 'Mikrofon', audioCall: 'Call: mikr. + PC', audioRaw: 'Mikrofon (bez echa)',
     recStart: 'nagrywaj', recStop: 'stop', recOther: 'nagrywa inne okno', recStopping: 'kończę…',
     analyze: 'Analizuj', analyzing: 'Analizuję…', settings: 'Ustawienia',
     newConv: 'Nowa rozmowa', search: 'Szukaj…', conversations: 'Rozmowy',
@@ -152,7 +152,7 @@ const I18N = {
     sideEmpty: 'Napisz, co zmienić w tym widoku, np. „dodaj kolumnę ze źródłem” albo „pokaż tylko problemy z wyceną”.',
     sidePh: 'Co zmienić w tym widoku?', sideHint: 'Enter wysyła',
     noAgentToast: 'Nie znaleziono polecenia claude ani agy w PATH: czat i analiza nie zadziałają.',
-    consentNeeded: 'Najpierw zaznacz zgodę rozmówców na nagranie.',
+    consentTitle: 'Czy rozmówca zgodził się na nagranie?', consentText: 'Nic się nie nagrywa, dopóki nie potwierdzisz. Zgoda zapisze się razem z godziną.', consentYes: 'Tak, jest zgoda',
     noSysAudio: 'Nie udostępniono dźwięku komputera/karty — nagrywam sam mikrofon.',
     recSaved: (s) => `Nagranie zapisane: raw/${s}.webm, transkrypt raw/live/${s}.md`,
     costLabel: (c) => `koszt ok. $${Number(c).toFixed(3)}`,
@@ -235,6 +235,8 @@ function applyLang() {
   $('ansText').placeholder = L.ansPh;
   $('ansJustClose').textContent = L.ansJustClose;
   $('cancelAnswer').textContent = L.cancel;
+  for (const k of ['consentTitle', 'consentText', 'consentYes']) $(k).textContent = L[k];
+  $('consentNo').textContent = L.cancel;
   $('submitAnswer').textContent = L.ansSubmit;
   if (!ansDict) $('ansMicLbl').textContent = L.ansMicStart;
   $('welcomeTitle').textContent = L.welcomeTitle;
@@ -421,6 +423,7 @@ $('palList').addEventListener('click', (e) => { const li = e.target.closest('[da
 $('palette').addEventListener('click', (e) => { if (e.target === $('palette')) palClose(); });
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('palette').hidden) palOpen(); else palClose(); }
+  if (e.key === 'Escape' && !$('consentModal').hidden) closeConsent();
   if (e.key === 'Escape' && !$('answerModal').hidden) closeAnswerModal();
   if (e.key === 'Escape' && !$('settingsModal').hidden) closeSettings();
 });
@@ -1155,7 +1158,18 @@ function setRecUi() {
 $('rec').addEventListener('click', () => {
   if (local) return stopRec();
   if (S.recording) { if (confirm(T().confirmStopRec)) api('/api/recording/stop', { stamp: S.recording.stamp }).catch((e) => toast(e.message)); return; }
-  startRec();
+  consentAsked = performance.now();
+  $('consentModal').hidden = false; $('consentBox').focus();
+});
+
+// The only way to start a recording. The click on "yes" is also the gesture the browser needs for sound and for the share dialog.
+let consentAsked = 0;
+function closeConsent() { $('consentModal').hidden = true; $('rec').focus(); }
+$('consentNo').addEventListener('click', closeConsent);
+$('consentYes').addEventListener('click', () => {
+  if (performance.now() - consentAsked < 400) return; // the second half of a double click on "record" is not an answer
+  closeConsent();
+  if (!local && !S.recording) startRec(true);
 });
 
 function noCallAudio(micStream, why) {
@@ -1216,7 +1230,7 @@ function sendLeftAudio(client) {
     audioLink((s) => { audioState(s); if (s.status === 'done') toast(T().audioSent); })).catch(() => undefined);
 }
 
-async function startRec() {
+async function startRec(consent) {
   $('rec').disabled = true;
   let captured;
   try { captured = await captureAudioStream($('audioMode').value || 'mic'); }
@@ -1225,7 +1239,7 @@ async function startRec() {
   const curConv = activeConvObj();
   const who = S.conv !== 'main' ? curConv.title : (curConv.description || '');
   let rec;
-  try { rec = await api('/api/recording/start', { consent: true, who }); }
+  try { rec = await api('/api/recording/start', { consent, who }); }
   catch (e) { rawTracks.forEach((t) => t.stop()); if (mixCtx) mixCtx.close().catch(() => {}); toast(e.message); setRecUi(); return; }
   const t0 = performance.now();
   const L = { stamp: rec.stamp, stream, rawTracks, mixCtx, t0, lastAnalysis: Date.now() };

@@ -26,7 +26,7 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 |---|---|---|
 | `raw/<date>-<hhmm>.webm` (`.m4a` from older iPhones) | full audio of the recording (for the `transcribe` skill) | no |
 | `raw/live/<date>-<hhmm>.audio.json` | type of the audio and, once all of it arrived, its length in bytes | no |
-| `raw/live/<date>-<hhmm>.jsonl` | consent line, then one line per transcribed span (`t0`, `t1` in ms from the start) | no |
+| `raw/live/<date>-<hhmm>.jsonl` | consent line with its time, then one line per transcribed span (`t0`, `t1` in ms from the start) | no |
 | `raw/live/<date>-<hhmm>.md` | the same, readable | no |
 | `raw/live/<date>-<hhmm>.analysis.json` | how far the transcript was analysed and the running summary of the call | no |
 | `raw/live/goal.json` | goal of the conversation, who changed it last, the previous one for undo | no |
@@ -60,6 +60,10 @@ Run the local, network-free checks from the framework root:
 ```bash
 uv run python -m unittest tests.test_live
 ```
+
+## Consent before recording
+
+"Record" opens a question: did the other person agree to be recorded? Only "yes" opens the microphone, calls `/api/recording/start` and writes the consent line with the time. After "cancel", Esc or a failed microphone there is no recording and no consent line. The server refuses to start without `consent: true` and refuses audio for a recording without that line.
 
 ## Questions and web checks during a call
 
@@ -128,8 +132,8 @@ Files, all in `raw/analysis/` (not in git): `<recording>/response.json`, `draft.
 - `FDE_LIVE_AGENT` — preferred CLI backend: `claude` or `agy` (default: `claude` if installed, else `agy`). Can also be passed via `--agent` or switched in the UI when both are installed.
 - `FDE_LIVE_MODEL` — model for `claude` chat (default: the FDE's Claude Code default).
 - `FDE_LIVE_AGY_MODEL` — model for `agy` chat/analysis (optional).
-- `FDE_LIVE_ANALYSIS_MODEL` — model for `claude` live analysis (default `sonnet`).
-- `FDE_LIVE_SPOT_MODEL` — model that picks what to check and keeps the goal (default `haiku`).
+- `FDE_LIVE_ANALYSIS_MODEL` — model for `claude` live analysis and for keeping the goal (default `sonnet`).
+- `FDE_LIVE_SPOT_MODEL` — model that picks what to check (default `haiku`).
 - `FDE_LIVE_RESEARCH_MODEL` — model that checks one phrase on the web and judges the fact (default `sonnet`). All three can be changed in Settings.
 - `FDE_LIVE_RESEARCH_BUDGET` — daily USD limit of automatic checks (default `2`).
 

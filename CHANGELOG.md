@@ -26,6 +26,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Changed
 
+- "Record" on the live screen first asks whether the other person agreed to be recorded. The recording starts only after you confirm, and the consent is saved with the time. Until now the screen noted the consent by itself.
 - Live questions: at most two on screen, the most important one highlighted, and none when nothing is worth asking. Each grows out of a quote from the other person and does not repeat earlier ones, while a new matter brings a new question up to the end of the call; older questions move to a folded list. The analysis also gets a running summary of the whole call and your recent chat messages, and no longer tells you how to run the conversation unless the goal asks for it.
 - New demo video (1:59) and GIF at the top of the README: https://www.youtube.com/watch?v=hBcfSjxa1Dg. The README also says which voices in it are AI-generated.
 

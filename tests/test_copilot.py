@@ -150,7 +150,7 @@ class CopilotTests(unittest.TestCase):
         self.assertEqual((self.c.goal()['text'], self.c.goal()['source']), ('a favour for a friend', 'chat'))
         self.assertEqual(self.c.undo_goal()['text'], 'see one evening.')
 
-        def typed_meanwhile(*_):
+        def typed_meanwhile(*_, **__):
             self.c.set_goal('typed by hand')
             return {'changed': True, 'goal': 'from chat'}
         with patch.object(self.c, 'ask', side_effect=typed_meanwhile):

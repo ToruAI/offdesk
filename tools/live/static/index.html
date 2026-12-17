@@ -144,6 +144,19 @@
     <p class="pal-foot" id="palFoot">↑↓ navigate · Enter open · Esc close</p></div>
   </div>
 
+  <div class="modal" id="consentModal" hidden role="alertdialog" aria-modal="true" aria-labelledby="consentTitle" aria-describedby="consentText">
+    <div class="modal-box consent-box" id="consentBox" tabindex="-1">
+      <div class="modal-body">
+        <h3 id="consentTitle">Did the other person agree to be recorded?</h3>
+        <p class="muted" id="consentText">Nothing is recorded until you confirm.</p>
+        <div class="modal-foot">
+          <button class="btn" id="consentNo" type="button">Cancel</button>
+          <button class="btn primary" id="consentYes" type="button">Yes, they agreed</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal" id="answerModal" hidden role="dialog" aria-modal="true" aria-labelledby="ansTitle">
     <div class="modal-box ans-box">
       <header class="modal-head">

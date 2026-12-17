@@ -279,6 +279,32 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.assertFalse((self.app.live / f'{rec["stamp"]}.jsonl').exists())
         self.assertFalse((self.app.live / f'{rec["stamp"]}.md').exists())
 
+    def test_recording_starts_only_after_consent_and_notes_the_time(self):
+        self.app.live = self.client
+        self.app.lock = threading.RLock()
+        self.app.recording = None
+        before = sorted(self.client.iterdir())
+        for answer in (False, None):
+            with self.assertRaises(ValueError):
+                self.app.start_recording(answer, '')
+        self.assertEqual(sorted(self.client.iterdir()), before)  # no file, so no consent was noted
+        self.assertIsNone(self.app.recording)
+        stamp = self.app.start_recording(True, '')['stamp']
+        first = json.loads((self.client / f'{stamp}.jsonl').read_text(encoding='utf-8').splitlines()[0])
+        self.assertEqual(first['type'], 'consent')
+        self.assertRegex(first['at'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d')
+
+    def test_the_page_records_only_from_the_consent_dialog(self):
+        js = (Path(server.__file__).parent / 'static' / 'app.js').read_text(encoding='utf-8')
+        self.assertNotIn('consent: true', js)
+        self.assertEqual(js.count("'/api/recording/start'"), 1)
+        calls = [i for i in range(len(js)) if js.startswith('startRec(', i) and not js[:i].endswith('function ')]
+        self.assertEqual(len(calls), 1)
+        self.assertGreater(calls[0], js.index("$('consentYes').addEventListener('click'"))
+        self.assertLess(calls[0], js.index('async function captureAudioStream'))
+        for key in ('consentTitle', 'consentText', 'consentYes'):
+            self.assertEqual(js.count(f'{key}: \''), 2, key)  # English and Polish
+
     def test_agy_backend_chat_and_analysis_commands(self):
         self.app.claude = None
         self.app.agy = 'agy'

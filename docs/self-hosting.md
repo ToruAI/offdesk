@@ -55,7 +55,7 @@ With nginx also set `proxy_set_header Host $host;`, `proxy_set_header X-Forwarde
 
 ## On the phone
 
-Open the address, sign in, pick a client, tap **Transcript** and record. The screen is kept on while recording; a locked phone or an incoming call stops the microphone. The online-call mode (microphone + computer sound) needs a computer, so a phone does not show it.
+Open the address, sign in, pick a client, tap **Transcript**, then record and confirm that the other person agreed. The screen is kept on while recording; a locked phone or an incoming call stops the microphone. The online-call mode (microphone + computer sound) needs a computer, so a phone does not show it.
 
 If the connection breaks, the sign-in lapses or the server restarts, recording goes on. Audio is kept in the browser until the server confirms the whole recording, and the rest is sent by itself. If you closed the page, open the client list on the same device and browser: the rest is sent from there. Two limits: a recording can only *start* while connected, because the consent note is written on the server first, and live transcription pauses without a connection (transcribe the audio afterwards). Private windows keep audio only as long as the page is open.
 
