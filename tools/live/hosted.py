@@ -49,7 +49,8 @@ VIEW_CSP = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inlin
 SERVER_NOTE = """
 
 This screen runs on a server, not on the FDE's computer. These points replace anything above that disagrees:
-- You have no shell and no web access: no Bash, Git, Python or WebFetch. Never ask the FDE to approve a command.
+- You have no shell and no web access: no Bash, Git, Python, WebSearch or WebFetch. Never ask the FDE to approve a command.
+- Facts from the web come from a separate background check, shown above the chat. The FDE starts one by typing "check ..." and the name.
 - You can read and edit files only in the client folder (the working directory). The framework texts are read-only: {framework}/guidelines and {framework}/skills.
 - The map is rendered automatically after every change in the graph. Read the stage and the gaps with the MCP tool `inspect`.
 - Commits and the YAML export are done outside this chat. Do not promise them.
@@ -59,6 +60,11 @@ This screen runs on a server, not on the FDE's computer. These points replace an
 class HostedLive(live.Live):
     """A `Live` whose agent is shut in the client folder: file tools there, the graph through MCP,
     no shell. Transcripts are written by strangers, so the agent must not be able to act on them."""
+
+    # Background web checks search only. WebFetch opens pages from this machine, and the CLI has no setting that
+    # would stop a redirect or a DNS answer from leading it into the private network; searching runs at Anthropic.
+    web_tools = ('WebSearch',)
+    follow_links = False  # a recording that is a link could be another client's
 
     def __init__(self, client, port):
         super().__init__(client, port, agent='claude')
@@ -102,7 +108,7 @@ class Clients:
 
     @staticmethod
     def _inside(p):
-        return not any((p / d).is_symlink() for d in ('raw', 'raw/live', 'view', 'view/tabs', 'view/index.html',
+        return not any((p / d).is_symlink() for d in ('raw', 'raw/live', 'raw/analysis', 'view', 'view/tabs', 'view/index.html',
                                                       'graph', 'questions', 'fde.json'))
 
     def listing(self):
@@ -437,8 +443,13 @@ def main():
             time.sleep(30)
             auth_server.sweep()
     threading.Thread(target=sweep, daemon=True).start()
+
+    def bye(*_):
+        for app, _handler in list(clients.open.values()):
+            app.copilot.cancel()  # web checks run in their own process groups and would outlive the server
+        os._exit(0)
     for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: os._exit(0))
+        signal.signal(sig, bye)
     print(f'offdesk serve: {", ".join(origins)} (listening on {args.host}:{args.port}, clients: {len(clients.folders())})', flush=True)
     srv.serve_forever()
 

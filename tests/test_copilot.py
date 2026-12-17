@@ -26,6 +26,13 @@ def stream(structured, *calls, cost=0.03):
     return '\n'.join(json.dumps(x) for x in lines)
 
 
+def term(text, kind='company', asks=('owner',), said=''):
+    return {'term': text, 'kind': kind, 'asks': list(asks), 'said': said}
+
+
+FACT = {'status': 'done', 'fact': 'A fact.', 'url': 'https://a.example.com', 'source': 'A', 'confidence': 'high'}
+
+
 class CopilotTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -83,6 +90,16 @@ class CopilotTests(unittest.TestCase):
         self.assertEqual(dropped[0]['reason'], 'repeats')
         data = {'questions': [{'text': 'Is anybody taking the list over from Marta?', 'quote': 'Marta redoes the whole list', 'why': 'w', 'repeats': True}]}
         self.assertEqual(self.c.accept_analysis(data, SPANS, '00:30')[1][0]['reason'], 'repeats')  # the model says so itself
+
+    def test_question_must_come_from_the_new_part_of_the_call(self):
+        spans = SPANS + [{'t0': 31000, 't1': 39000, 'text': 'Komputer: On Friday the owner comes to see the new oven.'}]
+        old = {'questions': [{'text': 'Who redid the list?', 'quote': 'Marta redoes the whole list', 'why': 'w'}]}
+        self.assertEqual(self.c.accept_analysis(old, spans, '00:39', since=2)[1][0]['reason'], 'quote not in transcript')
+        new = {'questions': [{'text': 'Could I join you on Friday?', 'quote': 'On Friday the owner comes', 'why': 'w'}]}
+        self.assertEqual(len(self.c.accept_analysis(new, spans, '00:39', since=2)[0]), 1)
+        only_fde = SPANS + [{'t0': 31000, 't1': 39000, 'text': 'Mikrofon: We could start with the evening list.'}]
+        mine = {'questions': [{'text': 'Evening list?', 'quote': 'start with the evening list', 'why': 'w'}]}
+        self.assertEqual(self.c.accept_analysis(mine, only_fde, '00:39', since=2)[0], [])
 
     def test_no_coaching_notes_unless_the_goal_asks(self):
         self.assertNotIn('note', copilot.analysis_schema()['properties'])
@@ -161,11 +178,13 @@ class CopilotTests(unittest.TestCase):
             return proc
         with patch.object(copilot.subprocess, 'Popen', popen), \
                 patch.dict('os.environ', {'ELEVENLABS_API_KEY': 'SECRETKEY', 'SOME_TOKEN': 'SECRETKEY'}):
-            self.c.enqueue([{'term': 'Flourline delivery planning software', 'kind': 'product', 'said': 'SECRETSAID we use Flourline'}], ['SECRETTRANSCRIPT'])
+            self.c.enqueue([term('Flourline delivery planning software', 'product', ['terms', 'SECRETASK about the merger'], 'SECRETSAID we use Flourline')],
+                           ['SECRETTRANSCRIPT'])
             self.settle()
         (cmd, stdin, kw), = runs
         sent = json.dumps([cmd, stdin, kw['cwd']])
         self.assertIn('Flourline delivery planning software', stdin)
+        self.assertIn(copilot.ASKS['terms'], stdin)  # the question is one of the fixed ones, word for word
         for private in ('SECRET', 'Crumb', 'merger', str(self.app.client)):
             self.assertNotIn(private, sent)
         self.assertNotIn('SECRETKEY', json.dumps(kw['env']))
@@ -210,9 +229,9 @@ class CopilotTests(unittest.TestCase):
     def test_spotter_cannot_leak_the_goal_or_check_what_the_fde_said(self):
         self.c.set_goal('A way in with Panelio for hotels')
         text = 'Mikrofon: We host on Cloudnest.\nKomputer: An agency called Green Finch made our site and it was bad.'
-        terms = [{'term': 'Panelio', 'kind': 'product', 'said': 'An agency called Green Finch'},
-                 {'term': 'Cloudnest hosting', 'kind': 'product', 'said': 'We host on Cloudnest'},
-                 {'term': 'Green Finch agency', 'kind': 'company', 'said': 'An agency called Green Finch made our site'}]
+        terms = [term('Panelio', 'product', ['terms'], 'An agency called Green Finch'),
+                 term('Cloudnest hosting', 'product', ['terms'], 'We host on Cloudnest'),
+                 term('Green Finch agency', said='An agency called Green Finch made our site')]
         self.app.transcript_file = Mock(return_value=None)
         for t in terms:
             with patch.object(self.c, 'ask', return_value={'terms': [t]}), patch.object(self.c, 'check', return_value={'status': 'none'}):
@@ -232,30 +251,69 @@ class CopilotTests(unittest.TestCase):
             self.assertEqual((got['status'], got.get('confidence')), (status, conf))
 
     def research(self, terms, judge, found=None, **kw):
-        found = found or {'status': 'done', 'fact': 'A fact.', 'url': 'https://a.example.com', 'source': 'A', 'confidence': 'high'}
+        found = found or FACT
         with patch.object(self.c, 'check', return_value=dict(found)) as check, patch.object(self.c, 'ask', return_value=judge):
             self.c.enqueue(terms, [], **kw)
             self.settle()
         return check
 
     def test_only_facts_for_the_goal_reach_the_main_view_and_nothing_is_checked_twice(self):
-        term = {'term': 'Flourline Ltd Leeds', 'kind': 'company', 'said': 's'}
-        self.research([term], {'show': False, 'why': ''})
-        self.research([{'term': 'Rye import duty 2026', 'kind': 'number'}], {'show': True, 'why': 'Sizes the saving.'})
+        mill = term('Flourline Ltd Leeds', said='s')
+        self.research([mill], {'show': False, 'why': ''})
+        self.research([term('Rye import duty 2026', 'number', ['truth'])], {'show': True, 'why': 'Sizes the saving.'})
         self.assertEqual([x['main'] for x in self.c.items()], [False, True])
-        self.assertFalse(self.research([term], {'show': True, 'why': 'x'}).called)
+        self.assertFalse(self.research([mill], {'show': True, 'why': 'x'}).called)
         missing = {'status': 'none'}
-        self.research([{'term': 'Unknown Mill Ltd', 'kind': 'company'}], {}, missing)
+        self.research([term('Unknown Mill Ltd')], {}, missing)
         self.assertEqual((self.c.items()[-1]['status'], self.c.items()[-1]['main']), ('none', False))
         low = {'status': 'done', 'fact': 'Maybe.', 'url': 'https://a.example.com', 'source': 'A', 'confidence': 'low'}
-        self.research([{'term': 'Oat price index', 'kind': 'number'}], {'show': True, 'why': 'x'}, low)
+        self.research([term('Oat price index', 'number', ['truth'])], {'show': True, 'why': 'x'}, low)
         self.assertFalse(self.c.items()[-1]['main'])
         self.assertNotIn('said', self.c.state()['research']['items'][0])
+
+    def test_one_step_from_a_venue_to_who_stands_behind_it(self):
+        venue = {**FACT, 'fact': 'Lantern Pier is run by Alder Leisure Ltd, director Ida Crane.', 'lead': {'name': 'Ida Crane', 'kind': 'person'}}
+        person = {**FACT, 'fact': 'Ida Crane also owns Crane Hotels, nine hotels.', 'lead': {'name': 'Crane Family Trust', 'kind': 'company'}}
+        with patch.object(self.c, 'check', side_effect=[venue, person]) as check, patch.object(self.c, 'ask', return_value={'show': True, 'why': 'w'}):
+            self.c.set_goal('Get to Ida Crane')  # the name came from a public page, so it is no leak of the goal
+            self.c.enqueue([term('Lantern Pier Whitby')], [])
+            self.settle()
+        self.assertEqual([c.args[0] for c in check.call_args_list], ['Lantern Pier Whitby', 'Ida Crane'])  # and no third step
+        first, second = self.c.items()
+        self.assertEqual((second['parent'], second['origin'], second['asks'], second['main']), (first['id'], 'web', ['reach'], True))
+        self.assertEqual(check.call_args_list[1].args[3]['fact'], venue['fact'])
+        for found, asks, name in (({**venue, 'confidence': 'low'}, ['owner'], 'Moss Hall'), (venue, ['size'], 'Fern Court'),
+                                  ({**venue, 'lead': {'name': 'Crumb Bakery', 'kind': 'company'}}, ['owner'], 'Reed House')):
+            with patch.object(self.c, 'check', return_value=found) as check, patch.object(self.c, 'ask', return_value={}):
+                self.c.enqueue([term(name, asks=asks)], [])
+                self.settle()
+            self.assertEqual(check.call_count, 1, name)
+
+    def test_second_step_gets_the_public_fact_and_nothing_else(self):
+        self.c.set_goal('SECRETGOAL')
+        with patch.object(self.c, 'run', return_value=None) as run:
+            self.c.check('Ida Crane', 'person', ['reach'], {'fact': 'PUBLICFACT', 'url': 'https://a.example.com', 'said': 'SECRETSAID'})
+        cmd, stdin = run.call_args.args[:2]
+        self.assertIn('PUBLICFACT', stdin)
+        self.assertIn('The same name alone is not enough', cmd[cmd.index('--system-prompt') + 1])
+        self.assertNotIn('SECRET', json.dumps([cmd, stdin]))
+
+    def test_a_missed_name_gets_one_more_try_when_the_call_gives_a_better_detail(self):
+        self.research([term('Lantern Pier film studio')], {}, {'status': 'none'})
+        self.assertFalse(self.research([term('Lantern Pier studio')], {}, {'status': 'none'}).called)
+        self.assertTrue(self.research([term('Lantern Pier studio Whitby')], {}, {'status': 'none'}).called)
+        self.assertFalse(self.research([term('Lantern Pier studio harbour')], {}, {'status': 'none'}).called)
+
+    def test_descriptions_are_not_checked_on_their_own(self):
+        self.assertNotIn('about', copilot.SPOT_ASKS)
+        for asks in (['about'], [], ['gossip'], None):
+            self.assertFalse(self.research([{'term': 'Flourline planner', 'kind': 'product', 'asks': asks}], {}).called)
+        self.assertTrue(self.research([{'term': 'Flourline planner', 'kind': 'product'}], {}, manual=True).called)  # the FDE asked
 
     def test_parallel_limit_budget_and_switch(self):
         gate, peak, now = threading.Event(), [0], [0]
 
-        def slow(term, kind):
+        def slow(*_):
             now[0] += 1
             peak[0] = max(peak[0], now[0])
             gate.wait(5)
@@ -264,7 +322,7 @@ class CopilotTests(unittest.TestCase):
         names = ['Alder Mill', 'Birch Foods', 'Cedar Logistics', 'Dogwood Software', 'Elm Insurance', 'Fir Packaging']
         with patch.object(self.c, 'check', side_effect=slow):
             for n in names:
-                self.c.enqueue([{'term': n, 'kind': 'company'}], [])
+                self.c.enqueue([term(n)], [])
             time.sleep(.1)
             self.assertEqual(sum(x['status'] == 'running' for x in self.c.items()), copilot.MAX_PARALLEL)
             self.app.model_override, self.app.agent_backend, self.app.analysis_auto, self.app.analysis_interval = '', 'claude', True, 3
@@ -273,13 +331,13 @@ class CopilotTests(unittest.TestCase):
             self.settle()
         self.assertEqual(peak[0], copilot.MAX_PARALLEL)
         self.assertEqual({x['status'] for x in self.c.items()}, {'stopped'})
-        self.assertEqual(self.c.enqueue([{'term': 'Gum Trading', 'kind': 'company'}], []), [])
+        self.assertEqual(self.c.enqueue([term('Gum Trading')], []), [])
         cmd = self.app.chat_cmd({'session_id': 's', 'started': False})
         self.assertIn('WebSearch', cmd[cmd.index('--disallowedTools'):cmd.index('--mcp-config')])
         self.assertFalse(json.loads((self.app.live / 'settings.json').read_text())['research'])
         self.c.enabled = True
         self.c.log_cost('check', self.c.day_budget, 1)
-        self.assertEqual(self.c.enqueue([{'term': 'Hazel Bank', 'kind': 'company'}], []), [])
+        self.assertEqual(self.c.enqueue([term('Hazel Bank')], []), [])
 
     def test_hanging_process_is_killed(self):
         t0 = time.time()
@@ -302,7 +360,7 @@ class CopilotTests(unittest.TestCase):
     def test_check_message_runs_in_background_and_other_messages_go_to_the_agent(self):
         self.app.start_chat = Mock(return_value=True)
         self.app.transcript_file = Mock(return_value=None)
-        with patch.object(self.c, 'ask', return_value={'web': True, 'terms': [{'term': 'Flourline Ltd Leeds', 'kind': 'company', 'said': ''}]}), \
+        with patch.object(self.c, 'ask', return_value={'web': True, 'terms': [term('Flourline Ltd Leeds')]}), \
                 patch.object(self.c, 'check', return_value={'status': 'none'}):
             self.assertTrue(self.c.on_message('check Flourline', 'main'))
             self.settle()

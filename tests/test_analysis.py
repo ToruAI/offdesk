@@ -65,6 +65,7 @@ class Case(unittest.TestCase):
         app = self.app = server.Live.__new__(server.Live)
         app.client, app.lang, app.cfg, app.port, app.secret = self.client, 'pl', {'language': 'pl'}, 8500, 'token'
         app.hub, app.lock, app.recording, app.claude = Mock(), threading.RLock(), None, 'claude'
+        app.live = self.client / 'raw' / 'live'
         app.claude_help = ''
         self.api = AnalysisApi(app)
         (self.client / 'raw').mkdir()
@@ -131,6 +132,16 @@ class RecordingTests(Case):
         self.transcribe(confirm=True)
         self.assertEqual(self.convert.call_count, 2)
         self.assertEqual(len(list((self.client / 'raw' / 'analysis' / self.rid).glob('response*.json'))), 2)  # the first answer stays
+
+    def test_recording_still_arriving_is_not_paid_for_by_accident(self):
+        self.app.live.mkdir()
+        mark = self.app.live / '2026-12-10-0900.audio.json'
+        mark.write_text('{"type": "mp4", "bytes": null}')
+        self.assertFalse(self.api.recordings.list()[0]['audio_complete'])
+        self.fails('audio_incomplete', self.transcribe)
+        mark.write_text('{"type": "mp4", "bytes": 10}')
+        self.transcribe()
+        self.assertEqual(self.convert.call_count, 1)
 
     def test_failed_and_interrupted_requests(self):
         self.convert.side_effect = RuntimeError('ElevenLabs HTTP 500')

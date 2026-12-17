@@ -19,6 +19,7 @@ from copy import deepcopy
 from datetime import date
 
 from tools import doctor, workspace
+from tools.live import audio_chunks
 from tools.live.analysis_common import ApiError, graph_writer, now_iso, read_json, write_json
 from tools.ontology.enums import TYPES
 
@@ -135,7 +136,9 @@ class Recordings:
         if not self.raw.is_dir():
             return {}
         active = (getattr(self.app, 'recording', None) or {}).get('stamp')
-        files = [f for f in sorted(self.raw.rglob('*')) if f.is_file() and self.dir not in f.parents and '.tmp.' not in f.name]
+        links = getattr(self.app, 'follow_links', True)
+        files = [f for f in sorted(self.raw.rglob('*')) if f.is_file() and self.dir not in f.parents and '.tmp.' not in f.name
+                 and (links or not f.is_symlink())]
         audio = [f for f in files if f.suffix.lower() in workspace.AUDIO]
         stems = {f.stem for f in audio}
         live = [f for f in files if f.parent.name == 'live' and f.stem not in stems
@@ -234,7 +237,7 @@ class Recordings:
                 'seconds': self.duration(f) if f.suffix != '.jsonl' else None, 'status': status,
                 'error': job.get('error') if status == 'failed' else None, 'draft': bool(draft),
                 'source_id': saved or None, 'consent_live': self._live_consent(f),
-                'already_paid': bool(self._sidecar(f)),
+                'already_paid': bool(self._sidecar(f)), 'audio_complete': audio_chunks.complete(self.app, f.stem),
                 'same_day_source': next(({'id': s['id'], 'name': s['name']} for s in sources
                                          if s['date'] == day and s['kind'] == 'interview' and not saved), None),
             })
@@ -271,6 +274,9 @@ class Recordings:
         language = language or self.language
         if not re.fullmatch(r'[a-z]{2,3}', language):
             raise ApiError(400, 'language', 'Language must be an ISO code, for example pl.')
+        if not audio_chunks.complete(self.app, f.stem) and confirm is not True:
+            raise ApiError(409, 'audio_incomplete', 'The end of this recording is still on the device that recorded it. '
+                           'Open the client there to send it, or confirm to transcribe what has arrived.')
         digest = self.sha(f)
         with self.lock:
             if rid in self.running:

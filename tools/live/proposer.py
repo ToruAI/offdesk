@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from tools import doctor, workspace
+from tools import workspace
 from tools.live.analysis_common import ApiError, graph_writer, now_iso, read_json, write_json
 from tools.live.proposals import find_place, normalized_text
 from tools.ontology.enums import TYPES
@@ -66,13 +66,6 @@ RESULT_SCHEMA = {
 }
 DEBRIEF = {'pl': {'name': 'Debrief: {name}', 'worked': 'Co zadziałało', 'improve': 'Do poprawy', 'quote': 'Cytat', 'technique': 'Technika'},
            'en': {'name': 'Debrief: {name}', 'worked': 'What worked', 'improve': 'To improve', 'quote': 'Quote', 'technique': 'Technique'}}
-
-
-def child_env():
-    env = {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE')}
-    if not env.get('ANTHROPIC_API_KEY') and (key := doctor.load_env_key('ANTHROPIC_API_KEY')):
-        env['ANTHROPIC_API_KEY'] = key
-    return env
 
 
 class Proposer:
@@ -198,7 +191,7 @@ class Proposer:
             with self.lock:
                 if self.stopping:
                     return
-                self.proc = self.popen(cmd, cwd=self.client, env=child_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                self.proc = self.popen(cmd, cwd=self.client, env=self.app.child_env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, text=True, bufsize=1)
             errors = []
             drain = threading.Thread(target=lambda: errors.extend(self.proc.stderr), daemon=True)

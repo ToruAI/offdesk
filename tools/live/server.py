@@ -803,7 +803,8 @@ class Live:
             if self.recording and self.recording['stamp'] == stamp:
                 self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'stop', 'at': now_iso()})
                 self.recording = None
-        self.copilot.flush()
+        if not self.recording:  # the last piece of an older recording must not cut the one running now
+            self.copilot.flush()
         threading.Thread(target=self.remux, args=(stamp,), daemon=True).start()
         self.hub.send('recording', self.recording)  # another recording may be running by now
         self.hub.send('stage', self.stage())
@@ -1343,7 +1344,7 @@ class Live:
                 if res_a:
                     answered_now.append(res_a)
         # after the answered ones are closed: new questions, the current two, the rest to "earlier"
-        cards, dropped = self.copilot.accept_analysis(data, spans, mmss(new[-1]['t1'] or new[-1]['t0']))
+        cards, dropped = self.copilot.accept_analysis(data, spans, mmss(new[-1]['t1'] or new[-1]['t0']), max(0, done - 6))
         summary = str(data.get('summary') or '').strip()[:2000] or self.copilot.read_json(mark_path, {}).get('summary', '')
         mark_path.write_text(json.dumps({'spans': len(spans), 'at': now_iso(), 'cost_usd': cost_usd, 'backend': backend,
                                          'seconds': round(time.time() - t0, 1), 'summary': summary}, ensure_ascii=False), encoding='utf-8')

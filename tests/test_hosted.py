@@ -9,10 +9,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
-from tools.live import audio_chunks, hosted, hosted_auth, server
+from tools.live import audio_chunks, hosted, hosted_auth, proposer, server
 
 PASSWORD = 'correct horse battery'
 with patch.object(hosted_auth, 'SCRYPT', (2 ** 4, 8, 2)):
@@ -390,6 +390,74 @@ class HostedTests(unittest.TestCase):
                 env = server.child_env()
         self.assertEqual(env['CLAUDE_CODE_OAUTH_TOKEN'], 't')
         self.assertNotIn('CLAUDECODE', env)
+
+
+    def test_web_checks_on_the_server_only_search(self):
+        app = self.clients.get('acme')[0]
+        app.claude, app.claude_help = '/bin/claude', '--tools --strict-mcp-config --safe-mode --system-prompt'
+        for second in (False, True):
+            cmd = app.copilot.check_cmd(second)
+            self.assertEqual(cmd[cmd.index('--tools') + 1], 'WebSearch')
+            self.assertEqual(cmd[cmd.index('--allowedTools') + 1:], ['WebSearch'])
+            self.assertNotIn('WebFetch', ' '.join(cmd))  # it would fetch from inside the server's network
+        with patch.dict(os.environ, {'CLAUDE_CODE_OAUTH_TOKEN': 't', 'ELEVENLABS_API_KEY': 'k', 'OFFDESK_X_SECRET': 's'}), \
+                patch.object(server, 'KEEP_ENV', {'CLAUDE_CODE_OAUTH_TOKEN'}):
+            env = app.copilot.env()
+        self.assertEqual(env['CLAUDE_CODE_OAUTH_TOKEN'], 't')  # without it the checks could not sign in
+        self.assertFalse({'ELEVENLABS_API_KEY', 'OFFDESK_X_SECRET'} & set(env))
+
+    def test_after_visit_agent_keeps_to_its_client(self):
+        app, handler = self.clients.get('acme')
+        app.claude = '/bin/claude'
+        agent = proposer.Proposer(app, Mock(), popen=Mock(side_effect=RuntimeError('stop here')))
+        cmd = agent.command()
+        self.assertEqual(cmd[cmd.index('--tools') + 1], '')
+        mcp = json.loads(cmd[cmd.index('--mcp-config') + 1])['mcpServers']
+        self.assertEqual(mcp['offdesk']['args'], ['-m', 'tools.mcp', str(self.root / 'acme'), '--proposals'])
+        agent.prompt = Mock(return_value='')
+        agent.source = Mock(return_value={'id': 'x', 'name': 'x', 'body': ''})
+        with patch.dict(os.environ, {'CLAUDE_CODE_OAUTH_TOKEN': 't'}), patch.object(server, 'KEEP_ENV', {'CLAUDE_CODE_OAUTH_TOKEN'}):
+            agent.start('x', wait=True)
+        call = agent.popen.call_args.kwargs
+        self.assertEqual((call['cwd'], call['env']['CLAUDE_CODE_OAUTH_TOKEN']), (self.root / 'acme', 't'))
+
+    # ---------- questions, web checks and analysis of one client ----------
+    def test_new_routes_need_a_session_and_a_token(self):
+        who = self.signed_in()
+        for path in ('/api/analysis/overview', '/api/analysis/recordings', '/api/state'):
+            self.assertEqual(self.ask('GET', f'/c/acme{path}').status, 401, path)
+            self.assertEqual(self.ask('GET', f'/c/acme{path}', cookie=who[0]).status, 200, path)
+        for path in ('/api/goal', '/api/research', '/api/research/x', '/api/settings', '/api/analysis/run', '/api/analysis/questions',
+                     '/api/analysis/recordings/upload?name=a.webm'):
+            self.assertEqual(self.ask('POST', f'/c/acme{path}', '{}').status, 401, path)
+            self.assertEqual(self.post(f'/c/acme{path}', {}, (who[0], 'wrong')).status, 403, path)
+        self.assertEqual(self.clients.get('acme')[0].copilot.goal()['text'], '')
+
+    def test_goal_settings_facts_and_analysis_do_not_mix(self):
+        who = self.signed_in()
+        self.assertEqual(self.post('/c/acme/api/goal', {'text': 'goal of acme'}, who).status, 200)
+        settings = {'research': False, 'research_model': 'opus', 'analysis_model': 'haiku'}
+        self.assertEqual(self.post('/c/acme/api/settings', settings, who).status, 200)
+        acme, beta = (self.clients.get(c)[0] for c in ('acme', 'beta'))
+        fact = acme.copilot.update('f1', term='Lantern Pier', status='done', fact='A fact.', main=False)
+        self.assertEqual(self.post('/c/beta/api/research/f1', {'main': True}, who).status, 404)
+        self.assertEqual(self.post('/c/acme/api/research/f1', {'main': True}, who).status, 200)
+        self.assertTrue(acme.copilot.items()[0]['main'], fact)
+        state = {c: json.loads(self.ask('GET', f'/c/{c}/api/state', cookie=who[0]).text) for c in ('acme', 'beta')}
+        self.assertEqual([state[c]['copilot']['goal']['text'] for c in state], ['goal of acme', ''])
+        self.assertEqual([state[c]['copilot']['research']['enabled'] for c in state], [False, True])
+        self.assertEqual([len(state[c]['copilot']['research']['items']) for c in state], [1, 0])
+        self.assertEqual([state[c]['settings']['research_model'] for c in state], ['opus', 'sonnet'])
+        self.assertIsNot(acme.copilot, beta.copilot)
+        self.assertEqual(hosted.HostedLive(acme.client, 0).copilot.settings()['research_model'], 'opus')  # survives a restart
+        self.assertEqual(self.post('/c/acme/api/analysis/recordings/upload?name=visit.webm', b'audio', who).status, 201)
+        recordings = {c: json.loads(self.ask('GET', f'/c/{c}/api/analysis/recordings', cookie=who[0]).text)['recordings'] for c in ('acme', 'beta')}
+        rid = recordings['acme'][0]['id']
+        self.assertEqual(recordings['beta'], [])
+        self.assertEqual(self.ask('GET', f'/c/acme/api/analysis/recordings/{rid}/audio', cookie=who[0]).text, 'audio')
+        self.assertEqual(self.ask('GET', f'/c/beta/api/analysis/recordings/{rid}/audio', cookie=who[0]).status, 404)
+        (self.root / 'beta' / 'raw' / 'stolen.webm').symlink_to(next((self.root / 'acme' / 'raw').glob('*.webm')))
+        self.assertEqual(json.loads(self.ask('GET', '/c/beta/api/analysis/recordings', cookie=who[0]).text)['recordings'], [])
 
 
 class BehindProxyTests(HostedTests):
