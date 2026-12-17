@@ -24,7 +24,7 @@ button,input,select{font:inherit;color:inherit}
 .sec-col{fill:var(--lane);stroke:var(--line);stroke-width:1;rx:12;opacity:.72}
 .sec-title{fill:var(--soft);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .spine-line{fill:none;stroke:var(--c-process);stroke-width:2.2;stroke-opacity:.58;stroke-dasharray:6 5;pointer-events:none}
-.band-lbl{fill:var(--soft);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.8;pointer-events:none}
+.band-lbl{paint-order:stroke;stroke:var(--bg);stroke-width:5px;fill:var(--soft);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.8;pointer-events:none}
 .sync-arc{fill:none;stroke:var(--c-problem);stroke-width:1.8;stroke-dasharray:4 4;stroke-opacity:.78;pointer-events:none}
 .node{cursor:pointer;outline:none;transition:opacity .14s ease}
 .node rect.box{fill:var(--bg);stroke:var(--edge);stroke-width:1.5}
@@ -50,20 +50,25 @@ button,input,select{font:inherit;color:inherit}
 .node .badge-txt{fill:#fff;font-size:9.5px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .edge{cursor:pointer;transition:opacity .14s ease}.edge .ln{fill:none;stroke:var(--edge);stroke-width:1.35;stroke-opacity:.58}
 .edge.tether .ln{stroke:var(--c-problem);stroke-opacity:.65;stroke-width:1.35}
-.edge.weak{opacity:0;pointer-events:none}
-.edge.weak .ln{stroke-dasharray:5 3;stroke-opacity:.42}
+.edge.weak .ln{stroke-width:1.2;stroke-opacity:.5}
+.edge.spine{pointer-events:none}.edge.spine .ln{stroke:var(--c-process);stroke-dasharray:5 5;stroke-opacity:.5}
+.edge.proposed:not(.tether) .ln{stroke-dasharray:4 3}
+.edge.more:not(.on){opacity:0;pointer-events:none}
+.show-more .edge.more:not(.on):not(.dim){opacity:.55;pointer-events:auto}.show-more .edge.more:not(.on) .ln{stroke-width:1}
 .edge .hit{fill:none;stroke:transparent;stroke-width:10}
 .edge.on .ln,.edge:hover .ln{stroke:var(--fg);stroke-width:2.2;stroke-opacity:.92}
-.edge.weak.on{opacity:.92;pointer-events:auto}
 .edge.weak.on .ln{stroke:var(--c-people);stroke-width:1.85;stroke-opacity:.92}
-.edge.weak.dim{opacity:0!important}
 .edge.tether.on .ln{stroke:var(--c-problem);stroke-width:2.4;stroke-opacity:1}
 .edge text{font-size:10.5px;fill:var(--fg);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:4.5px;stroke-linejoin:round;display:none;pointer-events:none}
 .edge:not(.tether).on text,.edge:not(.tether):hover text{display:block}
 .edge.tether text{display:none!important}
 #arrow path{fill:var(--edge);opacity:.72}
 #arrow-on path{fill:var(--fg);opacity:.95}
-.dim{opacity:.14!important}
+.dim{opacity:.14!important}.edge.more.dim{opacity:0!important}
+.node.gone{opacity:.3}.node.noted rect.box{stroke:var(--green);stroke-width:2.4}
+.info-acts{display:flex;flex-wrap:wrap;gap:6px}
+.why{margin:1px 0 4px}.why summary{cursor:pointer;color:var(--soft);font-size:12px}
+.g-more{border-style:dashed}.g-leg[aria-pressed=true].g-more{border-color:var(--accent);color:var(--accent);border-style:solid}
 .g-legend{position:absolute;left:14px;bottom:14px;display:flex;flex-wrap:wrap;gap:6px;z-index:3;max-width:calc(100% - 28px)}
 .g-leg{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(6px);font-size:12px;color:var(--fg);cursor:pointer;transition:opacity .15s,border-color .15s}
 .g-leg:hover{border-color:var(--accent)}

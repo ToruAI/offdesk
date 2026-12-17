@@ -455,6 +455,7 @@ $('palList').addEventListener('click', (e) => { const li = e.target.closest('[da
 $('palette').addEventListener('click', (e) => { if (e.target === $('palette')) palClose(); });
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); if ($('palette').hidden) palOpen(); else palClose(); }
+  if (e.key === 'Escape' && current() === 'map' && !document.querySelector('dialog[open], .modal:not([hidden])')) $('mapFrame').contentWindow?.postMessage({ fde: 'escape' }, '*');
   if (e.key === 'Escape' && !$('consentModal').hidden) closeConsent();
   if (e.key === 'Escape' && !$('answerModal').hidden) closeAnswerModal();
   if (e.key === 'Escape' && !$('settingsModal').hidden) closeSettings();
@@ -545,6 +546,7 @@ function sideFor(scope) { return side.get(scope); }
 window.addEventListener('message', async (ev) => {
   const d = ev.data;
   if (ev.source !== $('mapFrame').contentWindow || !d || typeof d !== 'object') return;
+  if (d.fde === 'place') { mapPlace = d; return; }
   if (d.fde === 'ask' && d.text) {
     show('chat');
     $('msg').value = [$('msg').value.trimEnd(), String(d.text)].filter(Boolean).join('\n'); // what was being written stays
@@ -558,7 +560,11 @@ window.addEventListener('message', async (ev) => {
   }
 });
 const mapTheme = () => (document.documentElement.dataset.theme ? `theme=${document.documentElement.dataset.theme}` : '');
-function reloadMap() { $('mapFrame').src = `${BASE}/view/index.html?v=${Date.now()}#${mapTheme()}`; }
+let mapPlace = null; // what the map shows now, so a map made again after a change opens at the same place
+function reloadMap() {
+  const { view: v, id } = mapPlace || {}, at = [v?.x, v?.y, v?.k].every(Number.isFinite) ? `&at=${v.x},${v.y},${v.k}` : '';
+  $('mapFrame').src = `${BASE}/view/index.html?v=${Date.now()}#${mapTheme()}${at}${id ? `&sel=${encodeURIComponent(id)}` : ''}`;
+}
 
 // ---------- conversations sidebar ----------
 function activeConvObj() {

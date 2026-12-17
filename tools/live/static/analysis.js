@@ -536,6 +536,8 @@ const b4 = (v) => (v.full ? v.fullPanel : v.panelOpen);
 const mapNode = () => { const p = openProposal(); return p ? around(p).ids?.[0] : null; };
 function focusMap() { const id = mapNode(); if (V.full === 'map' && id) $('mapFrame').contentWindow.postMessage({ fde: 'focus', id }, '*'); }
 $('mapFrame').addEventListener('load', focusMap);
+/** The map shows a decision at once; the page with the map is made again a moment later. */
+const onMap = (ids, review) => { for (const f of ['mapFrame', 'anMapFrame']) for (const id of ids) $(f)?.contentWindow?.postMessage({ fde: 'review', id, review }, '*'); };
 
 let inside = false; // our own call of app.show
 const showPane = (p) => { inside = true; try { app.show(p); } finally { inside = false; } $('form').hidden = false; }; // the chat stays in the panel
@@ -640,6 +642,7 @@ async function decide(id, decision, extra = {}) {
   decided.set(id, { item: { ...item, title: extra.changes?.name || item.title, fields: { ...item.fields, ...extra.changes } }, decision, reason: extra.reason });
   for (const other of results[0].also || []) { const p = D.props.find((x) => x.id === other); if (p && !decided.has(other)) decided.set(other, { item: p, decision, reason: decision === 'reject' ? L().withProblem : undefined }); }
   corrected.delete(id); typed.delete(id);
+  onMap([id, ...(results[0].also || [])], decision === 'approve' ? 'approved' : 'rejected');
   if (V.prop === was) { V.prop = nextAfter(id, e); V.form = null; V.hl = null; }
   toast(`${decision === 'approve' ? L().approved : L().rejected}: ${title(item)}`.slice(0, 90), 7000, L().undo, () => A.undo(`d:${results[0].decision_id}`));
   await refresh();
@@ -748,6 +751,7 @@ const A = {
     const [kind, key] = /^[db]:/.test(what) ? [what[0], what.slice(2)] : ['', what];
     const back = kind ? await req('proposals/undo', kind === 'd' ? { decision_id: key } : { batch: key }) : (await req('proposals/decide', { decisions: [{ id: key, decision: 'reopen' }] })).results[0];
     for (const { id } of back.restored) { decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); }
+    onMap(back.restored.map((x) => x.id), 'proposed');
     const first = back.restored[0].id;
     if (openProposal() || V.step === 'props') { V.prop = first; V.form = null; V.sum = false; }
     toast(back.status_only ? L().undoneStatus : L().undone, back.status_only ? 8000 : 2600);
@@ -769,6 +773,7 @@ const A = {
   minorGo: () => { const ids = [...document.querySelectorAll('[data-minor]:checked')].map((x) => x.dataset.minor); if (!ids.length) return; act(async () => {
     const items = ids.map((id) => D.props.find((p) => p.id === id)), { results, batch } = await req('proposals/decide', { decisions: items.map((p) => ({ id: p.id, rev: p.rev, decision: 'approve' })) });
     results.filter((r) => r.ok).forEach((r) => decided.set(r.id, { item: items.find((p) => p.id === r.id), decision: 'approve' }));
+    onMap(results.filter((r) => r.ok).map((r) => r.id), 'approved');
     V.dlg = null; V.prop = null; V.hl = null;
     const bad = results.filter((r) => !r.ok && r.code !== 'decided').length;
     toast(bad ? L().notAll(bad) : L().approvedN(results.length), 7000, ...(bad < results.length ? [L().undo, () => A.undo(batch ? `b:${batch}` : `d:${results[0].decision_id}`)] : [])); await refresh();
