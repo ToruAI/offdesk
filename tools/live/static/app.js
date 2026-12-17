@@ -773,7 +773,7 @@ function renderLiveQuestions(list) {
   if (!page.length) { $('qGrid').innerHTML = `<p class="q-none">${esc(L.qNone)}</p>`; return; }
 
   $('qGrid').innerHTML = page.map((q, i) => `
-    <div class="q-card${q.source === 'live' ? ` live${i === 0 ? ' top' : ''}` : ''}" data-qi="${i}" title="${esc(q.text)}${q.why ? `\n— ${q.why}` : ''}">
+    <div class="q-card${q.source === 'live' ? ` current${i === 0 ? ' top' : ''}` : ''}" data-qi="${i}" title="${esc(q.text)}${q.why ? `\n— ${q.why}` : ''}">
       ${q.source === 'live' && i === 0 ? `<div class="q-most">${esc(L.qMost)}</div>` : ''}
       <div class="q-card-text">${esc(q.text)}</div>
       ${q.why ? `<div class="q-card-why">${esc(q.why)}</div>` : ''}
@@ -1052,6 +1052,7 @@ async function sendChat(text, auto = false) {
   pending.userText = text;
   pending.optUserEl = optUser;
   pending.scope = targetScope;
+  if (!auto) { const pane = $('chatScroll').parentElement; pane.scrollTop = pane.scrollHeight; } // on a phone the chat is below the questions
   try {
     const res = await api('/api/chat', { text, auto, scope: targetScope });
     if (res && res.started === false && pending && pending.optimistic) {

@@ -282,6 +282,11 @@ class CopilotTests(unittest.TestCase):
         first, second = self.c.items()
         self.assertEqual((second['parent'], second['origin'], second['asks'], second['main']), (first['id'], 'web', ['reach'], True))
         self.assertEqual(check.call_args_list[1].args[3]['fact'], venue['fact'])
+        with patch.object(self.c, 'check', return_value=venue) as check, patch.object(self.c, 'ask', return_value={}):
+            self.c.enqueue([term('Beacon Arcade Scarborough')], [])  # leads to the same person: known already
+            self.settle()
+        self.assertEqual(check.call_count, 1)
+        venue['lead'] = {'name': 'Otto Vale', 'kind': 'person'}
         for found, asks, name in (({**venue, 'confidence': 'low'}, ['owner'], 'Moss Hall'), (venue, ['size'], 'Fern Court'),
                                   ({**venue, 'lead': {'name': 'Crumb Bakery', 'kind': 'company'}}, ['owner'], 'Reed House')):
             with patch.object(self.c, 'check', return_value=found) as check, patch.object(self.c, 'ask', return_value={}):

@@ -11,9 +11,9 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 - An agent's change to a reviewed node keeps the previous values (`previous_version`), so rejecting the change brings them back. Links have their own review: `Graph.link_node(review=...)` and `Graph.review_link`.
 - Online calls are transcribed in two tracks: "Mikrofon" (you) and "Komputer" (the call). The recording keeps them in separate channels, left and right.
 - Live screen: the goal of the conversation is visible and editable above the chat. It starts from the visit plan and follows what you type in the chat (with undo); questions and web checks serve it.
-- Live screen: companies, numbers, products and claims from the call are checked on the web in the background. A fact shows up with its source, confidence and one sentence on why it matters; what does not serve the goal goes to a folded list. "check X" in the chat starts a check, and the chat itself can search the web. One switch turns all of it off. Only a short search phrase leaves the computer, never the transcript or the goal.
+- Live screen: names from the call are checked on the web in the background, for an answer the goal needs: who owns the company, who decides, how big it is, what happened there lately. A check may go one step further, from the thing somebody mentioned to the group or person behind it. Tools and other things that only need a definition are skipped. A fact shows up with its source, confidence and one sentence on why it matters; what does not serve the goal goes to a folded list. "check X" in the chat starts a check, and the chat itself can search the web. One switch turns all of it off. Only a short search phrase goes to the search engine, never the transcript or the goal.
 - Settings: separate models for questions, spotting and web checks (default `sonnet`, `haiku`, `sonnet`), and today's estimated cost of this background work on the screen.
-- `offdesk serve`: the live screen on your own server, behind a sign-in, with a list of clients and a separate state for each. Comes with a Dockerfile and a Compose file; the agent on the server has no shell and sees only its client's folder. Guide: `docs/self-hosting.md`.
+- `offdesk serve`: the live screen on your own server, behind a sign-in, with a list of clients and a separate state for each. Comes with a Dockerfile and a Compose file; the agent on the server has no shell and sees only its client's folder. Background web checks there only search and never open a page, so they cannot reach your internal network. Guide: `docs/self-hosting.md`.
 - Recording from a phone's browser, with the microphone. Safari versions without WebM record MP4 (`raw/<date>-<hhmm>.m4a`).
 - With BlackHole installed and the Mac playing through a Multi-Output Device, the call audio is captured without the browser's share dialog. Without BlackHole the dialog still opens.
 
@@ -26,7 +26,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Changed
 
-- Live questions: at most two on screen, the most important one highlighted, and none when nothing is worth asking. Each grows out of a quote from the other person and does not repeat earlier ones; older questions move to a folded list. The analysis also gets a running summary of the whole call and your recent chat messages, and no longer tells you how to run the conversation unless the goal asks for it.
+- Live questions: at most two on screen, the most important one highlighted, and none when nothing is worth asking. Each grows out of a quote from the other person and does not repeat earlier ones, while a new matter brings a new question up to the end of the call; older questions move to a folded list. The analysis also gets a running summary of the whole call and your recent chat messages, and no longer tells you how to run the conversation unless the goal asks for it.
 - New demo video (1:59) and GIF at the top of the README: https://www.youtube.com/watch?v=hBcfSjxa1Dg. The README also says which voices in it are AI-generated.
 
 ## [0.2.2] - 2026-12-12

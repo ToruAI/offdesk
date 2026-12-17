@@ -63,15 +63,19 @@ uv run python -m unittest tests.test_live
 
 ## Questions and web checks during a call
 
-**Questions.** An analysis returns zero, one or two new questions and says which current ones still hold. The code, not the prompt, enforces the rest: at most two `open` questions, each with a quote found in the other person's lines, none similar to earlier or answered ones; a question leaves the screen after two more analyses at the latest. Questions that leave get the state `earlier`. Once the FDE sets a goal (by hand or in the chat), the stage, the visit plan and the graph gaps no longer go into the analysis. Remarks about how the FDE runs the conversation are possible only when the goal asks for them.
+**Questions.** An analysis returns zero, one or two new questions and says which current ones still hold. The code, not the prompt, enforces the rest: at most two `open` questions, each with a quote found in the part of the call that is new since the last analysis (and, with two tracks, in the other person's lines), none similar to earlier or answered ones; a question leaves the screen after two more analyses at the latest. Questions that leave get the state `earlier`. Once the FDE sets a goal (by hand or in the chat), the stage, the visit plan and the graph gaps no longer go into the analysis. A repetition is a question with the same answer as an earlier one; a new matter that comes up in the same area is a new thread and may bring a question, also near the end of the call. Remarks about how the FDE runs the conversation are possible only when the goal asks for them.
 
 **Web checks** are three separate processes, so that nothing private can reach a search engine:
 
-1. *spot* (no tools, cheap model) reads the new fragment about every 45 seconds of conversation and returns up to two search phrases;
-2. *check* (only `WebSearch` and `WebFetch`, an empty working folder, no MCP servers, no user instructions, no other API keys in its environment) gets the phrase and its kind, nothing else;
-3. *judge* (no tools) reads the goal and the fact and decides whether it goes above the chat.
+1. *spot* (no tools, cheap model) reads the goal and the new fragment about every 45 seconds of conversation. It returns up to two names and, for each, what the goal needs to know about it, picked from a fixed list (`ASKS`: who owns it, who decides, how big it is, what happened lately and so on). Tools, common products and other things that only need a definition are skipped;
+2. *check* (web tools only, an empty working folder, no MCP servers, no user instructions, no other API keys in its environment) gets the phrase, its kind and the points picked from that list, nothing else. A description of what a thing is does not count as an answer;
+3. *judge* (no tools, the model of the check) reads the goal, the summary of the call and the fact and decides whether it goes above the chat. The same news twice does not.
+
+**One step further.** A check may name the company or person behind the thing it found, for example the group that owns it. The code then starts one more check with that name (`follow`), never a third. The second check gets only what the first one found on the web, and its name passes the same filter. A name already known from another fact is not checked again.
 
 `Copilot.clean_term` drops phrases that repeat six words of the transcript or four of the goal, name the client, call somebody a client, hold an e-mail or a phone number, give a person without a surname, or contain a word known only from the goal or the FDE's chat and never said aloud. With two audio tracks only the other person's words start an automatic check, not the FDE's. It is a filter for form, not for meaning: the choice of the phrase itself is the model's. A phrase the FDE asks for ("check X") may name the client. A fact counts only when its address appeared in the search results or was opened by that process; a page known only from search results is at most "fairly certain".
+
+**On a server** (`offdesk serve`) the check has `WebSearch` only. `WebFetch` runs on the machine itself and the CLI has no way to keep it, its redirects and DNS answers away from private addresses, so it is not given at all. A page is then never opened and no fact is more than "fairly certain".
 
 Limits: 3 checks at once, 6 waiting, 90 seconds and 0.25 USD each, no repeated phrases, and no automatic checks after 2 USD a day (`FDE_LIVE_RESEARCH_BUDGET`). The switch on the screen kills running checks and also takes web tools away from the chat. Checks need `claude` with `--safe-mode`, `--strict-mcp-config` and `--tools`; without them they stay off.
 
@@ -88,9 +92,9 @@ The work after a conversation (`guidelines/after-visit.md`) as an API under `/ap
 | Endpoint | What |
 |---|---|
 | `GET overview` | stage and `todo`: recordings, conversations without proposals, proposals by type, questions |
-| `GET recordings` | recordings in `raw/` with `status`: `new`, `transcribing`, `interrupted`, `failed`, `draft`, `saved`, `no_audio` |
+| `GET recordings` | recordings in `raw/` with `status`: `new`, `transcribing`, `interrupted`, `failed`, `draft`, `saved`, `no_audio`; `audio_complete: false` while the browser still has a part of the audio |
 | `POST recordings/upload?name=` | body = audio file, at most 50 MB; never replaces a file |
-| `POST recordings/<id>/transcribe` | `{speakers?, language?, confirm?}`; a repeated request needs `confirm: true` (409 `already_transcribed`) |
+| `POST recordings/<id>/transcribe` | `{speakers?, language?, confirm?}`; a repeated request needs `confirm: true` (409 `already_transcribed`), and so does one whose audio is still arriving (409 `audio_incomplete`) |
 | `GET recordings/<id>` | draft: speakers, fragments, `flags` (emails, long numbers, surnames), `rev` |
 | `POST recordings/<id>/edit` | `{rev, ops}`: `speaker`, `assign`, `text`, `cut`, `split`, `remove`, `restore`, `reset`, `date`; all or none |
 | `POST recordings/<id>/save` | `{rev, consent: true, name?, confirm_flags?, questions_file?}`; creates the `interview` source |
@@ -120,12 +124,13 @@ Files, all in `raw/analysis/` (not in git): `<recording>/response.json`, `draft.
 ## Settings (environment)
 
 - `FDE_SCRIBE_MODEL` — transcription model of the analysis mode (default `scribe_v3`).
-
 - `ELEVENLABS_API_KEY` — or a line `ELEVENLABS_API_KEY=...` in `~/.claude/.env`. Read by the server only; never printed, logged or sent to the page.
 - `FDE_LIVE_AGENT` — preferred CLI backend: `claude` or `agy` (default: `claude` if installed, else `agy`). Can also be passed via `--agent` or switched in the UI when both are installed.
 - `FDE_LIVE_MODEL` — model for `claude` chat (default: the FDE's Claude Code default).
 - `FDE_LIVE_AGY_MODEL` — model for `agy` chat/analysis (optional).
 - `FDE_LIVE_ANALYSIS_MODEL` — model for `claude` live analysis (default `sonnet`).
-- `FDE_LIVE_SPOT_MODEL` — model that picks what to check, keeps the goal and judges facts (default `haiku`).
-- `FDE_LIVE_RESEARCH_MODEL` — model that checks one phrase on the web (default `sonnet`). All three can be changed in Settings.
+- `FDE_LIVE_SPOT_MODEL` — model that picks what to check and keeps the goal (default `haiku`).
+- `FDE_LIVE_RESEARCH_MODEL` — model that checks one phrase on the web and judges the fact (default `sonnet`). All three can be changed in Settings.
 - `FDE_LIVE_RESEARCH_BUDGET` — daily USD limit of automatic checks (default `2`).
+
+In `offdesk serve` the variables hold for the whole server; what is changed on the screen (models, the web switch, the goal), the daily cost and the limit are separate for each client.

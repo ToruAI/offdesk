@@ -9,11 +9,15 @@
 .web-switch { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; color: var(--muted-fg); font-weight: 600; }
 .web-switch input { accent-color: var(--primary); margin: 0; }
 
+/* questions and facts taller than the screen (a phone): the whole pane scrolls, nothing is cut off */
+.pane-chat { overflow-y: auto; }
+.pane-chat > .goal-bar, .pane-chat > .q-bar, .pane-chat > .fact-bar { flex: none; }
+.pane-chat > .chat-scroll { flex: 1 0 min(240px, 60%); }
 .q-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .q-grid.one { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 960px) { .q-grid.two { grid-template-columns: 1fr; } }
-.q-card.live .q-card-text { font-size: 14px; -webkit-line-clamp: 4; }
-.q-card.live .q-card-why { white-space: normal; }
+.q-card.current .q-card-text { font-size: 14px; -webkit-line-clamp: 4; }
+.q-card.current .q-card-why { white-space: normal; }
 .q-card.top { border-color: var(--primary); background: var(--accent-bg); }
 .q-card.top .q-card-text { font-size: 16px; font-weight: 600; }
 .q-most { font: 600 11px var(--font); color: var(--primary); }
