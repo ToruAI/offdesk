@@ -10,6 +10,9 @@ export const UX_I18N = {
     liveTitle: 'Transcript', liveStrip: 'Panel', clearTrans: 'Put this transcript away from the screen', transHidden: 'The transcript is off the screen. The meeting stays in the sources.',
     liveEmpty: 'What is said during a recording appears here.',
     recordingNow: 'recording now', undoLabel: 'Undo', notSent: (t) => `The message did not go out. The text is back in the thread “${t}”.`, openThread: 'Open the thread',
+    decide: (n) => `To decide (${n})`,
+    sides: ['Microphone', 'Computer'], saidWhere: 'Show this place in the transcript', saidGone: 'This place is not in the transcript on the screen.', qDone: 'Asked', qSkip: 'Skip', qSkipped: 'The question moved to Earlier.', toLive: 'To the newest ↓',
+    finishedIn: (t) => `The meeting${t ? ` at ${t}` : ''} is in this thread.`, dismiss: 'Close',
     twoTracks: 'live · 2 tracks', callSilent: 'live · the call is silent', audioPick: 'What to record',
     errors: {
       thread_gone: 'This thread does not exist any more, so the recording did not start. Choose a thread and record again.',
@@ -52,6 +55,9 @@ export const UX_I18N = {
     liveTitle: 'Transkrypcja', liveStrip: 'Panel', clearTrans: 'Schowaj ten zapis z ekranu', transHidden: 'Zapis jest schowany z ekranu. Spotkanie zostaje w źródłach.',
     liveEmpty: 'Tu pojawi się to, co pada podczas nagrania.',
     recordingNow: 'trwa nagrywanie', undoLabel: 'Cofnij', notSent: (t) => `Wiadomość nie wyszła. Tekst wrócił do wątku „${t}”.`, openThread: 'Otwórz wątek',
+    decide: (n) => `Do decyzji (${n})`,
+    sides: ['Mikrofon', 'Komputer'], saidWhere: 'Pokaż to miejsce w transkrypcji', saidGone: 'Tego miejsca nie ma w zapisie na ekranie.', qDone: 'Zadane', qSkip: 'Pomiń', qSkipped: 'Pytanie przeszło do „Wcześniejsze”.', toLive: 'Do najnowszych ↓',
+    finishedIn: (t) => `Spotkanie${t ? ` z ${t}` : ''} jest w tym wątku.`, dismiss: 'Zamknij',
     twoTracks: 'na żywo · 2 tory', callSilent: 'na żywo · cisza z rozmowy', audioPick: 'Co nagrywać',
     errors: {
       thread_gone: 'Tego wątku już nie ma, więc nagranie się nie zaczęło. Wybierz wątek i nagraj jeszcze raz.',

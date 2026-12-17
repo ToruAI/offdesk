@@ -152,9 +152,9 @@ function entries() {
   for (const p of D.props) for (const q of p.quotes) { // documents and notes with something to decide
     if (!q.source_id || known.has(q.source_id)) continue;
     known.add(q.source_id);
-    out.push({ key: q.source_id, sid: q.source_id, title: shortName(q.source || ''), date: q.date, rec: bySource.get(q.source_id), run: null });
+    out.push({ key: q.source_id, sid: q.source_id, title: shortName(q.source || ''), date: q.date, rec: bySource.get(q.source_id), run: null, other: !bySource.has(q.source_id) });
   }
-  if (D.props.some((p) => inSource(p, null))) out.push({ key: 'none', sid: null, loose: true, title: L().noQuotes, date: '', run: 'done' });
+  if (D.props.some((p) => inSource(p, null))) out.push({ key: 'none', sid: null, loose: true, other: true, title: L().noQuotes, date: '', run: 'done' });
   for (const r of D.recs) if (!r.source_id) out.push({ key: r.id, sid: null, title: recordingTitle(r), date: r.date, rec: r });
   for (const e of out) {
     e.left = e.sid || e.loose ? waiting(e.sid) : [];
@@ -389,8 +389,9 @@ function nav() {
   const todo = D.props.filter((p) => !decided.has(p.id)).length + es.filter((e) => !isSaved(e) && !['no_audio', 'transcribing'].includes(e.state)).length + es.filter((e) => e.state === 'saved' && e.rec?.draft).length;
   const inConv = V.mode === 'analysis' && V.view === 'conv', cur = entry();
   const sub = (e) => (isSaved(e) ? (['running', 'stopped', 'error', 'cut'].includes(e.state) ? t.status[e.state] : e.state === 'done' && !e.left.length ? `${day(e.date)}${e.date ? ' · ' : ''}${t.allDone}` : day(e.date)) : t.status[e.state]);
-  const some = allMeetings || es.length <= 6 ? es : es.filter((e, i) => i < 5 || (inConv && cur?.key === e.key));
-  return `${item('home', '', t.waiting, '', todo, V.mode === 'analysis' && V.view === 'home' && !V.full)}<p class="nav-h">${app.T().meetings}</p>${some.map((e) => item('conv', e.key, e.title, sub(e), e.left.length, inConv && cur?.key === e.key)).join('') || `<p class="an-none">${D.ready ? app.T().noMeetings : t.loading}</p>`}${some.length < es.length ? lnk('allMeetings', '', app.T().allMeetings(es.length), 'an-all') : ''}
+  const talks = es.filter((e) => !e.other); // proposals of documents are under What is waiting and at the document in the library
+  const some = allMeetings || talks.length <= 6 ? talks : talks.filter((e, i) => i < 5 || (inConv && cur?.key === e.key));
+  return `${item('home', '', t.waiting, '', todo, V.mode === 'analysis' && V.view === 'home' && !V.full)}<p class="nav-h">${app.T().meetings}</p>${some.map((e) => item('conv', e.key, e.title, sub(e), e.left.length, inConv && cur?.key === e.key)).join('') || `<p class="an-none">${D.ready ? app.T().noMeetings : t.loading}</p>`}${some.length < talks.length ? lnk('allMeetings', '', app.T().allMeetings(talks.length), 'an-all') : ''}
     <div class="an-addrec">${lnk('upload', '', V.uploading ? t.uploading : t.addRecording)}${lnk('questions', '', `${t.questions}${D.files.find((f) => f.name === D.next)?.date ? ` · ${D.files.find((f) => f.name === D.next).date}` : ''}`)}</div>`;
 }
 function main() {
@@ -567,7 +568,9 @@ export function openMeeting(item) {
 }
 export const isOpen = () => V.mode === 'analysis';
 export const backTo = () => origin;
-export const meetings = () => entries();
+export const meetings = () => entries().filter((e) => !e.other);
+/** How many proposals of a document or a note wait for a decision. */
+export const toDecide = (sid) => (sid && D.ready ? waiting(sid).length : 0);
 export const openWaiting = () => A.home();
 
 // ---------- edits of the transcript and the questions, one after another ----------

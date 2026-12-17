@@ -1,11 +1,13 @@
 """Network-free workspace and live refresh checks using real Relate stores."""
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -112,6 +114,32 @@ class WorkspaceLiveTests(unittest.TestCase):
             self.assertFalse(self.app.render_map())
         with patch.object(server.subprocess, 'run', side_effect=subprocess.TimeoutExpired('render', 60)):
             self.assertFalse(self.app.render_map())
+
+    def test_map_made_by_older_code_is_made_again(self):
+        """The page has its scripts inside, so an update of offdesk must reach it without new data."""
+        source = self.create_graph()
+        self.assertTrue(source)
+        view = self.client / 'view' / 'index.html'
+        self.assertTrue(workspace.map_is_old(self.client))
+        self.assertTrue(self.app.render_map())
+        self.assertFalse(workspace.map_is_old(self.client))
+        last = {'model': None, 'tabs': None, 'other': None, 'view': None}
+        self.app.poll(last)
+        old = view.read_text(encoding='utf-8').replace(workspace.map_code(), '0' * 16).replace('#theme=', '#old=')
+        for page in (old, '<!doctype html><title>made before the fingerprint</title>'):
+            view.write_text(page, encoding='utf-8')
+            os.utime(view, (time.time() + 60,) * 2)  # newer than the data
+            self.assertTrue(workspace.map_is_old(self.client))
+            self.app.hub.reset_mock()
+            self.app.poll(last)
+            self.assertFalse(workspace.map_is_old(self.client))
+            self.assertIn('theme=', view.read_text(encoding='utf-8'))
+            self.assertIn('map', [call.args[0] for call in self.app.hub.send.call_args_list])
+        view.write_text(old, encoding='utf-8')
+        with patch.object(self.app, 'render_map', return_value=False) as failed:  # a broken renderer is not started every second
+            self.app.poll(last)
+            self.app.poll(last)
+        self.assertEqual(failed.call_count, 1)
 
     def test_real_render_and_poll_refresh(self):
         source = self.create_graph()

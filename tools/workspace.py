@@ -1,7 +1,9 @@
 """Read-only access to a client's native Relate directory and visit artifacts."""
+import hashlib
 import re
 from contextlib import contextmanager
 from datetime import date
+from pathlib import Path
 
 if __package__:
     from .workflow import DATE_RE, EngagementWorkflow
@@ -55,6 +57,30 @@ def revision(client):
         except FileNotFoundError:
             continue
     return (root.exists(), tuple(sorted(files)))
+
+
+TOOLS = Path(__file__).resolve().parent
+MAP_FILES = (TOOLS / 'render.py', TOOLS / 'map' / 'map.css', TOOLS / 'map' / 'map.js', TOOLS / 'map' / 'process.js')
+_map_code = {}
+
+
+def map_code():
+    """Fingerprint of what the map page is made of besides the data: it has its scripts and styles inside."""
+    key = tuple((f.stat().st_mtime_ns, f.stat().st_size) for f in MAP_FILES)
+    if key not in _map_code:
+        _map_code.clear()
+        _map_code[key] = hashlib.sha256(b''.join(f.read_bytes() for f in MAP_FILES)).hexdigest()[:16]
+    return _map_code[key]
+
+
+def map_is_old(client):
+    """True when there is no map page yet or another version of the code made it."""
+    try:
+        with open(client / 'view' / 'index.html', encoding='utf-8') as f:
+            found = re.search(r'<meta name="offdesk-map" content="(\w+)">', f.read(1000))
+    except (OSError, UnicodeDecodeError):
+        return True
+    return not found or found[1] != map_code()
 
 
 def last_modified(client):

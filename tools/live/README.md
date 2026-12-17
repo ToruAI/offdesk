@@ -41,7 +41,7 @@ Uses project dependencies, including `relate-db`, `certifi`, and the official `m
 | `raw/live/conversations.json` | named conversations (`conv-*`) with title and description | no |
 | `raw/live/<date>-chat.jsonl`, `<date>-session.json` | main chat of the day and its CLI session id (`conv-*-chat.jsonl` for named conversations) | no |
 | `raw/live/<date>-analysis.jsonl` | one line per analysis: tokens and cost | no |
-| `view/index.html` | the map, re-rendered when durable `graph/` data changes | yes |
+| `view/index.html` | the map, re-rendered when durable `graph/` data changes or the code of the map does (`workspace.map_is_old` compares the fingerprint written in the page) | yes |
 | `view/tabs/<name>.html` | tabs written by the agent | yes |
 
 ## Graph ownership
@@ -73,6 +73,8 @@ uv run python -m unittest tests.test_live
 ## Questions and web checks during a call
 
 **Questions.** An analysis returns zero, one or two new questions and says which current ones still hold. The code, not the prompt, enforces the rest: at most two `open` questions, each with a quote found in the part of the call that is new since the last analysis (and, with two tracks, in the other person's lines), none similar to earlier or answered ones; a question leaves the screen after two more analyses at the latest. Questions that leave get the state `earlier`. Once the FDE sets a goal (by hand or in the chat), the stage, the visit plan and the graph gaps no longer go into the analysis. A repetition is a question with the same answer as an earlier one; a new matter that comes up in the same area is a new thread and may bring a question, also near the end of the call. Remarks about how the FDE runs the conversation are possible only when the goal asks for them.
+
+On the page (`renderLiveQuestions` in `app.js`): while recording, only the most important of them and one fact are open; the rest is folded. A quote leads to its line of the transcript (`saidAt`, the same rule as `is_quote`: one run of words inside one line). Without a recording everything is folded to one line with a number.
 
 **Web checks** are three separate processes, so that nothing private can reach a search engine:
 

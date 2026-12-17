@@ -368,7 +368,7 @@ def render(client, graph, mode, lang):
                   f'{esc(L["probs_summary"].format(total=len(problems), valued=valued_count, unvalued=len(problems) - valued_count))}'
                   f'</p></div>') if problems else ''
     cards = probs_head + (''.join(card(problem, idx + 1) for idx, problem in enumerate(problems)) or f'<p class="muted">{L["no_problems"]}</p>')
-    return f"""<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    return f"""<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="offdesk-map" content="{workspace.map_code()}">
 <title>{esc(company)} — {L["title"]}</title><style>
 {asset("map.css")}</style></head><body>
 <header class="bar"><h1>{esc(company)}</h1><nav role="tablist">{tab("map", L["map"])}{tab("process", L["process"])}{tab("problems", L["problems"], len(problems))}{gap_tab}</nav>

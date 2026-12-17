@@ -130,7 +130,7 @@ class Clients:
         with self.lock:
             if slug not in self.open:
                 app = HostedLive(folder, self.port)
-                if not (folder / 'view' / 'index.html').exists():
+                if workspace.map_is_old(folder):
                     app.render_map()
                 threading.Thread(target=app.watch, daemon=True).start()
                 self.open[slug] = (app, client_handler(app, f'/c/{slug}'))

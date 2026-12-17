@@ -27,8 +27,10 @@ What can be taken away: a source of the map and a recording can only be detached
 | ⌘K | the same shortcut; it also finds meetings, sources and "What is waiting". In the library it goes to the library's search |
 | Answer window | the same, from the questions over the chat |
 | Goal of the conversation, web checks switch | the line at the top of a thread |
-| Visit plan and gaps | one line over the thread ("To ask"), opens in place; during a recording it is the folded list under the current questions |
-| Earlier, Checked | the folded lists under the current question, during and after a recording |
+| Questions from a call | while recording: one question with its quote, and the most important fact, over the thread and the map; the second one waits first under "Earlier". Without a recording: one line with their number, opens in place |
+| Visit plan and gaps | the same line ("To ask"); during a recording the folded list under the question |
+| Earlier, Checked | the folded lists under the question and the fact, during and after a recording |
+| Proposals from documents, and those without a source | "What is waiting", and "To decide" at the document in the library; the meetings list holds only meetings |
 | What is waiting | left bar, with the number of things to decide |
 | Adding a recording | left bar, under Meetings; also a file dropped into "Add a source" |
 | Transcript correction, proposals, debrief | steps of an open meeting |

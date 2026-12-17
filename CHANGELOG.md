@@ -8,6 +8,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 - Client sources: one list of meetings, map sources, files, notes and links, with search, preview and favourites. Each thread with the agent has its own attached sources, and the agent answers from them. Files that only lie in the client folder wait in one folded group.
 - A recording belongs to the thread it was started from, also when it ends while another one is open, after a lost connection or a restart.
+- While recording the screen shows one question to ask and the most important fact, over the thread, the map and other views. A click on the quote shows its place in the transcript. New lines no longer move a transcript you are reading, and a finished recording moves nobody: its thread shows a link to the analysis.
 - Light and dark theme can be chosen on the screen. A message you have not sent is kept for its thread.
 - Analysis of a meeting in the live screen: upload or pick a recording, transcribe it, correct speakers and text, save, run the agent, decide on one proposal at a time with its quote beside it, read the debrief and edit the questions for the next conversation. The agent chat and the map stay beside the open proposal: the agent knows which one is open and can correct it, the map shows where it lands and opens whole with one click. Works on a phone, in Polish and English.
 - Backend of the analysis mode (`/api/analysis/`): the work after a conversation without a terminal. Transcription with speaker separation that never pays twice for one recording without confirmation, corrections and removed fragments before saving, consent, an agent run limited to graph tools with progress and stop, decisions on proposals with the quote and its place, debrief, question editing and a list of what waits for a decision.
@@ -23,6 +24,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Fixed
 
+- The map is made again after an update of offdesk, not only after a change of the data. Until now an old page could stay without the new functions.
 - Clearing the live transcript no longer deletes recordings' transcripts and consents. It puts the transcript away from the screen and can be undone.
 - A message to the agent carries the text, the thread, its sources and the open proposal from the moment of sending. Switching the thread or typing on during a slow connection no longer changes it, and a message that did not go out comes back to its thread.
 - A call recording no longer starts silently with the microphone only: if the call audio is missing, the screen says why and does not record. During a recording the status shows when the call side is silent.

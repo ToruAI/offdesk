@@ -51,6 +51,7 @@ TAB_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,60}\.html$')
 CARD_STATES = {'open', 'asked', 'later', 'skipped', 'earlier'}
 # Chat scopes: 'main' or 'conv-<id>' (full FDE chat), 'map' (graph links + map), 'tab-<name>' (one tab file).
 SCOPE_RE = re.compile(r'^(main|map|tab-[a-z0-9][a-z0-9-]{0,60}|conv-[a-z0-9][a-z0-9-]{0,60})$')
+MAP_LOCK = threading.Lock()  # two requests for an old map must not write the file at once
 AGENT_BACKENDS = ('auto', 'claude', 'agy')
 
 
@@ -737,6 +738,10 @@ class Live:
         return items[:3]
 
     def render_map(self):
+        with MAP_LOCK:
+            return self._render_map()
+
+    def _render_map(self):
         try:
             lang = self.lang if getattr(self, 'lang', None) in ('pl', 'en') else 'pl'
             out = subprocess.run([sys.executable, str(FRAMEWORK / 'tools' / 'render.py'), str(self.client), '--lang', lang],
@@ -1450,6 +1455,12 @@ class Live:
                 current['view'] = self.signature([self.client / 'view'], 'index.html')
                 last['view'] = current['view']
                 self.hub.send('map', {'at': now_iso()})
+        elif time.time() > last.get('retry', 0) and workspace.map_is_old(self.client):  # offdesk was updated: the page has the old scripts inside
+            if not self.render_map():
+                last['retry'] = time.time() + 60
+                return
+            last['view'] = self.signature([self.client / 'view'], 'index.html')
+            self.hub.send('map', {'at': now_iso()})
         elif current['view'] != last['view']:
             last['view'] = current['view']
             self.hub.send('map', {'at': now_iso()})
@@ -1664,7 +1675,7 @@ def make_handler(app):
                 return self.events()
             if path == '/view/index.html':
                 f = app.client / 'view' / 'index.html'
-                if not f.exists() and not app.render_map():
+                if workspace.map_is_old(app.client) and not app.render_map() and not f.exists():
                     return self.send(500, '<p>Could not refresh the map.</p>', 'text/html; charset=utf-8')
                 if f.exists():
                     return self.send(200, f.read_bytes(), 'text/html; charset=utf-8', {'Content-Security-Policy': 'sandbox allow-scripts'})
@@ -1938,7 +1949,7 @@ def main():
     srv.RequestHandlerClass = make_handler(app)
     view = client / 'view' / 'index.html'
     newest = workspace.last_modified(client)
-    if not view.exists() or view.stat().st_mtime < newest:
+    if workspace.map_is_old(client) or view.stat().st_mtime < newest:
         app.render_map()
     threading.Thread(target=app.watch, daemon=True).start()
     url = f'http://localhost:{port}'

@@ -791,16 +791,17 @@ let qVisible = [];
 let activeAnswerQ = null;
 let ansDict = null;
 
-// Between conversations the visit plan waits on one line; during a conversation the questions are open. Each is remembered apart.
+// While recording the questions are open; otherwise they wait on one line with their number. Each is remembered apart.
 const inCall = () => copilot.live().length > 0 || !!S.recording;
+const talking = () => !!S.recording || !!local;
 function foldQuestions() {
-  const v = inCall() ? store.get('fde-qbar-collapsed', false) : !store.get('fde-plan-open', false);
+  const v = talking() ? store.get('fde-qbar-collapsed', false) : !store.get('fde-plan-open', false);
   $('qBar').classList.toggle('collapsed', v);
   $('qToggle').setAttribute('aria-expanded', String(!v));
 }
 $('qToggle').addEventListener('click', () => {
   const folded = $('qBar').classList.contains('collapsed');
-  if (inCall()) store.set('fde-qbar-collapsed', !folded); else store.set('fde-plan-open', folded);
+  if (talking()) store.set('fde-qbar-collapsed', !folded); else store.set('fde-plan-open', folded);
   foldQuestions();
 });
 
@@ -810,7 +811,8 @@ function renderLiveQuestions(list) {
   const liveQs = copilot.live(), during = inCall();
   foldQuestions();
   // during a call only the current questions are shown; the visit plan waits in the folded list
-  qQueue = during ? liveQs : [...S.suggestions];
+  const recording = talking();
+  qQueue = recording ? liveQs.slice(0, 1) : during ? liveQs : [...S.suggestions]; // while recording: one thing to ask
   const bar = $('qBar');
   const pageSize = 2;
   const maxStart = Math.max(0, qQueue.length - 1);
@@ -820,13 +822,26 @@ function renderLiveQuestions(list) {
   copilot.renderMore(during ? page : S.suggestions);
   bar.hidden = !qQueue.length && !S.recording && !$('qMore').children.length;
   if (bar.hidden) return;
+  bar.classList.toggle('talk', recording);
 
   $('qBarCnt').textContent = String(qQueue.length);
   $('qPrev').hidden = $('qNext').hidden = qQueue.length <= pageSize;
   $('qGrid').className = `q-grid ${page.length > 1 ? 'two' : 'one'}`;
-  if (!page.length) { $('qGrid').innerHTML = `<p class="q-none">${esc(L.qNone)}</p>`; return; }
+  const put = (html) => { if ($('qGrid').was !== html) { $('qGrid').innerHTML = html; $('qGrid').was = html; } }; // the same question stays untouched: focus, animation
+  if (!page.length) { put(`<p class="q-none">${esc(L.qNone)}</p>`); return; }
+  if (recording) {
+    const q = page[0], at = q.quote ? saidAt(q.quote, q.cardId) : null;
+    put(`<div class="q-main" data-id="${esc(q.cardId)}">
+      <h3>${esc(q.text)}</h3>
+      ${q.why ? `<p class="q-main-why">${esc(q.why)}</p>` : ''}
+      <div class="q-main-foot">
+        ${q.quote ? `<button type="button" class="q-from" data-said="${esc(q.quote)}" data-card="${esc(q.cardId)}" title="${esc(L.saidWhere)}"><q lang="${S.lang}">${esc(q.quote)}</q>${at ? `<time>${esc(at.t)}</time>` : ''}</button>` : ''}
+        <span class="q-main-acts"><button type="button" class="btn small" data-qa="0">${esc(L.qAnswer)}</button><button type="button" class="btn small" data-qd="0">✓ ${esc(L.qDone)}</button><button type="button" class="btn small" data-qx="0">${esc(L.qSkip)}</button></span>
+      </div></div>`);
+    return;
+  }
 
-  $('qGrid').innerHTML = page.map((q, i) => `
+  put(page.map((q, i) => `
     <div class="q-card${q.source === 'live' ? ` current${i === 0 ? ' top' : ''}` : ''}" data-qi="${i}" title="${esc(q.text)}${q.why ? `\n— ${q.why}` : ''}">
       ${q.source === 'live' && i === 0 ? `<div class="q-most">${esc(L.qMost)}</div>` : ''}
       <div class="q-card-text">${esc(q.text)}</div>
@@ -839,8 +854,41 @@ function renderLiveQuestions(list) {
           ${q.source === 'live' ? `<button type="button" class="q-done-btn" data-qx="${i}" title="${esc(L.btnSkip)}">×</button>` : ''}
         </span>
       </div>
-    </div>`).join('');
+    </div>`).join(''));
 }
+// ---------- from a question to the words it comes from ----------
+const bare = (text) => String(text || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/g, 'l').match(/[\p{L}\p{N}]+/gu) || [];
+const saidCache = new Map(); // a question keeps its place, also when the same words are said again later
+/** The line of the transcript a quote comes from: {el, t}. The server accepts only quotes said inside one line. */
+function saidAt(quote, key) {
+  const rows = [...$('lines').querySelectorAll('.line:not(.partial)')];
+  const found = (el) => ({ el, t: el.querySelector('time').textContent });
+  const known = key && saidCache.get(key), same = known && rows.find((r) => r.dataset.t0 === known);
+  if (same) return found(same);
+  const want = bare(quote); if (!want.length) return null;
+  let best = null, score = 0;
+  for (const el of rows) {
+    const line = bare(el.querySelector('span').textContent);
+    for (let i = 0; i < line.length; i++) for (let j = 0; j < want.length; j++) {
+      let n = 0; while (i + n < line.length && j + n < want.length && line[i + n] === want[j + n]) n += 1;
+      if (n && n >= score) { score = n; best = el; }
+    }
+  }
+  if (!best || score < Math.max(Math.min(3, want.length), Math.round(want.length * 0.6))) return null;
+  if (key) saidCache.set(key, best.dataset.t0);
+  return found(best);
+}
+function jumpTo(quote, key) {
+  window.dispatchEvent(new CustomEvent('fde:side', { detail: 'text' }));
+  if (matchMedia('(max-width: 820px)').matches) document.body.classList.add('mobile-trans');
+  const at = saidAt(quote, key);
+  S.picked = at ? at.el.dataset.t0 : null; markPicked();
+  if (!at) { toast(T().saidGone); return; }
+  at.el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  at.el.focus({ preventScroll: true });
+}
+function markPicked() { for (const el of $('lines').querySelectorAll('.line')) el.classList.toggle('pick', !!S.picked && el.dataset.t0 === S.picked); }
+$('focus').addEventListener('click', (e) => { const b = e.target.closest('[data-said]'); if (b) jumpTo(b.dataset.said, b.dataset.card); });
 $('qPrev').addEventListener('click', () => {
   if (qQueue.length <= 2) return;
   S.qIdx = S.qIdx - 2 < 0 ? Math.floor((qQueue.length - 1) / 2) * 2 : S.qIdx - 2;
@@ -952,7 +1000,10 @@ $('qGrid').addEventListener('click', async (e) => {
   const skip = e.target.closest('[data-qx]');
   if (skip) {
     e.stopPropagation();
-    api(`/api/cards/${qVisible[Number(skip.dataset.qx)].cardId}`, { state: 'skipped' }).catch((err) => toast(err.message));
+    const id = qVisible[Number(skip.dataset.qx)].cardId;
+    api(`/api/cards/${id}`, { state: 'skipped' })
+      .then(() => toast(T().qSkipped, 6000, T().undoLabel, () => api(`/api/cards/${id}`, { state: 'open' }).catch((err) => toast(err.message))))
+      .catch((err) => toast(err.message));
     return;
   }
   const ans = e.target.closest('[data-qa]');
@@ -1175,7 +1226,13 @@ $('msg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftK
 $('stop').addEventListener('click', () => api('/api/chat/stop', { scope: S.conv }).catch((e) => toast(e.message)));
 
 // ---------- transcript & recording ----------
-function lineEl(t, text, partial) { const d = document.createElement('div'); d.className = `line${partial ? ' partial' : ''}`; d.innerHTML = `<time>${esc(t)}</time><span>${esc(text)}</span>`; return d; }
+function lineEl(t, text, partial, t0) {
+  const d = document.createElement('div'), who = /^(Mikrofon|Komputer):\s*/.exec(partial ? '' : text);
+  d.className = `line${partial ? ' partial' : ''}`;
+  if (t0 !== undefined) { d.dataset.t0 = t0; d.tabIndex = -1; }
+  d.innerHTML = `${who ? `<b class="${who[1] === 'Mikrofon' ? 'mic' : ''}">${esc(T().sides[who[1] === 'Mikrofon' ? 0 : 1])}</b>` : ''}<time>${esc(t)}</time><span>${esc(who ? text.slice(who[0].length) : text)}</span>`;
+  return d;
+}
 function syncClearTranscriptBtn() {
   const btn = $('clearTranscript');
   if (!btn) return;
@@ -1189,8 +1246,13 @@ function addSpans(spans) {
   const tail = atTail(box);
   box.querySelector('.empty')?.remove();
   const partial = box.querySelector('.line.partial');
-  for (const s of spans) box.insertBefore(lineEl(mmss(s.t0), s.text, false), partial);
-  if (tail) box.scrollTop = box.scrollHeight;
+  for (const s of spans) { // two tracks arrive apart: a line takes its place by time, the rest is not touched
+    let next = partial, prev = partial ? partial.previousElementSibling : box.lastElementChild;
+    while (prev && Number(prev.dataset.t0) > s.t0) { next = prev; prev = prev.previousElementSibling; }
+    box.insertBefore(lineEl(mmss(s.t0), s.text, false, s.t0), next);
+  }
+  if (S.picked) markPicked();
+  if (tail) box.scrollTop = box.scrollHeight; else onTail();
   syncClearTranscriptBtn();
 }
 function showPartial(text) {
@@ -1200,6 +1262,9 @@ function showPartial(text) {
   if (!p) { p = lineEl('…', '', true); box.appendChild(p); }
   p.querySelector('span').textContent = text; if (tail) box.scrollTop = box.scrollHeight;
 }
+function onTail() { $('toLive').hidden = !S.recording || atTail($('lines')); } // somebody reads further up: new lines wait below
+$('lines').addEventListener('scroll', onTail, { passive: true });
+$('toLive').addEventListener('click', () => { S.picked = null; markPicked(); $('lines').scrollTop = $('lines').scrollHeight; onTail(); });
 function emptyTranscript() {
   $('lines').innerHTML = `<p class="empty">${esc(T().liveEmpty)}</p>`;
   syncClearTranscriptBtn();
@@ -1227,7 +1292,7 @@ let local = null, recScope = 'main';
 function setLive(hidden) { document.body.classList.toggle('live-hidden', hidden); store.set('fde-live-hidden', hidden); }
 function syncLive() { document.body.classList.toggle('live-hidden', store.get('fde-live-hidden', false) || (current() === 'map' && !local && !S.recording)); }
 syncLive();
-$('liveHide').addEventListener('click', () => setLive(true));
+$('liveHide').addEventListener('click', () => { if (document.body.classList.contains('mobile-trans')) document.body.classList.remove('mobile-trans'); else setLive(true); });
 $('liveShow').addEventListener('click', () => setLive(false));
 if (!canRecordCalls()) $('audioMode').querySelector('[value="call"]').remove();
 $('audioMode').value = store.get('fde-audio-mode', 'call');
@@ -1244,7 +1309,7 @@ function setRecUi() {
   $('audioMode').disabled = on;
   syncClearTranscriptBtn();
   if (S.stage) renderStage(S.stage);
-  renderLiveQuestions();
+  renderLiveQuestions(); copilot.render();
   window.dispatchEvent(new CustomEvent('fde:rec'));
 }
 $('rec').addEventListener('click', () => {
@@ -1395,7 +1460,7 @@ async function stopRec() {
   clearInterval(L.clock); local = null;
   if (sent === null) { try { await api('/api/recording/stop', { stamp: L.stamp }); } catch (e) { toast(e.message); } }
   showPartial(''); setRecUi();
-  window.dispatchEvent(new CustomEvent('fde:recorded', { detail: { stamp: L.stamp, waiting: sent === false ? L.audio.waiting() : 0 } }));
+  window.dispatchEvent(new CustomEvent('fde:recorded', { detail: { stamp: L.stamp, scope: recScope, waiting: sent === false ? L.audio.waiting() : 0 } }));
 }
 window.addEventListener('beforeunload', (e) => { if (local) { e.preventDefault(); e.returnValue = ''; } });
 

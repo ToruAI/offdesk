@@ -95,11 +95,12 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
     ].filter(Boolean).join(' · ');
     $('webInfo').title = L.costTitle((c.analysis || 0).toFixed(3), (c.research || 0).toFixed(3), c.unknown || 0);
 
-    const main = items.filter((x) => x.status === 'done' && x.main).slice(0, MAX_FACTS);
+    // while recording: the most important one; otherwise only what the FDE asked to check, the rest waits in the list
+    const main = items.filter((x) => x.status === 'done' && x.main && (S.recording || x.origin === 'chat')).slice(0, S.recording ? 1 : MAX_FACTS);
     const rest = items.filter((x) => !main.includes(x));
     const box = $('factBar'), open = box.querySelector('details')?.open;
     box.hidden = !items.length;
-    box.innerHTML = main.map((x) => `
+    const html = main.map((x) => `
       <div class="fact" data-id="${esc(x.id)}">
         <div class="fact-txt">${esc(x.fact)}</div>
         ${x.why ? `<div class="fact-why">${esc(x.why)}</div>` : ''}
@@ -109,6 +110,7 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
         <li data-id="${esc(x.id)}">${x.status === 'done'
     ? `<span>${esc(x.fact)} ${link(x)} ${conf(x)}</span><button type="button" class="fact-btn" data-main="1">${esc(L.factShow)}</button>`
     : `<span class="dim">${esc(x.term)}</span><span class="dim">${esc(L.factState[x.status] || x.status)}</span>`}</li>`).join('')}</ul></details>` : '');
+    draw(box, html);
   }
   $('factBar').addEventListener('click', (e) => {
     const b = e.target.closest('[data-main]'); if (!b) return;
@@ -128,14 +130,21 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
     const earlier = questions().filter((c) => !on.has(c.text));
     const plan = S.suggestions.filter((q) => !on.has(q.text));
     const list = (k, title, rows) => (rows.length ? `<details class="more" data-k="${k}"${isOpen(k)}><summary>${esc(title)} <span class="q-bar-cnt">${rows.length}</span></summary><ul>${rows.join('')}</ul></details>` : '');
-    box.innerHTML = list('earlier', L.qEarlier, earlier.map((c) => `<li data-cid="${esc(c.id)}"><span>${esc(c.text)}${L.qState[c.state] ? ` <small>${esc(L.qState[c.state])}</small>` : ''}</span><button type="button" class="fact-btn" data-back>${esc(L.qBack)}</button></li>`))
-      + list('plan', L.qPlan, plan.map((q) => `<li title="${esc(q.why || '')}"><span>${esc(q.text)}</span></li>`));
+    draw(box, list('earlier', L.qEarlier, earlier.map((c) => `<li data-cid="${esc(c.id)}"><span>${esc(c.text)}${L.qState[c.state] ? ` <small>${esc(L.qState[c.state])}</small>` : ''}</span>${c.quote && S.recording ? `<button type="button" class="fact-btn" data-said="${esc(c.quote)}" data-card="${esc(c.id)}">${esc(L.liveBadge)}</button>` : ''}<button type="button" class="fact-btn" data-back>${esc(L.qBack)}</button></li>`))
+      + list('plan', L.qPlan, plan.map((q) => `<li title="${esc(q.why || '')}"><span>${esc(q.text)}</span></li>`)));
   }
   $('qMore').addEventListener('click', (e) => {
     const b = e.target.closest('[data-back]'); if (!b) return;
     api(`/api/cards/${b.closest('[data-cid]').dataset.cid}`, { state: 'open' }).catch(fail);
   });
 
+  /** Nothing new: the list keeps its scroll, focus and what is open. */
+  function draw(box, html) {
+    const bare = html.replaceAll(' open>', '>'); if (box.was === bare) return;
+    const at = [...box.querySelectorAll('ul')].map((u) => u.scrollTop);
+    box.innerHTML = html; box.was = bare;
+    box.querySelectorAll('ul').forEach((u, i) => { u.scrollTop = at[i] || 0; });
+  }
   function setGoal(g) { goal = g || goal; renderGoal(); }
   function setResearch(r) {
     const was = new Map((research.items || []).map((x) => [x.id, x.status]));

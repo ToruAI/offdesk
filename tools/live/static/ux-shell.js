@@ -62,7 +62,9 @@ function bar() {
   $('midTitle').hidden = inMeeting;
   $('midTitle').textContent = pane === 'map' ? t.tab_map : pane === 'chat' ? titleOfThread(S.conv) : tab?.title || document.querySelector(`.ttab[data-p="${CSS.escape(pane)}"] .lbl`)?.textContent || '';
   const on = app.isLocalRecording() || !!S.recording, scope = app.recordingScope();
-  $('liveStatus').hidden = !on;
+  $('liveStatus').hidden = !on; document.body.dataset.pane = inMeeting ? 'meeting' : pane === 'chat' || pane === 'map' ? pane : 'tab';
+  $('toLive').textContent = t.toLive;
+  finished();
   document.body.classList.toggle('is-rec', on);
   const away = on && scope && (scope !== S.conv || pane !== 'chat' || inMeeting);
   $('recThread').hidden = !away; $('recThread').textContent = away ? t.recordingIn(titleOfThread(scope)) : '';
@@ -90,12 +92,33 @@ window.addEventListener('fde:rec', () => {
   wasRecording = stamp; bar();
 });
 window.addEventListener('fde:recorded', (e) => {
-  const { stamp, waiting } = e.detail, t = T();
-  toast(waiting ? t.recordedWaiting(waiting) : t.recorded, 12000, t.showMeeting, () => {
-    const i = library.items.find((x) => x.ref === `rec:${stamp}`);
-    if (i) openMeeting(i); else openLibrary(null, 0);
-  });
+  const { stamp, scope, waiting } = e.detail, t = T();
+  store.set('fde-finished', { scope, stamp }); finished();
+  if (waiting || $('finished').hidden) toast(waiting ? t.recordedWaiting(waiting) : t.recorded, 12000, t.showMeeting, () => openRecording(stamp));
 });
+function openRecording(stamp) {
+  store.set('fde-finished', null); $('toast').hidden = true;
+  const i = library.items.find((x) => x.ref === `rec:${stamp}`);
+  if (i) openMeeting(i); else openLibrary(null, 0);
+}
+/** One quiet line in the thread the meeting belongs to, until it is opened or closed. */
+function finished() {
+  const box = $('finished'), it = store.get('fde-finished', null), t = T();
+  box.hidden = !it || S.recording || it.scope !== S.conv || app.current() !== 'chat';
+  if (box.hidden) return;
+  const at = /(\d\d)(\d\d)(?:-\d+)?$/.exec(it.stamp), html = `<span>${app.esc(t.finishedIn(at ? `${at[1]}:${at[2]}` : ''))}</span><button type="button" class="btn small" data-open>${app.esc(t.showMeeting)}</button><button type="button" class="fact-btn" data-close aria-label="${app.esc(t.dismiss)}" title="${app.esc(t.dismiss)}">×</button>`;
+  if (box.was !== html) { box.innerHTML = html; box.was = html; }
+}
+$('finished').addEventListener('click', (e) => {
+  const it = store.get('fde-finished', null); if (!it || !e.target.closest('button')) return;
+  store.set('fde-finished', null); finished();
+  if (e.target.closest('[data-open]')) openRecording(it.stamp);
+});
+// the chat gets shorter when a question appears over it: whoever read its end keeps reading its end
+let chatEnd = true;
+const chatPane = $('chatScroll');
+chatPane.addEventListener('scroll', () => { chatEnd = chatPane.scrollHeight - chatPane.scrollTop - chatPane.clientHeight < 48; }, { passive: true });
+new ResizeObserver(() => { if (chatEnd && $('chat').querySelector('.msg')) app.scrollChat(); }).observe(chatPane);
 
 // ---------- two questions at hand after an answer ----------
 function suggest() {

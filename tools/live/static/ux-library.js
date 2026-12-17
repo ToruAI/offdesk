@@ -2,7 +2,7 @@
 // on a full screen. Data: /api/library/ (tools/live/library.py). A switch changes the screen at once; the server
 // answers later, and only a refusal turns it back. Nothing here waits for an animation to finish its work.
 import * as app from './app.js';
-import { openMeeting, isOpen, recordingTitle, shortName, lines, put, day } from './analysis.js';
+import { openMeeting, toDecide, isOpen, recordingTitle, shortName, lines, put, day } from './analysis.js';
 
 const { $, esc, toast, T, S } = app;
 const BASE = document.documentElement.dataset.base || '';
@@ -141,7 +141,7 @@ function drawPanel() {
     if (pane.dataset.look === key) return;
     const same = pane.dataset.look?.startsWith(`${P.look}|${S.lang}`), body = same && pane.querySelector('.ux-body');
     pane.dataset.look = key; pane.was = null;
-    pane.innerHTML = `<div class="ux-look"><button type="button" class="an-lnk" data-ux="unlook">${t.backToSources}</button><h3>${esc(titleOf(i))}</h3><p class="muted">${esc(about(i))}</p><label class="ux-on">${knob(i, attached().includes(i.ref))} ${t.inThreadCol}</label>${i.kind === 'meeting' && !live(i) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.openAnalysis}</button>` : ''}<div class="ux-body"></div></div>`;
+    pane.innerHTML = `<div class="ux-look"><button type="button" class="an-lnk" data-ux="unlook">${t.backToSources}</button><h3>${esc(titleOf(i))}</h3><p class="muted">${esc(about(i))}</p><label class="ux-on">${knob(i, attached().includes(i.ref))} ${t.inThreadCol}</label>${i.kind === 'meeting' && !live(i) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.openAnalysis}</button>` : ''}${i.kind !== 'meeting' && toDecide(i.source_id) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.decide(toDecide(i.source_id))}</button>` : ''}<div class="ux-body"></div></div>`;
     if (body) pane.querySelector('.ux-body').replaceWith(body); else fillBody(pane.querySelector('.ux-body'), i.ref, () => P.look === i.ref);
     return;
   }
@@ -305,7 +305,7 @@ function drawPreview(fresh = false) {
   if (!i) { box.innerHTML = ''; return; }
   box.scrollTop = 0;
   box.innerHTML = `<button type="button" class="lnk list-back" data-ux="list">${t.listBack}</button><div class="lib-row"><span class="muted">${esc([about(i), size(i.size)].filter(Boolean).join(' · '))}</span><button type="button" class="heart" id="libHeart" data-ux="heart" aria-label="${t.favourite}"><svg width="25" height="25" viewBox="0 0 24 24"><defs><clipPath id="inside"><path d="${HEART}"/></clipPath></defs><g clip-path="url(#inside)"><g class="liquid"><path class="wave" d="M-25 3q6-4 12 0t12 0t12 0t12 0t12 0t12 0v30h-72z" fill="currentColor"/></g></g><path d="${HEART}" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button></div>
-    <h2>${esc(titleOf(i))}</h2><div class="ux-acts"><button type="button" class="btn small" id="libAttach" data-ux="attach"></button>${i.kind === 'meeting' && !live(i) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.openAnalysis}</button>` : ''}</div>
+    <h2>${esc(titleOf(i))}</h2><div class="ux-acts"><button type="button" class="btn small" id="libAttach" data-ux="attach"></button>${i.kind === 'meeting' && !live(i) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.openAnalysis}</button>` : ''}${i.kind !== 'meeting' && toDecide(i.source_id) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.decide(toDecide(i.source_id))}</button>` : ''}</div>
     ${i.file && i.origin === 'folder' ? `<p class="muted ux-path">${esc(i.file)}</p>` : ''}${i.kind === 'meeting' ? '' : '<div class="ux-body"></div>'}<h3>${t.relatedThreads}</h3><div id="relations"></div>${i.kind === 'meeting' ? `<h3>${t.fromTranscript}</h3><div class="ux-body"></div>` : ''}
     ${i.removable ? `<p><button type="button" class="btn small" id="hold">${t.hold}</button></p>` : i.origin === 'library' ? `<p class="muted">${t.cited}</p>` : ''}`;
   fillBody(box.querySelector('.ux-body'), i.ref, () => open === i.ref && lib.open);

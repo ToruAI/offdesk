@@ -97,8 +97,8 @@
           </button>
         </span>
       </header>
-    <section class="work">
-      <div class="pane pane-chat" data-pane="chat">
+      <div class="focus" id="focus">
+        <div class="finished" id="finished" hidden></div>
         <div class="goal-bar" id="goalBar"></div>
         <div class="q-bar" id="qBar" hidden>
           <div class="q-bar-head">
@@ -113,6 +113,9 @@
           <div class="q-more" id="qMore"></div>
         </div>
         <div class="fact-bar" id="factBar" hidden></div>
+      </div>
+    <section class="work">
+      <div class="pane pane-chat" data-pane="chat">
         <div class="chat-scroll" id="chatScroll">
           <div class="chat" id="chat">
             <div class="welcome" id="welcome">
@@ -161,7 +164,7 @@
           <button class="btn analyze-btn" id="analyze" type="button" title="Analyze transcript now">✦ <span id="analyzeLbl">Analyze</span></button>
         </div>
       </div>
-      <div class="lines" id="lines"></div>
+      <div class="lines-box"><div class="lines" id="lines"></div><button class="btn small to-live" id="toLive" type="button" hidden></button></div>
       <div class="foot" id="liveFoot"></div>
       </div>
     </aside>
