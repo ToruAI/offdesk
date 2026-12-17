@@ -53,6 +53,7 @@ export const TEXT = {
     approved: 'Approved', rejected: 'Rejected', undo: 'Undo', undone: 'Waiting for a decision again', stillUnverified: 'The number is still unverified', needWhy: 'Type the reason', withProblem: 'problem rejected',
     fixedByAgent: 'Corrected by the agent', was: 'Was', now: 'Will be', empty: '(empty)', inTalk: 'Show in the conversation', noPlace: 'This quote was not found in the text', problem: 'Problem', secondHand: 'second-hand',
     unlink: 'Reject this link', unlinkH: 'Reject the link', unlinked: 'Link rejected', showLink: 'Show the quote of this link',
+    summary: 'Summary', waits: 'waiting', waitsN: (n) => `waiting: ${n}`, goOn: 'Go on deciding',
     doneH: 'Everything is decided', doneP: (a, b) => `Approved: ${a}, rejected: ${b}`, toDebrief: 'See the debrief', decisions: 'Show decisions', lastDecisions: 'Last decisions', noDecisions: 'No decisions yet.',
     approvedN: (n) => `Approved: ${n}`, notAll: (n) => `Not approved: ${n}. Look at them again.`, badNumber: 'Type a number',
     // chat and map beside the proposal
@@ -120,6 +121,7 @@ export const TEXT = {
     approved: 'Zatwierdzone', rejected: 'Odrzucone', undo: 'Cofnij', undone: 'Znowu czeka na decyzję', stillUnverified: 'Liczba nadal niepotwierdzona', needWhy: 'Wpisz powód', withProblem: 'odrzucony problem',
     fixedByAgent: 'Poprawione przez agenta', was: 'Było', now: 'Będzie', empty: '(puste)', inTalk: 'Pokaż w rozmowie', noPlace: 'Nie ma tego cytatu w tekście', problem: 'Problem', secondHand: 'z drugiej ręki',
     unlink: 'Odrzuć to powiązanie', unlinkH: 'Odrzuć powiązanie', unlinked: 'Powiązanie odrzucone', showLink: 'Pokaż cytat tego powiązania',
+    summary: 'Podsumowanie', waits: 'czeka', waitsN: (n) => `czeka: ${n}`, goOn: 'Decyduj dalej',
     doneH: 'Wszystko rozstrzygnięte', doneP: (a, b) => `Zatwierdzone: ${a}, odrzucone: ${b}`, toDebrief: 'Zobacz debrief', decisions: 'Pokaż decyzje', lastDecisions: 'Ostatnie decyzje', noDecisions: 'Nie ma jeszcze decyzji.',
     approvedN: (n) => `Zatwierdzone: ${n}`, notAll: (n) => `Niezatwierdzone: ${n}. Obejrzyj je jeszcze raz.`, badNumber: 'Wpisz liczbę',
     sees: (t) => `Agent widzi: ${t}`, askOpen: 'Zapytaj o tę propozycję albo napisz, co poprawić…', chat: 'Czat', newChat: 'Nowy czat',

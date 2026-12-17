@@ -217,7 +217,7 @@ function pick(e) {
   const all = listed(e.sid), left = waiting(e.sid);
   return all.find((p) => p.id === V.prop) || left[0] || null;
 }
-const openProposal = () => { const e = V.view === 'conv' && V.step === 'props' && entry(); return e ? pick(e) : null; };
+const openProposal = () => { const e = V.view === 'conv' && V.step === 'props' && !V.sum && entry(); return e ? pick(e) : null; };
 const quotesOf = (p) => { const fresh = p.quotes.filter((q) => q.new !== false); return fresh.length ? fresh : p.quotes; };
 function activeQuote() {
   if (V.hl) return V.hl;
@@ -258,11 +258,23 @@ function fixForm(p) {
 }
 const whyForm = (id) => { const t = L(); return `<div><label class="an-lbl" for="why-${esc(id)}">${t.why}</label><input class="an-in" id="why-${esc(id)}" data-why data-keep placeholder="${esc(t.whyPh)}" value="${esc(typed.get(id)?.why || '')}"></div><div class="an-row">${t.whys.map((w) => `<button type="button" class="btn small" data-an="why" data-a="${esc(w)}">${esc(w)}</button>`).join('')}</div>`; };
 
+/** Every proposal of this meeting with its state; a click opens it, also a decided one. */
+function overviewList(e) {
+  const t = L();
+  return listed(e.sid).map((p) => {
+    const d = decided.get(p.id);
+    return `<button type="button" class="an-sumrow" data-an="pickOne" data-a="${esc(p.id)}"><span><b>${esc(title(p))}</b><small>${esc(typeName(p.type))}${d?.reason ? ` · ${esc(d.reason)}` : ''}</small></span><span class="an-tag ${!d ? 'w' : d.decision === 'approve' ? 'g' : 'n'}">${!d ? t.waits : d.decision === 'approve' ? t.approved : t.rejected}</span></button>`;
+  }).join('');
+}
 function proposalView(e) {
   const t = L(), all = listed(e.sid), p = pick(e), left = waiting(e.sid), run = D.run[e.sid];
+  if (p && V.sum) {
+    const n = (x) => all.filter((i) => decided.get(i.id)?.decision === x).length;
+    return `<div class="an-body" data-sc="sum"><div class="an-one"><h3>${t.summary}</h3><p class="muted">${t.doneP(n('approve'), n('reject'))}${left.length ? `, ${t.waitsN(left.length)}` : ''}</p>${overviewList(e)}</div></div><div class="an-foot"><div class="an-row">${left.length ? btn('pickOne', left[0].id, t.goOn, 'primary big') : btn('step', 'debrief', t.toDebrief, 'primary big')}${btn('decisions', '', t.decisions)}</div></div>`;
+  }
   if (!p) {
     const of = [...decided.values()].filter((d) => inSource(d.item, e.sid)), count = (x) => of.filter((d) => d.decision === x).length;
-    return one(`<h3>${of.length || !run ? t.doneH : t.noneH}</h3><p class="muted">${of.length ? t.doneP(count('approve'), count('reject')) : run ? t.noneP : ''}</p><div class="an-row">${e.sid ? btn('step', 'debrief', t.toDebrief, 'primary') : ''}${btn('decisions', '', t.decisions)}${e.sid ? lnk('run', '', run ? t.runAgain : t.runGo) : ''}</div>`);
+    return one(`<h3>${of.length || !run ? t.doneH : t.noneH}</h3><p class="muted">${of.length ? t.doneP(count('approve'), count('reject')) : run ? t.noneP : ''}</p>${of.length ? overviewList(e) : ''}<div class="an-row">${e.sid ? btn('step', 'debrief', t.toDebrief, 'primary') : ''}${btn('decisions', '', t.decisions)}${e.sid ? lnk('run', '', run ? t.runAgain : t.runGo) : ''}</div>`);
   }
   const i = all.indexOf(p), minor = left.filter((x) => x.minor).length, d = decided.get(p.id), f = p.fields, fixed = !d && corrected.get(p.id);
   const blocked = D.busy && D.ov.run ? `<p class="an-note">${esc(t.otherRun(shortName(D.ov.run.source)))}</p>` : '';
@@ -274,7 +286,7 @@ function proposalView(e) {
     : V.form === 'fix' ? `<div class="an-row">${btn('fixGo', p.id, t.fixGo, 'primary big', D.busy)}${btn('form', '', t.cancel, 'ghost')}</div>`
       : V.form === 'reject' ? `<div class="an-row">${btn('reject', p.id, t.reject, 'no big', D.busy)}${btn('form', '', t.cancel, 'ghost')}</div>`
         : `<div class="an-row">${btn('approve', p.id, t.approve, 'primary big', D.busy)}${p.editable.length ? btn('form', 'fix', t.fix, 'big', D.busy) : ''}${btn('form', 'reject', t.reject, 'no big', D.busy)}</div>`;
-  return `<div class="an-body" data-sc="p-${esc(p.id)}"><div class="an-one"><div class="an-pager"><button type="button" class="an-ib" data-an="go" data-a="-1" aria-label="${t.prev}">‹</button><span>${t.of(i + 1, all.length)}</span><button type="button" class="an-ib" data-an="go" data-a="1" aria-label="${t.nextOne}">›</button><span class="an-grow"></span>${minor > 1 && !D.busy ? lnk('minor', '', t.minor(minor)) : ''}</div>
+  return `<div class="an-body" data-sc="p-${esc(p.id)}"><div class="an-one"><div class="an-pager"><button type="button" class="an-ib" data-an="go" data-a="-1" aria-label="${t.prev}">‹</button><span>${t.of(i + 1, all.length)}</span><button type="button" class="an-ib" data-an="go" data-a="1" aria-label="${t.nextOne}">›</button><span class="an-grow"></span>${minor > 1 && !D.busy ? lnk('minor', '', t.minor(minor)) : ''}${all.length > 1 ? lnk('summary', '', t.summary) : ''}</div>
     ${blocked}${cut}<div class="an-row"><span class="an-tag">${esc(typeName(p.type))}${p.change ? `, ${t.change}` : ''}</span>${fixed ? `<span class="an-tag g">${t.fixedByAgent}</span>` : ''}</div><h3>${esc(title(p))}</h3>
     ${p.type === 'value' && p.problem ? `<p class="muted an-of">${t.problem}: ${esc(p.problem.name)}</p>` : ''}
     ${p.type === 'value' ? `<div class="an-row"><span class="an-tag n">${t.basis[f.basis] || esc(f.basis || '')}</span><span class="an-tag ${p.verdict === 'confirmed' ? 'g' : 'w'}">${t.verdict[p.verdict] || esc(p.verdict || '')}</span></div>` : ''}
@@ -532,7 +544,7 @@ function openPanel(which) {
 function goto(changes) {
   if (V.full) closeFull();
   enter();
-  Object.assign(V, { form: null, hl: null, ed: null, redo: null, sheet: null, dlg: null }, changes);
+  Object.assign(V, { form: null, sum: false, hl: null, ed: null, redo: null, sheet: null, dlg: null }, changes);
   document.body.classList.remove('nav-open');
   draw(); refresh();
 }
@@ -694,6 +706,8 @@ const A = {
   run: () => act(() => run(false)), runGo: () => act(() => run(true)),
   stop: () => act(async () => { V.stopping = true; try { await req('run/stop', {}); } catch (e) { V.stopping = false; throw e; } }),
   // proposals
+  summary: () => { V.sum = true; V.form = null; draw(); },
+  pickOne: (id) => { V.sum = false; V.prop = id; V.form = null; V.hl = null; draw(); sourceOfQuote().then(draw); },
   go: (n) => { const e = entry(), all = listed(e.sid), i = all.indexOf(pick(e)); V.prop = all[(i + Number(n) + all.length) % all.length].id; V.form = null; V.hl = null; draw(); sourceOfQuote().then(draw); },
   form: (k) => { if (!k) typed.delete(openProposal()?.id); V.form = k || null; draw(); document.querySelector('.an-form .an-in')?.focus(); },
   why: (w) => { const x = document.querySelector('[data-why]'); x.value = w; keepTyped(x); x.focus(); },
@@ -711,7 +725,7 @@ const A = {
     act(() => decide(id, 'approve', { changes: out }));
   },
   reject: (id) => { const x = document.querySelector('.an-form [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(() => decide(id, 'reject', { reason })); },
-  undo: (id) => act(async () => { await req('proposals/decide', { decisions: [{ id, decision: 'reopen' }] }); decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); if (openProposal() || V.step === 'props') { V.prop = id; V.form = null; } toast(L().undone, 2600); await refresh(); if (V.dlg) await showDecisions(); }),
+  undo: (id) => act(async () => { await req('proposals/decide', { decisions: [{ id, decision: 'reopen' }] }); decided.delete(id); corrected.delete(id); D.props = D.props.filter((p) => p.id !== id); if (openProposal() || V.step === 'props') { V.prop = id; V.form = null; V.sum = false; } toast(L().undone, 2600); await refresh(); if (V.dlg) await showDecisions(); }),
   quote: (i) => { V.hl = quotesOf(openProposal())[i]; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); sourceOfQuote().then(draw); },
   inTalk: (i) => { V.hl = quotesOf(openProposal())[i]; openPanel('ctx'); sourceOfQuote().then(draw); },
   linkQuote: (id) => { V.hl = openProposal().links.find((l) => l.id === id).quote; openPanel('ctx'); sourceOfQuote().then(draw); },
@@ -754,7 +768,7 @@ document.addEventListener('submit', (e) => {
   if (v) act(async () => { $('nq').value = ''; await editQuestions([{ op: 'add', part: 'deepen', text: v }]); $('nq')?.focus(); });
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && V.mode === 'analysis') { if (V.dlg) A.closeDlg(); else if (V.sheet) A.closeSheet(); else if (V.ed) A.editSeg(''); else if (V.form) A.form(''); }
+  if (e.key === 'Escape' && V.mode === 'analysis') { if (V.dlg) A.closeDlg(); else if (V.sheet) A.closeSheet(); else if (V.ed) A.editSeg(''); else if (V.form) A.form(''); else if (V.sum) { V.sum = false; draw(); } }
   if (e.key === 'Enter' && e.target.dataset?.q) { e.preventDefault(); e.target.blur(); }
   if (e.key === 'Enter' && e.target.matches?.('.an-one [data-why]')) { e.preventDefault(); document.querySelector('[data-an="reject"]').click(); }
 });

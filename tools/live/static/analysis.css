@@ -101,6 +101,12 @@ textarea.an-in { resize: vertical; line-height: 1.5; }
 .an-steps span { color: var(--fg); }
 
 /* what is waiting */
+.an-sumrow { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; padding: 11px 9px; border: 0; border-bottom: 1px solid var(--line); border-radius: 8px; background: none; color: var(--fg); font: 400 14px/1.4 var(--font); text-align: left; cursor: pointer; }
+.an-sumrow:hover { background: var(--panel-2); }
+.an-sumrow:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.an-sumrow b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.an-sumrow small { color: var(--soft-fg); font-size: 12.5px; }
+.an-sumrow .an-tag { flex: none; }
 .an-wait { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 15px 0; border-bottom: 1px solid var(--line); }
 .an-wait b { font-weight: 600; }
 .an-wait .muted { font-size: 13px; }
