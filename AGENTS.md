@@ -14,7 +14,9 @@
 uv sync                                                # first, before the MCP server can start
 uv run offdesk render examples/demo-en --stage         # where the work stands, as JSON + one sentence
 uv run offdesk render examples/demo-en --check         # the discovery gaps
-uv run python -m unittest discover -s tests            # 268 tests, about 35 s
+uv run python -m unittest discover -s tests            # Python suite
+uv run --with playwright==1.66.0 playwright install chromium --only-shell
+uv run --with playwright==1.66.0 python -m unittest -v e2e.live  # browser tests
 uv run offdesk live examples/demo-en --background      # live screen; its URL and pid go to raw/live/server.json
 ```
 

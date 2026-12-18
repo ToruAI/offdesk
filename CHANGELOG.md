@@ -6,6 +6,10 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Added
 
+- Pushes and pull requests run the Python suite, build the packages, check the source archive and exercise the live screen in Chromium with synthetic audio.
+- Recording stops capturing immediately even if transcription stalls. Hosted audio recovery checks the client identifier as well as the folder name. New clients start with web checks off and the consent dialog explains external processing.
+- The analysis notification leaves room for decisions on desktop. The source archive includes the npm version manifest required by release tests.
+
 - Client sources: one list of meetings, map sources, files, notes and links, with search, preview and favourites. Each thread with the agent has its own attached sources, and the agent answers from them. Files that only lie in the client folder wait in one folded group.
 - A recording belongs to the thread it was started from, also when it ends while another one is open, after a lost connection or a restart.
 - While recording the screen shows one question to ask and the most important fact, over the thread, the map and other views. A click on the quote shows its place in the transcript. New lines no longer move a transcript you are reading, and a finished recording moves nobody: its thread shows a link to the analysis.
