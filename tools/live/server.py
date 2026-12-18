@@ -131,6 +131,17 @@ ALLOWED_TOOLS = [
 ]
 DENIED_TOOLS = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(rm -rf*)', 'Bash(git reset --hard*)']
 
+
+def agy_command_rules(rules):
+    """Claude Code's `Bash(prefix *)` rules as Antigravity's `command(prefix)` rules, which match by command prefix.
+    A rule with a wildcard inside (`*/krs/scripts/*`) has no prefix form and is left out: agy then denies that command."""
+    out = []
+    for rule in rules:
+        m = re.fullmatch(r'Bash\(([^*]+?)\s*\*?\)', rule)
+        if m and m.group(1).strip():
+            out.append(f'command({m.group(1).strip()})')
+    return out
+
 LIVE_PROMPT = """You are the FDE's agent behind the local live screen (tools/live in the FDE framework). The FDE types here before, during and after client visits; the same client folder is also used from the terminal, so always read the files, never assume.
 
 Client folder: {client} (relative to the working directory). Follow AGENTS.md and the offdesk skill.
@@ -1283,7 +1294,10 @@ class Live:
 
     def agy_chat_cmd(self, sess, prompt_text, scope='main'):
         """Build an Antigravity CLI (`agy -p`) command for live chat."""
-        cmd = [self.agy, '--output-format', 'stream-json', '--mode', 'accept-edits']
+        tools, _, deny = self.scope_tools(scope)
+        # headless agy denies every command it has no rule for, and the turn then ends without a word
+        rules = {'permissions': {'allow': agy_command_rules(tools), 'deny': agy_command_rules([*DENIED_TOOLS, *deny])}}
+        cmd = [self.agy, '--output-format', 'stream-json', '--mode', 'accept-edits', '--settings', json.dumps(rules)]
         model = os.environ.get('FDE_LIVE_AGY_MODEL', '') or self.agy_model_id()
         if model:
             cmd += ['--model', model]
@@ -1379,7 +1393,7 @@ class Live:
         return '\n\n'.join(x for x in (head, attached, text) if x), given
 
     def _run_chat(self, text, scope='main', context=None):
-        reply, cost, error = '', None, None
+        reply, cost, error, tool_error = '', None, None, ''
         steps, thinking_buf = [], []
         t0 = time.time()
         backend = self.active_backend()
@@ -1428,6 +1442,9 @@ class Live:
                                     got_thinking = True
                                     thinking_buf.append(d)
                                     send('chat_thinking', {'text': d})
+                            elif su.get('state') == 'ERROR':
+                                info = su.get('tool_info') or {}
+                                tool_error = f"{su.get('tool_name') or st_type}: {((info.get('error') or {}).get('message') or '')[:240]}"
                             elif st_type not in ('', 'user_input') and su.get('state') == 'ACTIVE':
                                 tname = su.get('tool_name') or st_type
                                 steps.append({'name': tname, 'detail': ''})
@@ -1510,6 +1527,11 @@ class Live:
             with self.lock:
                 stopped = self.chat_procs.get(scope) == 'stopped'
                 self.chat_procs.pop(scope, None)
+        if not reply.strip() and not error and not stopped:  # say why instead of showing an empty answer
+            pl = getattr(self, 'lang', 'en') == 'pl'
+            name = 'Antigravity' if backend == 'agy' else 'Claude Code'
+            error = (f'{name} {"zakończył bez odpowiedzi" if pl else "ended without an answer"}'
+                     + (f' ({"zablokowane" if pl else "blocked"}: {tool_error})' if tool_error else '.'))[:300]
         reply_clean, answered_items = extract_answered(reply)
         for ans in answered_items:
             self.mark_question_answered(ans.get('question'), ans.get('evidence', ''), source='chat')

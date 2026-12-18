@@ -12,6 +12,8 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Fixed
 
+- Antigravity in the chat may run the same read-only commands as Claude Code (`ls`, `git status`, the render tools). Before, it was denied every command, and a turn that needed one ended with no answer at all.
+- A chat turn that ends without an answer now says so, with the blocked command if there was one, instead of showing an empty message.
 - The ToruAI logo on the live screen shows again: 0.3.0 left `assets/toruai-logo.svg` out of the Python package.
 
 ## [0.3.0] - 2026-12-18

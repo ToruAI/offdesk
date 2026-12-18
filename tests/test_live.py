@@ -344,6 +344,10 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.app.lock = threading.RLock()
         cmd1 = self.app.agy_chat_cmd({'session_id': 's1', 'started': False}, 'Hello')
         self.assertEqual(cmd1[0], 'agy')
+        rules = json.loads(cmd1[cmd1.index('--settings') + 1])['permissions']  # headless agy runs only listed commands
+        self.assertIn('command(ls)', rules['allow'])
+        self.assertIn('command(rm -rf)', rules['deny'])
+        self.assertEqual(server.agy_command_rules(['Bash(git status*)', 'Bash(python3 */krs/scripts/*)', 'Read']), ['command(git status)'])
         self.assertIn('--output-format', cmd1)
         self.assertIn('stream-json', cmd1)
         self.assertIn('-p', cmd1)
