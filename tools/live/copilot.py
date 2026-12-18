@@ -25,6 +25,8 @@ import uuid
 from datetime import date, datetime
 from urllib.parse import urlparse
 
+from tools.live.analysis_common import write_json
+
 MAX_CURRENT = 2          # questions on screen at once
 MAX_KEPT = 2             # analyses a question may survive before it moves to "earlier"
 CHAT_GRACE_S = 120       # questions the FDE asked for in chat stay at least this long
@@ -534,7 +536,8 @@ class Copilot:
                 item = {'id': jid}
                 items.append(item)
             item.update(fields)
-            self.day_file('research.json').write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding='utf-8')
+            # A follow-up worker may read its parent while this job finishes.
+            write_json(self.day_file('research.json'), items)
         if not quiet:
             self.push()
         return item

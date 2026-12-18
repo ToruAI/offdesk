@@ -272,6 +272,21 @@ class CopilotTests(unittest.TestCase):
         self.assertFalse(self.c.items()[-1]['main'])
         self.assertNotIn('said', self.c.state()['research']['items'][0])
 
+    def test_follow_up_can_read_parent_during_update(self):
+        parent = self.c.update('venue', quiet=True, status='running', fact='Alder runs the pier.')
+        observed = []
+
+        def partial_write(path, data, encoding):
+            with path.open('w', encoding=encoding) as f:
+                # The child can run after truncate but before the first byte is written.
+                observed.append(self.c.items())
+                f.write(data)
+
+        with patch.object(Path, 'write_text', partial_write):
+            self.c.update('venue', quiet=True, status='done')
+        self.assertEqual(observed, [[parent]])
+        self.assertEqual(self.c.items()[0]['status'], 'done')
+
     def test_one_step_from_a_venue_to_who_stands_behind_it(self):
         venue = {**FACT, 'fact': 'Lantern Pier is run by Alder Leisure Ltd, director Ida Crane.', 'lead': {'name': 'Ida Crane', 'kind': 'person'}}
         person = {**FACT, 'fact': 'Ida Crane also owns Crane Hotels, nine hotels.', 'lead': {'name': 'Crane Family Trust', 'kind': 'company'}}
