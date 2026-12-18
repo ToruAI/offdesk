@@ -166,3 +166,8 @@
   #addForm :is(#caption, #bodyText, #address) { font-size: 16px; }
   .ux-links .an-lnk, .ux-srchead .an-lnk { padding: 6px 0; }
 }
+/* what is attached is already listed in the Sources panel beside the chat; the tags stay only where that panel is not on screen */
+@media (min-width: 821px) {
+  body:not(.live-hidden) .composer .tags [data-ux="look"] { display: none; }
+  body:not(.live-hidden) .composer .tags:not(:has([data-ux="comeBack"])) { display: none; }
+}
