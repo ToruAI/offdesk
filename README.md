@@ -8,6 +8,12 @@
 <p align="center"><strong>Map how a company works and trace each problem back to the evidence.</strong></p>
 
 <p align="center">
+  <a href="#install-and-start-a-new-project"><strong>Install and start a new project</strong></a> &nbsp; · &nbsp;
+  <a href="https://www.youtube.com/watch?v=hBcfSjxa1Dg">▶ Watch the video</a> &nbsp; · &nbsp;
+  <a href="#try-the-demo">Explore the demo</a>
+</p>
+
+<p align="center">
   <a href="https://pypi.org/project/offdesk/"><img alt="PyPI" src="https://img.shields.io/pypi/v/offdesk?style=flat-square&label=pypi"></a>
   <a href="https://www.npmjs.com/package/offdesk"><img alt="npm" src="https://img.shields.io/npm/v/offdesk?style=flat-square&label=npm"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green?style=flat-square"></a>
@@ -16,15 +22,25 @@
 
 Offdesk connects interviews, documents and operational data in a company map. Follow a problem to the people and systems involved, check the original quote and see which costs still need verification.
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=hBcfSjxa1Dg"><strong>▶ Watch the Southwest case study on YouTube</strong></a> &nbsp;·&nbsp; Earlier interface
-</p>
+[![A reviewer opens duplicate order entry on the bakery map and checks the highlighted quote in the wholesale meeting.](assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
 
-[![Offdesk in light mode. A reviewer checks the link between duplicate entry and orders on the map, returns to Mia’s quote, approves the proposal and clicks Undo.](https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
+*Northline Bakery is a fictional example with prepared interview notes and proposals. Your new project starts empty.*
 
-*In this fictional bakery, Mia copies orders by hand. Check the process on the map, compare the proposal with her words and decide whether to approve it.*
+## Install and start a new project
 
-[View a still image](https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review-light.png) · [Dark mode](https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review-dark.png)
+Install [uv](https://docs.astral.sh/uv/), then run these commands from the directory where you want to keep your project.
+
+```bash
+uv tool install offdesk
+offdesk init ./my-company --name "My Company" --lang en
+offdesk live ./my-company --open
+```
+
+Choose your own folder and company name. Use `--lang pl` for Polish. Run `init` once. To reopen the project, run only the last command.
+
+In **Client sources**, add a note or a document. Start a **New thread** and attach the source. You can add a meeting later.
+
+[Configure AI and transcription](#llm-provider-model-and-where-to-enter-your-key) · [Connect a coding agent](#connect-a-coding-agent) · [Self-host](docs/self-hosting.md) · [Contribute](#from-a-clone)
 
 ## Try the demo
 
@@ -37,8 +53,6 @@ uvx offdesk demo
 With Node 18+ and uv, you can also run `npx -y offdesk demo`. Both commands open a local copy of the **Southwest Airlines** case in `./offdesk-demo`. Exploring it requires no API key or database server.
 
 Open **Company map** and find **Disconnected aircraft and crew scheduling systems**. Follow the links to the affected teams, then check the evidence behind the loss estimate. Flight records confirm the cancellation count. The cost per cancellation is still an estimate.
-
-[Start with your own company](#start-on-your-own-company) · [Configure AI and transcription](#llm-provider-model-and-where-to-enter-your-key) · [Self-host](docs/self-hosting.md) · [Contribute](#from-a-clone)
 
 <details>
 <summary>Run the demo with a coding agent</summary>
@@ -106,14 +120,13 @@ uv run --with playwright==1.66.0 python -m unittest -v e2e.live  # isolated Chro
 
 In Claude Code the clone is pre-wired: `.mcp.json` connects the `offdesk` MCP server to `examples/demo-en` and `.claude/skills/` links the three skills. For Codex or Antigravity, run `uv run offdesk install-skills --target codex --client examples/demo-en` (or `--target agy`) and add the same MCP command to that agent's config.
 
-### Start on your own company
+### Connect a coding agent
 
 ```bash
-uvx offdesk init ./my-company --name "Acme Logistics" --lang en
-uvx offdesk install-skills --client ./my-company   # skills for claude / agy / codex + ./.mcp.json
+offdesk install-skills --client ./my-company
 ```
 
-Then type `/offdesk` in your coding agent (it interviews you in short batches and writes proposals into `./my-company/graph/`), or run `uvx offdesk live ./my-company --open`.
+Run `/offdesk` in your coding agent to start an interview and save proposals to `./my-company/graph/`.
 
 ### LLM provider, model and where to enter your key
 
