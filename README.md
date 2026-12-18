@@ -16,12 +16,15 @@
 
 Offdesk connects interviews, documents and operational data in a company map. Follow a problem to the people and systems involved, check the original quote and see which costs still need verification.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review-dark.png">
-  <img src="https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review-light.png" alt="Offdesk shows a proposal about duplicate order entry beside Mia’s highlighted explanation of how she copies orders into a dispatch sheet." width="100%">
-</picture>
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=hBcfSjxa1Dg"><strong>▶ Watch the Southwest case study on YouTube</strong></a> &nbsp;·&nbsp; Earlier interface
+</p>
 
-*In this fictional bakery, Mia copies orders by hand. Review her exact words before you approve, correct or reject the proposed problem.*
+[![Offdesk in light mode. A reviewer checks the link between duplicate entry and orders on the map, returns to Mia’s quote, approves the proposal and clicks Undo.](https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
+
+*In this fictional bakery, Mia copies orders by hand. Check the process on the map, compare the proposal with her words and decide whether to approve it.*
+
+[View a still image](https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review-light.png) · [Dark mode](https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review-dark.png)
 
 ## Try the demo
 
@@ -72,8 +75,6 @@ The [Southwest case](examples/demo-en/README.md) combines U.S. Senate testimony 
 | What did each cancellation cost? | Analyst estimate | $45,000–$50,000 per flight, pending verification. |
 
 Offdesk checks each supporting quote against the source text. It multiplies frequency by cost per occurrence and gives the result the confidence of its weakest input. An event total stays separate from an annual loss. Here, verifying the cancellation count still leaves the cost per flight open.
-
-[Watch the Southwest walkthrough on YouTube](https://www.youtube.com/watch?v=hBcfSjxa1Dg) (earlier interface).
 
 ## Setup and run
 
