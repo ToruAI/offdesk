@@ -1147,9 +1147,14 @@ function agentMsg(entry, keepOpen = false) {
   const bits = [hhmm(entry.at), entry.model && entry.model !== 'default' ? entry.model : entry.backend || '', entry.cost != null ? T().costLabel(entry.cost) : ''].filter(Boolean);
   if (bits.length && (entry.cost != null || entry.backend === 'agy')) {
     const foot = last.appendChild(el('foot', `<span>${esc(bits.join(' · '))}</span>`));
-    if (said) { const b = foot.appendChild(document.createElement('button')); b.type = 'button'; b.className = 'msg-copy'; b.textContent = T().copy; b.copyText = said; }
+    if (said) { // icons before the time, like Claude's row under an answer
+      const b = foot.insertBefore(document.createElement('button'), foot.firstChild); b.type = 'button'; b.className = 'msg-copy';
+      b.title = T().copy; b.setAttribute('aria-label', T().copy); b.innerHTML = ICON_COPY; b.copyText = said;
+    }
   }
 }
+const ICON_COPY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg>';
+const ICON_DONE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch {
     const t = Object.assign(document.createElement('textarea'), { value: text }); t.style.position = 'fixed'; t.style.opacity = '0';
@@ -1162,8 +1167,8 @@ document.addEventListener('click', async (e) => { // copy and unfold in any agen
   if (b.classList.contains('code-more')) { const open = b.closest('.code').classList.toggle('open'); b.textContent = open ? L.showLess : L.showMore; return; }
   const text = b.copyText ?? b.closest('.code').querySelector('pre').textContent;
   if (!(await copyText(text))) return;
-  b.textContent = L.copied; b.classList.add('done');
-  clearTimeout(b.reset); b.reset = setTimeout(() => { b.textContent = L.copy; b.classList.remove('done'); }, 1600);
+  const icon = b.classList.contains('msg-copy'), show = (done) => { if (icon) { b.innerHTML = done ? ICON_DONE : ICON_COPY; b.title = done ? L.copied : L.copy; } else b.textContent = done ? L.copied : L.copy; b.classList.toggle('done', done); };
+  show(true); clearTimeout(b.reset); b.reset = setTimeout(() => show(false), 1600);
 });
 function cardEl(c) { const d = el(`card ${c.kind}`, ''); d.dataset.id = c.id; fillCard(d, c); return d; }
 function fillCard(d, c) {
