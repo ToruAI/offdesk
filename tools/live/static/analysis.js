@@ -335,12 +335,13 @@ const bar = (n) => `<div class="an-bar${n ? '' : ' any'}">${n ? [1, 2, 3].map((i
 function recordingView(e) {
   const t = L(), r = e.rec, key = app.S.settings ? app.S.settings.has_elevenlabs_key : true, file = `<p class="muted">${esc(r.file.split('/').pop())}${r.seconds ? ` · ${length(r.seconds)}` : ''}</p>`;
   if (r.status === 'transcribing') return one(`<h3>${t.transcribingH}</h3>${file}${bar()}<p class="muted">${t.transcribingP}</p>`);
-  if (r.status === 'no_audio') return one(`<h3>${t.noAudioH}</h3><p>${t.noAudioP}</p>${file}`);
+  const remove = `<p class="an-remove">${lnk('removeRec', V.askRemove ? 'go' : '', V.askRemove ? t.removeSure : t.removeRec, 'danger')}${V.askRemove ? ` ${lnk('removeRec', 'no', t.removeNo)}` : ''}</p>`; // a recording the map does not quote yet can go
+  if (r.status === 'no_audio') return one(`<h3>${t.noAudioH}</h3><p>${t.noAudioP}</p>${file}${remove}`);
   const head = r.status === 'failed' ? `<h3>${t.failedH}</h3>${file}<p class="an-note bad">${esc(r.error || '')}</p>` : r.status === 'interrupted' ? `<h3>${t.interruptedH}</h3>${file}<p>${t.interruptedP}</p>` : `<h3>${t.newH}</h3>${file}`;
   const blocked = !key && !r.already_paid;
   return one(`${head}${r.same_day_source ? `<p class="an-note">${esc(t.sameDay(shortName(r.same_day_source.name)))}</p>` : ''}
     ${blocked ? `<p class="an-note bad">${t.noKey}</p><div class="an-row">${btn('settings', '', t.openSettings, 'primary')}</div>` : `<div class="an-row"><label class="an-lbl" for="people">${t.people}</label><select class="an-in" id="people" data-keep>${[2, 3, 4, 5, 6, 1].map((n) => `<option>${n}</option>`).join('')}<option value="">${t.unknown}</option></select></div>
-    <div class="an-row">${btn('transcribe', '', t.transcribe, 'primary big')}<span class="muted">${r.already_paid ? t.alreadyPaid : t.paid}</span></div>`}`);
+    <div class="an-row">${btn('transcribe', '', t.transcribe, 'primary big')}<span class="muted">${r.already_paid ? t.alreadyPaid : t.paid}</span></div>`}${remove}`);
 }
 const speakerName = (d, id) => d.speakers[id]?.name || d.speakers[id]?.role || L().speaker(Object.keys(d.speakers).indexOf(id) + 1);
 function draftView(e) {
@@ -717,6 +718,13 @@ const A = {
   step: (step) => { const same = V.prop; goto({ step, panel: 'ctx', prop: same }); },
   reload: () => { D.ready = false; D.error = null; draw(); refresh(); },
   settings: () => app.openSettings(),
+  removeRec: (a) => {
+    if (a !== 'go') { V.askRemove = a !== 'no'; draw(); return; }
+    const file = entry().rec.file, stem = file.split('/').pop().replace(/\.[^.]+$/, ''); // the library's name for it (library.py rec_key)
+    const ref = `rec:${/^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$/.test(stem) ? stem : file.replace(/^raw\//, '')}`;
+    V.askRemove = false;
+    act(async () => { await app.api('/api/library/remove', { ref }); app.toast(L().removedRec); window.dispatchEvent(new CustomEvent('fde:leave')); app.show('chat'); await refresh(); });
+  },
   panel: (k) => { if (V.sheet) { V.sheet = k; draw(); } else openPanel(k); },
   fold: () => { if (V.full) V.fullPanel = false; else V.panelOpen = false; draw(); },
   sheet: (k) => openPanel(k), closeSheet: () => { V.sheet = null; draw(); },

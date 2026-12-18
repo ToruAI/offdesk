@@ -19,7 +19,7 @@ export const TEXT = {
     review: 'Review', open: 'Open', check: 'Check', noList: 'no list of questions yet', prepare: 'Prepare',
     rowNew: 'recording without a transcript', rowDraft: 'transcript to check', rowSaved: 'saved, the agent has not read it yet', rowRunning: 'the agent is preparing proposals',
     // recording
-    newH: 'New recording', people: 'Number of people', unknown: 'I don’t know', transcribe: 'Transcribe', paid: 'Paid service, charged per minute of recording',
+    newH: 'New recording', removeRec: 'Remove this recording', removeSure: 'Yes, remove it', removeNo: 'Keep it', removedRec: 'Recording removed', people: 'Number of people', unknown: 'I don’t know', transcribe: 'Transcribe', paid: 'Paid service, charged per minute of recording',
     alreadyPaid: 'This recording already has a transcript next to the file, so it costs nothing.',
     sameDay: (n) => `This day already has a saved conversation: ${n}. Check that this is not the same one.`,
     noKey: 'The ElevenLabs key is missing, so a recording cannot be transcribed. Add it in Settings.',
@@ -91,7 +91,7 @@ export const TEXT = {
     proposalsN: (n) => `${n} ${plural(n, 'propozycja', 'propozycje', 'propozycji')} do decyzji`, questionsN: (n) => `${n} ${plural(n, 'pytanie', 'pytania', 'pytań')}`,
     review: 'Przejrzyj', open: 'Otwórz', check: 'Sprawdź', noList: 'nie ma jeszcze listy pytań', prepare: 'Przygotuj',
     rowNew: 'nagranie bez transkrypcji', rowDraft: 'transkrypcja do sprawdzenia', rowSaved: 'zapisana, agent jeszcze jej nie czytał', rowRunning: 'agent przygotowuje propozycje',
-    newH: 'Nowe nagranie', people: 'Liczba osób', unknown: 'Nie wiem', transcribe: 'Transkrybuj', paid: 'Usługa płatna za minutę nagrania',
+    newH: 'Nowe nagranie', removeRec: 'Usuń to nagranie', removeSure: 'Tak, usuń', removeNo: 'Zostaw', removedRec: 'Nagranie usunięte', people: 'Liczba osób', unknown: 'Nie wiem', transcribe: 'Transkrybuj', paid: 'Usługa płatna za minutę nagrania',
     alreadyPaid: 'Transkrypcja tego nagrania leży już obok pliku, więc nic nie kosztuje.',
     sameDay: (n) => `Z tego dnia jest już zapisana rozmowa: ${n}. Sprawdź, czy to nie ta sama.`,
     noKey: 'Brakuje klucza ElevenLabs, więc nie da się zrobić transkrypcji. Dodaj go w ustawieniach.',

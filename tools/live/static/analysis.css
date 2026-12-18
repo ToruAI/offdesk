@@ -239,3 +239,6 @@ textarea.an-in + .an-acts { margin-top: 7px; }
   body[data-mode="analysis"][data-sheet="below"] .an-panel > #anCtx { display: flex; }
   body[data-mode="analysis"] .toast { top: 10px; bottom: auto; width: max-content; pointer-events: none; }
 }
+
+.an-remove { margin-top: 22px; display: flex; gap: 14px; }
+.an-lnk.danger { color: var(--rec); font-weight: 500; }
