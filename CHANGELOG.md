@@ -4,8 +4,53 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- Pushes and pull requests run the Python suite, build the packages, check the source archive and exercise the live screen in Chromium with synthetic audio.
+- Recording stops capturing immediately even if transcription stalls. Hosted audio recovery checks the client identifier as well as the folder name. New clients start with web checks off and the consent dialog explains external processing.
+- Follow-up web checks keep their source fact while another job saves its result.
+- Background updates leave the mobile menu open. Undo appears after the decision list refreshes. The analysis notification leaves room for decisions on desktop. The source archive includes the npm version manifest required by release tests.
+
+- Client sources: one list of meetings, map sources, files, notes and links, with search, preview and favourites. Each thread with the agent has its own attached sources, and the agent answers from them. Files that only lie in the client folder wait in one folded group.
+- A recording belongs to the thread it was started from, also when it ends while another one is open, after a lost connection or a restart.
+- While recording the screen shows one question to ask and the most important fact, over the thread, the map and other views. A click on the quote shows its place in the transcript. New lines no longer move a transcript you are reading, and a finished recording moves nobody: its thread shows a link to the analysis.
+- A summary of what was decided after a meeting, with a way back to every decision.
+- "Undo" of a decision brings back exactly what was there before it: the text, the verification, the numbers and links decided together with it, and the change proposed by the agent. Your correction opens again as a draft. It also works for single links, for several items approved together, and later from the list of decisions. When something changed after the decision, nothing is overwritten and the screen says what changed. Decisions made before this version get only their status back.
+- A correction you are writing survives a reload of the page. When the agent changes the proposal in the meantime, you see the new version first and can bring your text back.
+- A new layout of the company map, computed from types and links for any company: companies, departments and people as a tree, processes in order, systems and data below. Lines go around the boxes; those that would cross another one wait under "More links" and show when you point at an element. Selecting an element comes closer to it and its links, and closing the details returns to the earlier view. From the details you can ask the agent about the element.
+- A link said in several places is drawn once on the map and shown once in a proposal, with all its quotes; rejecting it names every quote it covers and is one decision to undo. A decision shows on the map at once.
+- Light and dark theme can be chosen on the screen. A message you have not sent is kept for its thread.
+- Analysis of a meeting in the live screen: upload or pick a recording, transcribe it, correct speakers and text, save, run the agent, decide on one proposal at a time with its quote beside it, read the debrief and edit the questions for the next conversation. The agent chat and the map stay beside the open proposal: the agent knows which one is open and can correct it, the map shows where it lands and opens whole with one click. Works on a phone, in Polish and English.
+- Backend of the analysis mode (`/api/analysis/`): the work after a conversation without a terminal. Transcription with speaker separation that never pays twice for one recording without confirmation, corrections and removed fragments before saving, consent, an agent run limited to graph tools with progress and stop, decisions on proposals with the quote and its place, debrief, question editing and a list of what waits for a decision.
+- Question files without a date in the name (`questions/<who>.md`) count as the next conversation. They get the date when the day is known or the conversation is saved.
+- An agent's change to a reviewed node keeps the previous values (`previous_version`), so rejecting the change brings them back. Links have their own review: `Graph.link_node(review=...)` and `Graph.review_link`.
+- Online calls are transcribed in two tracks: "Mikrofon" (you) and "Komputer" (the call). The recording keeps them in separate channels, left and right.
+- Live screen: the goal of the conversation is visible and editable above the chat. It starts from the visit plan and follows what you type in the chat (with undo); questions and web checks serve it.
+- Live screen: names from the call are checked on the web in the background, for an answer the goal needs: who owns the company, who decides, how big it is, what happened there lately. A check may go one step further, from the thing somebody mentioned to the group or person behind it. Tools and other things that only need a definition are skipped. A fact shows up with its source, confidence and one sentence on why it matters; what does not serve the goal goes to a folded list. "check X" in the chat starts a check, and the chat itself can search the web. One switch turns all of it off. Only a short search phrase goes to the search engine, never the transcript or the goal.
+- Settings: separate models for questions, spotting and web checks (default `sonnet`, `haiku`, `sonnet`), and today's estimated cost of this background work on the screen.
+- `offdesk serve`: the live screen on your own server, behind a sign-in, with a list of clients and a separate state for each. Comes with a Dockerfile and a Compose file; the agent on the server has no shell and sees only its client's folder. Background web checks there only search and never open a page, so they cannot reach your internal network. Guide: `docs/self-hosting.md`.
+- Recording from a phone's browser, with the microphone. Safari versions without WebM record MP4 (`raw/<date>-<hhmm>.m4a`).
+- With BlackHole installed and the Mac playing through a Multi-Output Device, the call audio is captured without the browser's share dialog. Without BlackHole the dialog still opens.
+
+### Fixed
+
+- A decision no longer looks undecided, and is no longer missing from the summary, when a list of proposals read before it arrives after it.
+- When another client is opened at the address of a running recording, the sound and the transcript lines wait in the browser and go only to their own client, also after the page was closed. Until now the lines could be lost.
+- The browser keeps drafts and positions separately for each client. Until now another client opened on the same port could show them, and a page left open could send its message to the other client.
+- The server mode no longer tells the browser where the client folders are on the disk.
+- The map is made again after an update of offdesk, not only after a change of the data. Until now an old page could stay without the new functions.
+- Clearing the live transcript no longer deletes recordings' transcripts and consents. It puts the transcript away from the screen and can be undone.
+- A message to the agent carries the text, the thread, its sources and the open proposal from the moment of sending. Switching the thread or typing on during a slow connection no longer changes it, and a message that did not go out comes back to its thread.
+- A call recording no longer starts silently with the microphone only: if the call audio is missing, the screen says why and does not record. During a recording the status shows when the call side is silent.
+- Words from the speakers picked up by the microphone are removed from the microphone track.
+- A recording saved as a source under a different date than its file name no longer keeps the stage at "after visit".
+- Audio no longer disappears when the connection breaks during a recording. It is kept in the browser until the server confirms the whole recording, then the rest is sent without repeats, also after a reload.
+
 ### Changed
 
+- The Live / Analysis switch is gone: the live view appears with a recording, and an analysis opens from its meeting and returns to the same place in the thread.
+- "Record" on the live screen first asks whether the other person agreed to be recorded. The recording starts only after you confirm, and the consent is saved with the time. Until now the screen noted the consent by itself.
+- Live questions: at most two on screen, the most important one highlighted, and none when nothing is worth asking. Each grows out of a quote from the other person and does not repeat earlier ones, while a new matter brings a new question up to the end of the call; older questions move to a folded list. The analysis also gets a running summary of the whole call and your recent chat messages, and no longer tells you how to run the conversation unless the goal asks for it.
 - New demo video (1:59) and GIF at the top of the README: https://www.youtube.com/watch?v=hBcfSjxa1Dg. The README also says which voices in it are AI-generated.
 
 ## [0.2.2] - 2026-12-12
@@ -37,7 +82,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 - Everything a user sees defaults to English: live-screen errors and startup notes, stage sentences, map labels; Polish stays available through the language switch.
 - `relate-db` pinned below 1.7, so a new Relate release cannot break the published package.
 - Demo: the $45k–$50k cost per cancelled flight is marked `estimate` (our own $820M ÷ 16,701 derivation), not `stated`.
-- README follows the hackathon template and states the LLM providers, tested models and where a judge enters a key; Codex is listed for terminal skills and MCP only.
+- README documents provider setup and Codex support for terminal skills and MCP.
 
 ### Removed
 
@@ -56,7 +101,7 @@ First public release under the name **offdesk** (Apache-2.0). Version numbers re
 - `offdesk` Python package with one command: `uvx offdesk demo` (copies the English demo client and opens the live screen), `live`, `render`, `export`, `mcp`, `search`, `doctor`, `path` and `--version`. The framework files (tools, guidelines, skills, templates, examples) ship inside the wheel.
 - `offdesk` npm package (`npm/`): a thin launcher that runs `uvx offdesk` pinned to the same version and explains how to install uv when it is missing.
 - LICENSE (Apache 2.0) and NOTICE.
-- README section on prior work, AI use and third-party data (contest disclosure).
+- README documents AI use and third-party data.
 
 - offdesk wordmark logo (`assets/logo/offdesk-dark.*` for dark backgrounds, `offdesk-light.*` for light; SVG outlined, PNG transparent): "fde" stands on a small desk.
 - English demo case `examples/demo-en/` ("Southwest Airlines — Dec 2022 Operations Case") built organically by the FDE framework from verbatim public-domain U.S. Senate Hearing transcripts (`S. Hrg. 118-487` / `CHRG-118shrg57391`) and independently verified against real U.S. DOT BTS Dec 2022 flight datasets (`evidence/samples/bts_southwest_dec2022_daily_origin.csv`, `bts_dec2022_carrier_comparison.csv`), with 57 Relate `1.6.0` nodes, 211 edges, 6-step `FEEDS`-connected operational spine, 6 real systems (`The Baker`, `SkySolver`, etc.), 6 operational problems (2 POC-ready with BTS `data`-confirmed frequency), non-append-only evolution (`verdict: artifact` + `review: rejected`), 5 follow-up questions, `README.md`, `graph.yaml`, and rendered EN views.
@@ -64,7 +109,7 @@ First public release under the name **offdesk** (Apache-2.0). Version numbers re
 - Live screen Settings modal (`GET/POST /api/settings`, persisted in `raw/live/settings.json`): EN/PL UI language toggle with live map re-render, agent CLI backend (`claude`/`agy`), model override, live analysis interval, and local ElevenLabs API key storage (`~/.claude/.env`, `0600`).
 - Permanent 3-card Open Questions carousel pinned at the top of chat with side-arrow pagination, typed or microphone-dictated Answer popup (`POST /api/questions/answer`), and automatic closing of open questions from live transcript analysis or chat (`fde-answered` blocks, documented in `skills/fde/SKILL.md`).
 - Collapsible animated thinking/working trace (`<details class="think">`) streaming agent reasoning and MCP tool steps in real time and collapsing cleanly after reply completion.
-- Relate by Neo4j Hackathon 2026 English `README.md` with zero-server quickstart, MCP/skill setup, CLI vs. Live UI workflow guide, architecture overview, and tech stack disclosure.
+- English `README.md` with zero-server quickstart, MCP/skill setup, CLI vs. Live UI workflow guide, architecture overview, and tech stack disclosure.
 
 ### Changed
 

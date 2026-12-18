@@ -1,5 +1,6 @@
 """Own a Relate connection and persist ontology changes atomically."""
 
+import hashlib
 import os
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,6 +11,7 @@ import relate
 
 from ..enums import RELATIONS, TYPES
 from ..nodes import NODE_CLASSES, Node, ProblemNode, SourceNode, ValueNode
+from ..nodes.base import REVIEW
 from ..nodes.evidence import CitationRelation, validate_evidence
 from ..nodes.valuation import ValueOwnershipRelation
 from ..relations import (
@@ -49,6 +51,7 @@ class Graph:
     def __init__(self, database: str | Path = ':memory:', *, read_only: bool = False):
         self._conn = relate.connect(str(database), read_only=read_only)
         self._read_only = read_only
+        self._depth = 0
         try:
             if not read_only:
                 if self.ontology() != canonical_ontology():
@@ -165,8 +168,10 @@ class Graph:
 
     def link_node(self, source: str, target: str, relation: RELATIONS, *,
                   quote: str | None = None, source_id: str | None = None,
-                  first_hand: bool = False) -> Node:
+                  first_hand: bool = False, review: str | None = None) -> Node:
+        """`review` marks a newly created cited link, e.g. 'proposed' until review_link decides it."""
         relation = RELATIONS(relation)
+        self._link_review(review)
         policy = RELATION_POLICIES[relation]
         validate_first_hand(first_hand)
         with self._transaction():
@@ -189,16 +194,35 @@ class Graph:
             else:
                 self._evidence(evidence_id, quote)
                 if policy is CitationRelation:
-                    self._citation(source, target, quote)
+                    self._citation(source, target, quote, review)
                 else:
                     self.query(
                         'MATCH (n:FdeNode {id: $source}), (t:FdeNode {id: $target}) '
                         'MERGE (n)-[r:$($relation) {source_id: $source_id, quote: $quote}]->(t) '
-                        'SET r.first_hand = $first_hand',
-                        {'source': source, 'target': target, 'relation': relation,
+                        'ON CREATE SET r.review = $review SET r.first_hand = $first_hand',
+                        {'source': source, 'target': target, 'relation': relation, 'review': review,
                          'source_id': source_id, 'quote': quote, 'first_hand': first_hand},
                     )
         return node
+
+    def review_link(self, source: str, target: str, relation: RELATIONS, review: str, *,
+                    quote: str, source_id: str | None = None, note: str | None = None) -> None:
+        """Record the FDE's decision on one cited link, selected by its endpoints and evidence."""
+        relation = RELATIONS(relation)
+        if review is None:
+            raise ValueError('Link review must be proposed, approved or rejected')
+        self._link_review(review)
+        with self._transaction():
+            rows = self.query(
+                'MATCH (n:FdeNode {id: $source})-[r]->(t:FdeNode {id: $target}) '
+                'WHERE type(r) = $relation AND r.quote = $quote '
+                'AND ($source_id IS NULL OR r.source_id = $source_id) '
+                'SET r.review = $review, r.note = coalesce($note, r.note) RETURN 1 AS found',
+                {'source': source, 'target': target, 'relation': relation, 'quote': quote,
+                 'source_id': source_id, 'review': review, 'note': note},
+            )
+            if not rows:
+                raise ValueError('Link must exist in this store')
 
     def update_node(self, node: str, changes: dict[str, Any]) -> Node:
         with self._transaction():
@@ -226,6 +250,57 @@ class Graph:
         return result
 
 
+    def state(self, nodes: list[str]) -> tuple[dict, dict]:
+        """Everything stored about these nodes and their links, to compare or to bring back with restore().
+
+        Nodes: id -> type and properties, with the body of a source as a digest. Links: (source, target, relation,
+        source_id, quote) -> properties.
+        """
+        found = {}
+        for row in self.query('MATCH (n:FdeNode) WHERE n.id IN $ids RETURN n', {'ids': nodes}):
+            node = node_from_record(row['n'])
+            body = node.properties.get('body')
+            found[node.id] = {**node.properties, 'type': str(node.type),
+                              **({'body': hashlib.sha256(body.encode()).hexdigest()} if isinstance(body, str) else {})}
+        links = {}
+        for row in self.query('MATCH (a:FdeNode)-[r]->(b:FdeNode) WHERE a.id IN $ids OR b.id IN $ids '
+                              'RETURN a.id AS source, b.id AS target, type(r) AS relation, properties(r) AS properties', {'ids': nodes}):
+            properties = dict(row['properties'])
+            links[(row['source'], row['target'], row['relation'], properties.get('source_id'), properties.get('quote'))] = properties
+        return found, links
+
+    def restore(self, nodes: dict[str, dict], links: list[tuple[tuple, dict]]) -> None:
+        """Give back earlier properties (None removes one). Only for values that state() read from this store."""
+        with self._transaction():
+            for node, changes in nodes.items():
+                if 'body' in changes:
+                    raise ValueError('The body of a source is not restored')
+                current = self._get(node)
+                new_type = TYPES(changes.get('type', current.type))
+                self.query('MATCH (n:FdeNode {id: $id}) REMOVE n:$($old_type) SET n:$($type) SET n += $properties',
+                           {'id': node, 'old_type': current.type, 'type': new_type,
+                            'properties': {key: value for key, value in changes.items() if key != 'type'}})
+            for (source, target, relation, source_id, quote), changes in links:
+                rows = self.query('MATCH (a:FdeNode {id: $source})-[r]->(b:FdeNode {id: $target}) WHERE type(r) = $relation '
+                                  "AND coalesce(r.source_id, '') = coalesce($source_id, '') AND coalesce(r.quote, '') = coalesce($quote, '') "
+                                  'SET r += $properties RETURN 1 AS found',
+                                  {'source': source, 'target': target, 'relation': relation, 'source_id': source_id,
+                                   'quote': quote, 'properties': changes})
+                if not rows:
+                    raise ValueError('Link must exist in this store')
+            for node in nodes:  # what was valid before may depend on something decided since
+                restored = self._get(node)
+                errors = restored.validate_properties(restored.properties)
+                if errors:
+                    raise ValueError('; '.join(errors))
+                if isinstance(restored, ValueNode):
+                    self._value_update(restored)
+
+    @staticmethod
+    def _link_review(review):
+        if review is not None and review not in REVIEW:
+            raise ValueError('Link review must be proposed, approved or rejected')
+
     @staticmethod
     def _read_ids(ids):
         if not isinstance(ids, list) or not 1 <= len(ids) <= READ_BATCH:
@@ -244,9 +319,14 @@ class Graph:
 
     @contextmanager
     def _transaction(self):
+        """Commit on leaving the outermost block; a write inside another transaction joins it."""
         if self._read_only:
             raise relate.OperationalError('Graph is read-only')
+        if self._depth:
+            yield
+            return
         self._conn.autocommit = False
+        self._depth = 1
         try:
             yield
             self._conn.commit()
@@ -254,7 +334,12 @@ class Graph:
             self._conn.rollback()
             raise
         finally:
+            self._depth = 0
             self._conn.autocommit = True
+
+    def transaction(self):
+        """Several writes as one: all of them are stored, or none."""
+        return self._transaction()
 
     def _get(self, node):
         rows = self.query('MATCH (n:FdeNode {id: $id}) RETURN n', {'id': node})
@@ -270,11 +355,11 @@ class Graph:
         self.query('CREATE (n:FdeNode:$($type)) SET n = $properties',
                    {'type': node.type, 'properties': node.properties})
 
-    def _citation(self, node, source, quote):
+    def _citation(self, node, source, quote, review=None):
         self.query(
             'MATCH (n:FdeNode {id: $node}), (s:source {id: $source}) '
-            'MERGE (n)-[:SOURCED_FROM {quote: $quote}]->(s)',
-            {'node': node, 'source': source, 'quote': quote},
+            'MERGE (n)-[r:SOURCED_FROM {quote: $quote}]->(s) ON CREATE SET r.review = $review',
+            {'node': node, 'source': source, 'quote': quote, 'review': review},
         )
 
     def _value_slot(self, problem, kind, value=None):

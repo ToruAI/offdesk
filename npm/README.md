@@ -1,6 +1,6 @@
 # offdesk (npm)
 
-Evidence-backed company graphs for forward deployed engineers, on an embedded [Relate](https://neo4j.com) graph.
+Evidence-backed company graphs for forward deployed engineers, on an embedded [Relate](https://relatedb.ai/) graph.
 
 This npm package is a thin launcher: it runs the `offdesk` Python package with [`uv`](https://docs.astral.sh/uv/) (`uvx offdesk`), pinned to the same version.
 

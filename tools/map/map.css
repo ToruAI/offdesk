@@ -1,5 +1,6 @@
 :root{--bg:#f8f8fb;--fg:#1c1b29;--soft:#636078;--line:#d5d1e6;--edge:#787396;--accent:#4a3fab;--accent-bg:#f0edfb;--hover:#efecf9;--bad:#c4183c;--bad-bg:#fdf2f4;--lane:#f2f1f8;--amber:#a86a12;--amber-bg:#fbf4e7;--green:#2f6b4c;--green-bg:#e8f3ec;--c-problem:#c4183c;--c-process:#5b4cc4;--c-people:#8a7248;--c-system:#3d6b8a;--c-money:#2f7a5f;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#151422;--fg:#f1effa;--soft:#a29ebd;--line:#363252;--edge:#8c87b0;--accent:#a494ff;--accent-bg:#272344;--hover:#24213e;--bad:#f06580;--bad-bg:#381c2c;--lane:#1c1a2e;--amber:#e2a94c;--amber-bg:#332717;--green:#5ec497;--green-bg:#1a2e25;--c-problem:#ee5d7a;--c-process:#9b8bff;--c-people:#d1b176;--c-system:#72b0d4;--c-money:#63c49d;color-scheme:dark}}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151422;--fg:#f1effa;--soft:#a29ebd;--line:#363252;--edge:#8c87b0;--accent:#a494ff;--accent-bg:#272344;--hover:#24213e;--bad:#f06580;--bad-bg:#381c2c;--lane:#1c1a2e;--amber:#e2a94c;--amber-bg:#332717;--green:#5ec497;--green-bg:#1a2e25;--c-problem:#ee5d7a;--c-process:#9b8bff;--c-people:#d1b176;--c-system:#72b0d4;--c-money:#63c49d;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#151422;--fg:#f1effa;--soft:#a29ebd;--line:#363252;--edge:#8c87b0;--accent:#a494ff;--accent-bg:#272344;--hover:#24213e;--bad:#f06580;--bad-bg:#381c2c;--lane:#1c1a2e;--amber:#e2a94c;--amber-bg:#332717;--green:#5ec497;--green-bg:#1a2e25;--c-problem:#ee5d7a;--c-process:#9b8bff;--c-people:#d1b176;--c-system:#72b0d4;--c-money:#63c49d;color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;height:100vh;display:flex;flex-direction:column;font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);background:var(--bg)}
 button,input,select{font:inherit;color:inherit}
@@ -23,7 +24,7 @@ button,input,select{font:inherit;color:inherit}
 .sec-col{fill:var(--lane);stroke:var(--line);stroke-width:1;rx:12;opacity:.72}
 .sec-title{fill:var(--soft);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .spine-line{fill:none;stroke:var(--c-process);stroke-width:2.2;stroke-opacity:.58;stroke-dasharray:6 5;pointer-events:none}
-.band-lbl{fill:var(--soft);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.8;pointer-events:none}
+.band-lbl{paint-order:stroke;stroke:var(--bg);stroke-width:5px;fill:var(--soft);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.8;pointer-events:none}
 .sync-arc{fill:none;stroke:var(--c-problem);stroke-width:1.8;stroke-dasharray:4 4;stroke-opacity:.78;pointer-events:none}
 .node{cursor:pointer;outline:none;transition:opacity .14s ease}
 .node rect.box{fill:var(--bg);stroke:var(--edge);stroke-width:1.5}
@@ -49,20 +50,25 @@ button,input,select{font:inherit;color:inherit}
 .node .badge-txt{fill:#fff;font-size:9.5px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .edge{cursor:pointer;transition:opacity .14s ease}.edge .ln{fill:none;stroke:var(--edge);stroke-width:1.35;stroke-opacity:.58}
 .edge.tether .ln{stroke:var(--c-problem);stroke-opacity:.65;stroke-width:1.35}
-.edge.weak{opacity:0;pointer-events:none}
-.edge.weak .ln{stroke-dasharray:5 3;stroke-opacity:.42}
+.edge.weak .ln{stroke-width:1.2;stroke-opacity:.5}
+.edge.spine{pointer-events:none}.edge.spine .ln{stroke:var(--c-process);stroke-dasharray:5 5;stroke-opacity:.5}
+.edge.proposed:not(.tether) .ln{stroke-dasharray:4 3}
+.edge.more:not(.on){opacity:0;pointer-events:none}
+.show-more .edge.more:not(.on):not(.dim){opacity:.55;pointer-events:auto}.show-more .edge.more:not(.on) .ln{stroke-width:1}
 .edge .hit{fill:none;stroke:transparent;stroke-width:10}
 .edge.on .ln,.edge:hover .ln{stroke:var(--fg);stroke-width:2.2;stroke-opacity:.92}
-.edge.weak.on{opacity:.92;pointer-events:auto}
 .edge.weak.on .ln{stroke:var(--c-people);stroke-width:1.85;stroke-opacity:.92}
-.edge.weak.dim{opacity:0!important}
 .edge.tether.on .ln{stroke:var(--c-problem);stroke-width:2.4;stroke-opacity:1}
 .edge text{font-size:10.5px;fill:var(--fg);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:4.5px;stroke-linejoin:round;display:none;pointer-events:none}
 .edge:not(.tether).on text,.edge:not(.tether):hover text{display:block}
 .edge.tether text{display:none!important}
 #arrow path{fill:var(--edge);opacity:.72}
 #arrow-on path{fill:var(--fg);opacity:.95}
-.dim{opacity:.14!important}
+.dim{opacity:.14!important}.edge.more.dim{opacity:0!important}
+.node.gone{opacity:.3}.node.noted rect.box{stroke:var(--green);stroke-width:2.4}
+.info-acts{display:flex;flex-wrap:wrap;gap:6px}
+.why{margin:1px 0 4px}.why summary{cursor:pointer;color:var(--soft);font-size:12px}
+.g-more{border-style:dashed}.g-leg[aria-pressed=true].g-more{border-color:var(--accent);color:var(--accent);border-style:solid}
 .g-legend{position:absolute;left:14px;bottom:14px;display:flex;flex-wrap:wrap;gap:6px;z-index:3;max-width:calc(100% - 28px)}
 .g-leg{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(6px);font-size:12px;color:var(--fg);cursor:pointer;transition:opacity .15s,border-color .15s}
 .g-leg:hover{border-color:var(--accent)}
@@ -200,3 +206,5 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 .p-drawer .x{position:absolute;top:10px;right:10px;border:0;background:none;font-size:20px;line-height:1;cursor:pointer;color:var(--soft);padding:4px 8px}
 .p-drawer ul{list-style:none;margin:0;padding:0}.p-drawer li{padding:3px 0}.p-drawer li button{border:0;background:none;padding:0;cursor:pointer;font-weight:600;text-align:left}.p-drawer li button:hover{color:var(--accent)}
 @media(max-width:640px){.tools input{width:120px}#info,.p-drawer{top:auto;left:0;width:100%;height:55%;border-left:0;border-top:1px solid var(--line)}#process.drawer-open .p-wrap{margin-right:0}}
+.around .bar,.around #legend,.around #loose,.around #info,.around .lane-title{display:none!important}
+.around .edge.tether.on text{display:block!important}

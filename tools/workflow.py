@@ -16,6 +16,7 @@ STAGE_TEXT = {
         'start': ('Etap: start. Nowy klient: krótki wywiad (guidelines/start.md) — nazwa firmy, KRS lub NIP, strona, kto nas zaprosił i po co.', '/offdesk start'),
         'after-visit': ('Etap: po wizycie {visit}. Jest nagranie bez transkrypcji ({files}): następny krok to transkrypcja, propozycje do modelu i sesja z FDE.', '/offdesk after-visit'),
         'before-visit': ('Etap: przed wizytą {visit} ({date}). Pytania czekają w {file}; {focus}', '/offdesk questions'),
+        'no-date': 'data nieustalona',
         'poc': ('Etap: POC. Problem „{title}” spełnia warunki z guidelines/poc.md: następny krok to opis próby, którą klient przyjmie albo odrzuci na liczbach.', '/offdesk poc'),
         'questions': ('Etap: między wizytami. Nie ma pytań na następną wizytę: następny krok to lista pytań (pogłębić i poszerzyć).', '/offdesk questions'),
         'focus1': 'na pierwszej wizycie najważniejsza jest ścieżka jednego zamówienia (guidelines/first-visit.md).',
@@ -25,6 +26,7 @@ STAGE_TEXT = {
         'start': ('Stage: start. New workspace: quick intake (guidelines/start.md) — company & website, role & key people, biggest suspected pain, and existing material.', '/offdesk start'),
         'after-visit': ('Stage: after visit {visit}. A recording has no transcript yet ({files}): next is the transcript, model proposals and the session with the FDE.', '/offdesk after-visit'),
         'before-visit': ('Stage: before visit {visit} ({date}). Questions wait in {file}; {focus}', '/offdesk questions'),
+        'no-date': 'no date yet',
         'poc': ('Stage: POC. Problem "{title}" meets guidelines/poc.md: next is a trial the client can accept or reject on numbers.', '/offdesk poc'),
         'questions': ('Stage: between visits. No questions for the next visit yet: next is the question list (deepen and widen).', '/offdesk questions'),
         'focus1': 'at the first visit the path of one order matters most (guidelines/first-visit.md).',
@@ -136,17 +138,23 @@ class EngagementWorkflow:
         return out
 
     def stage(self, *, recordings=(), questions=(), lang='en'):
-        """Choose start > after-visit > before-visit > POC > questions, without filesystem I/O."""
+        """Choose start > after-visit > before-visit > POC > questions, without filesystem I/O.
+
+        A question file without a date (date None) belongs to the next conversation, whenever it is;
+        a dated one goes first. A recording named in the provenance of a source has its transcript,
+        also when the source carries a different date than the file.
+        """
         text = STAGE_TEXT.get(lang, STAGE_TEXT['en'])
         nodes = self._stage_nodes()
         companies = [
             row['properties'] for row in nodes
             if TYPES.ENTITY in row['labels'] and row['properties'].get('category') == 'company'
         ]
-        visits, interviews = set(), set()
+        visits, interviews, provenance = set(), set(), []
         for source in (row['properties'] for row in nodes if TYPES.SOURCE in row['labels']):
             if source.get('kind') not in ('interview', 'fde_note'):
                 continue
+            provenance.append(str(source.get('provenance') or ''))
             date = next((match.group(1) for candidate in (source.get('date'), source.get('name'), source.get('id'))
                          if (match := DATE_RE.search(str(candidate or '')))), None)
             if date:
@@ -154,8 +162,10 @@ class EngagementWorkflow:
                 if source['kind'] == 'interview':
                     interviews.add(date)
         visit_dates = sorted(visits)
-        recordings = sorted((d, f) for d, f in recordings if d not in interviews)
-        pending = sorted((d, f) for d, f in questions if not any(v >= d for v in visit_dates))
+        recordings = sorted((d, f) for d, f in recordings
+                            if d not in interviews and not any(f in origin for origin in provenance))
+        undated = sorted((d, f) for d, f in questions if d is None)
+        pending = undated + sorted((d, f) for d, f in questions if d and not any(v >= d for v in visit_dates))
         poc = self.poc_readiness()
         ready = [problem for problem in poc if not problem['missing']]
         out = {'stage': None, 'visit': len(visit_dates) + 1, 'visits_done': len(visit_dates),
@@ -174,9 +184,9 @@ class EngagementWorkflow:
             sentence = sentence.format(visit=out['visit'], files=', '.join(f for _, f in recordings[:3]))
         elif pending:
             day, filename = pending[-1]
-            out['stage'], out['visit'] = 'before-visit', sum(v < day for v in visit_dates) + 1
+            out['stage'], out['visit'] = 'before-visit', sum(day is None or v < day for v in visit_dates) + 1
             sentence, command = text['before-visit']
-            sentence = sentence.format(visit=out['visit'], date=day, file=filename, focus=text['focus1'] if out['visit'] == 1 else text['focusN'])
+            sentence = sentence.format(visit=out['visit'], date=day or text['no-date'], file=filename, focus=text['focus1'] if out['visit'] == 1 else text['focusN'])
         elif ready:
             out['stage'] = 'poc'
             sentence, command = text['poc']

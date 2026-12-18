@@ -109,6 +109,20 @@ class GraphCLIContract(unittest.TestCase):
         self.assertIn('unrecognized arguments: --json', result.stderr)
         self.assertEqual(result.stdout, '')
 
+    def test_the_same_link_from_two_people_is_one_link_with_both_sources(self):
+        self.populate()
+        with Graph(workspace.graph_path(self.client)) as graph:
+            other = graph.add_node('Second talk', TYPES.SOURCE, {'kind': 'fde_note', 'body': 'We plan it in the schedule.',
+                                                                 'date': '2026-11-12', 'provenance': 'notes'}).id
+            graph.link_node(self.process, self.system, RELATIONS.USES, source_id=other, quote='We plan it in the schedule', review='proposed')
+        _, edges, _ = self.html('work')
+        (uses,) = [e for e in edges if e['r'] == 'USES']
+        self.assertEqual(sorted(x['name'] for x in uses['src']), ['Order export', 'Second talk'])
+        self.assertNotIn('review', uses)  # one of them is already known
+        _, edges, document = self.html('client')
+        self.assertEqual([e for e in edges if e['r'] == 'USES'], [{'s': self.process, 'r': 'USES', 't': self.system}])
+        self.assertNotIn('We plan it', document)
+
     def test_visibility_evidence_blueprint_and_separate_value_nodes(self):
         self.populate()
         self.run_cli('--check')
@@ -118,7 +132,8 @@ class GraphCLIContract(unittest.TestCase):
         self.assertTrue(work[self.source]['body'].endswith(QUOTE))
         self.assertGreater(len(work[self.source]['body']), 1500)
         self.assertIn({'s': self.problem, 'r': 'HAS_VALUE', 't': self.values['annual_loss']}, edges)
-        self.assertIn({'s': self.process, 'r': 'USES', 't': self.system}, edges)
+        (uses,) = [e for e in edges if e['r'] == 'USES']
+        self.assertEqual((uses['s'], uses['t'], [x['name'] for x in uses['src']]), (self.process, self.system, ['Order export']))
         self.assertIn({'s': self.problem, 'r': 'SOURCED_FROM', 't': self.source}, edges)
         self.assertIn('id="graph"', document)
         self.assertIn('987 654', document)

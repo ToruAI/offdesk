@@ -29,6 +29,7 @@ else:
 FRAMEWORK = Path(__file__).resolve().parent.parent
 
 ASSETS = Path(__file__).resolve().parent / 'map'
+PROVENANCE = {'SOURCED_FROM', 'HAS_VALUE', 'STEMS_FROM', 'JOINS'}  # links of the record, not of the company
 
 LABELS = {
     'pl': {
@@ -53,7 +54,8 @@ LABELS = {
         'basis': {'stated': 'powiedziane', 'document': 'dokument', 'data': 'dane', 'estimate': 'szacunek agenta'},
         'verdict': {'confirmed': 'potwierdzone', 'unverified': 'niepotwierdzone', 'artifact': 'błędna liczba'},
         'ui': {
-            'none': 'brak wyceny', 'proposed': 'propozycja agenta', 'in_places': 'w {n} miejscach', 'close': 'Zamknij', 'values': 'Liczby', 'links': 'Powiązania',
+            'none': 'brak wyceny', 'proposed': 'propozycja agenta', 'in_places': 'w {n} miejscach', 'close': 'Zamknij', 'values': 'Liczby', 'links': 'Powiązania', 'link_sources': 'skąd to wiemy ({n})', 'more_links': 'Więcej powiązań', 'more_links_hint': 'Linie, które przecinają inne. Widać je też po wskazaniu elementu.',
+            'ask_agent': 'Zapytaj agenta', 'ask_about': 'Powiedz mi więcej o „{name}”: co wiemy na pewno i o co warto dopytać?',
             'data': 'Dane', 'said': 'Skąd to wiemy', 'loose': 'Bez powiązań:', 'gaps_label': 'Do zapytania',
             'links_count': 'powiązań', 'show_on_map': 'Pokaż na grafie', 'show_on_process': 'Pokaż na mapie procesu',
             'sections': {'problems': 'Problemy', 'processes': 'Procesy', 'people': 'Ludzie i działy',
@@ -105,7 +107,8 @@ LABELS = {
         'basis': {'stated': 'stated', 'document': 'document', 'data': 'data', 'estimate': 'agent estimate'},
         'verdict': {'confirmed': 'confirmed', 'unverified': 'unverified', 'artifact': 'wrong number'},
         'ui': {
-            'none': 'no value yet', 'proposed': 'agent proposal', 'in_places': 'in {n} places', 'close': 'Close', 'values': 'Numbers', 'links': 'Links',
+            'none': 'no value yet', 'proposed': 'agent proposal', 'in_places': 'in {n} places', 'close': 'Close', 'values': 'Numbers', 'links': 'Links', 'link_sources': 'how we know ({n})', 'more_links': 'More links', 'more_links_hint': 'Lines that cross other ones. You also see them when you point at an element.',
+            'ask_agent': 'Ask the agent', 'ask_about': 'Tell me more about “{name}”: what do we know for sure and what is worth asking?',
             'data': 'Data', 'said': 'How we know', 'loose': 'Not linked:', 'gaps_label': 'To ask',
             'links_count': 'links', 'show_on_map': 'Show on graph', 'show_on_process': 'Show on process map',
             'sections': {'problems': 'Problems', 'processes': 'Processes', 'people': 'People & departments',
@@ -221,12 +224,24 @@ def render(client, graph, mode, lang):
         if row['id'] in displayed and (mode == 'work' or displayed[row['id']]['type'] == 'value'):
             citations.setdefault(row['id'], []).append(dict(row))
 
-    links = []
+    links, said = [], {}
     for row in graph.query('''MATCH (a:FdeNode)-[r]->(b:FdeNode)
             WHERE r.review IS NULL OR r.review <> 'rejected'
-            RETURN a.id AS s, type(r) AS r, b.id AS t'''):
+            RETURN a.id AS s, type(r) AS r, b.id AS t, r.quote AS quote, r.source_id AS source, r.review AS review'''):
         if row['s'] in displayed and row['t'] in displayed:
-            links.append(dict(row))
+            if row['r'] in PROVENANCE:
+                links.append({k: row[k] for k in ('s', 'r', 't')})
+            else:
+                said.setdefault((row['s'], row['r'], row['t']), []).append(row)
+    for (s, r, t), rows in said.items():  # said by two people: one link with both sources
+        link = {'s': s, 'r': r, 't': t}
+        if mode == 'work':
+            if all(x['review'] == 'proposed' for x in rows):
+                link['review'] = 'proposed'
+            quotes = {(x['quote'], x['source']): {'quote': x['quote'], 'name': shown[x['source']]['name']} for x in rows if x['quote'] and x['source'] in shown}
+            if quotes:
+                link['src'] = list(quotes.values())
+        links.append(link)
     def component(problem, kind):
         candidates = values.get((problem, kind), [])
         if len(candidates) != 1:
@@ -368,7 +383,7 @@ def render(client, graph, mode, lang):
                   f'{esc(L["probs_summary"].format(total=len(problems), valued=valued_count, unvalued=len(problems) - valued_count))}'
                   f'</p></div>') if problems else ''
     cards = probs_head + (''.join(card(problem, idx + 1) for idx, problem in enumerate(problems)) or f'<p class="muted">{L["no_problems"]}</p>')
-    return f"""<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    return f"""<!doctype html><html lang="{esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="offdesk-map" content="{workspace.map_code()}">
 <title>{esc(company)} — {L["title"]}</title><style>
 {asset("map.css")}</style></head><body>
 <header class="bar"><h1>{esc(company)}</h1><nav role="tablist">{tab("map", L["map"])}{tab("process", L["process"])}{tab("problems", L["problems"], len(problems))}{gap_tab}</nav>

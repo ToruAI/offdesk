@@ -10,16 +10,15 @@
   <a href="https://www.npmjs.com/package/offdesk"><img alt="npm" src="https://img.shields.io/npm/v/offdesk?style=flat-square&label=npm"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green?style=flat-square"></a>
   <a href="https://relatedb.ai/"><img alt="Built on Relate" src="https://img.shields.io/badge/graph-Relate%20(embedded)-4a3fab?style=flat-square"></a>
-  <img alt="Relate by Neo4j Hackathon 2026" src="https://img.shields.io/badge/Relate%20by%20Neo4j-Hackathon%202026-8d6af8?style=flat-square">
 </p>
 
 # offdesk
 
-**Building is cheap now; a well-defined problem is not.** offdesk finds where a client loses money and why, in a [Relate](https://relatedb.ai/) graph with every number tied to its source, so you build one fix that pays.
+**Trace a business problem from the interview to its financial impact.** offdesk connects meetings, documents, people and processes in a [Relate](https://relatedb.ai/) graph. Follow an estimate back to the original quote, check who owns the process and decide what to test first.
 
 [![offdesk demo: the right key comes from evidence, one Cypher query from quote to owner, one problem from interview to solved](assets/screenshots/demo-key.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
 
-<p align="center"><a href="https://www.youtube.com/watch?v=hBcfSjxa1Dg"><b>▶ Watch the full demo with sound (1:59)</b></a></p>
+<p align="center"><a href="https://www.youtube.com/watch?v=hBcfSjxa1Dg"><b>▶ Watch the case study with sound (earlier interface)</b></a></p>
 
 ```bash
 # Python, with uv (https://docs.astral.sh/uv/)
@@ -29,7 +28,7 @@ uvx offdesk demo
 npx -y offdesk demo
 ```
 
-That copies a real case to `./offdesk-demo` and opens the live screen (`http://127.0.0.1:8470`, or the next free port; the server prints the link): the company map, the process map, problems ranked by computed annual loss, and the open questions, all read straight from an embedded Relate graph. **No API key and no database server needed.** Only the agent chat needs a logged-in coding agent CLI ([details](#llm-provider-model-and-where-to-enter-your-key)).
+The demo copies a public case to `./offdesk-demo` and opens the live screen on port 8470 or the next free port. Open **Company map** to explore the processes, losses and unanswered questions. The demo needs no API key or database server. [Agent chat, analysis and transcription](#llm-provider-model-and-where-to-enter-your-key) use optional services.
 
 **Prefer to delegate?** Paste this into Claude Code, Codex or Antigravity:
 
@@ -42,13 +41,20 @@ with the quotes behind its numbers.
 > [!NOTE]
 > **For AI coding agents.** Read [`AGENTS.md`](AGENTS.md) first: it opens with a section for a fresh clone. Run `uv sync`, then the keyless commands listed there, and explore the demo graph through the `offdesk` MCP server (`.mcp.json`). Start the live server with `--background`, never in the foreground. Do not write to `examples/demo-en/graph/`; copy the demo first.
 
-<p align="center"><img alt="offdesk live screen: agent chat answering from the Relate graph" src="assets/screenshots/agent-chat.png" width="900"></p>
+## From a call to a decision
+
+1. **Start a thread.** Use **New thread** for a question or a project. Attach existing meetings, files, notes or links from **Client sources**. Each thread keeps its own selection.
+2. **Record when you need to.** Choose microphone or call audio and confirm the participants agreed. A recording stays with the thread where it started, even if you switch threads during the call. With live transcription enabled, follow the text and jump from a suggested question to the words behind it.
+3. **Review a meeting.** Open it from the sidebar, check the transcript and review proposals alongside the evidence. Approve, correct or reject each proposal. Use **Undo** to reverse a decision.
+4. **Explore the map.** Select an item to see its connections and sources. **More links** reveals lines hidden to reduce crossings. Ask the agent about an item or return to your thread.
+
+See [threads and sources](docs/threads-and-sources.md) for the workflow and [self-hosting](docs/self-hosting.md) for sign-in, client folders and mobile recording.
 
 ## Get started
 
 | You are | Start with | Then |
 |---|---|---|
-| A judge with five minutes | `uvx offdesk demo` | Company map → Problems → To ask, then [How it uses Relate](#how-it-uses-relate) |
+| Exploring the demo | `uvx offdesk demo` | Company map → Problems → To ask, then [How it uses Relate](#how-it-uses-relate) |
 | Someone who prefers to delegate | the prompt above, pasted into your coding agent | ask it to walk one problem from quote to computed loss |
 | An engineer starting on a real company | `uvx offdesk init ./my-company`, then `uvx offdesk install-skills --client ./my-company` | `/offdesk` in your coding agent |
 | A contributor | clone, `uv sync`, `uv run python -m unittest discover -s tests` | [`AGENTS.md`](AGENTS.md), [`guidelines/`](guidelines/) |
@@ -71,7 +77,6 @@ So an agent can answer "which costly problem touches which step, in which system
 
 **Not only interviews.** Anything your coding agent can read is evidence: interview transcripts and notes, documents, spreadsheets (Excel, Google Sheets), database or CRM exports, data from any MCP connector the agent has. Each lands in the graph as a `source` node (`interview`, `fde_note`, `document` or `data`), and where the data lives is modelled as `DataSource` nodes (tables, columns, documents) linked to the problems they can prove. A spoken number is only a lead; it becomes `confirmed` once checked against a document or data. The demo does exactly that: the hearing testimony points at crew scheduling, and the BTS flight-data CSVs confirm 14,424 carrier-caused cancellations.
 
-<p align="center"><img alt="offdesk company map of the Southwest demo graph" src="assets/screenshots/company-map.png" width="900"></p>
 
 ---
 
@@ -109,7 +114,7 @@ Relate capabilities used, all visible in the code:
 
 ## Setup and run
 
-**Needs:** Python 3.13+ and [`uv`](https://docs.astral.sh/uv/). `npx offdesk` also needs Node 18+ (it runs `uvx offdesk` for you). No Docker, no database server, no build step.
+Local use requires Python 3.13+ and [uv](https://docs.astral.sh/uv/). The npm launcher also needs Node 18+. Docker is optional for [self-hosting](docs/self-hosting.md).
 
 ### From the published package
 
@@ -129,8 +134,10 @@ uvx offdesk doctor                   # check Python, relate-db, agent CLIs and o
 git clone https://github.com/ToruAI/offdesk.git && cd offdesk
 uv sync
 uv run offdesk render examples/demo-en --check
-uv run offdesk live examples/demo-en --open        # live screen on http://127.0.0.1:8470 or the next free port
-uv run python -m unittest discover -s tests        # 121 tests, no keys needed
+uv run offdesk demo ./offdesk-demo  # open a writable copy of the bundled example
+uv run python -m unittest discover -s tests        # Python tests, no keys needed
+uv run --with playwright==1.66.0 playwright install chromium --only-shell
+uv run --with playwright==1.66.0 python -m unittest -v e2e.live  # isolated Chromium with synthetic audio
 ```
 
 In Claude Code the clone is pre-wired: `.mcp.json` connects the `offdesk` MCP server to `examples/demo-en` and `.claude/skills/` links the three skills. For Codex or Antigravity, run `uv run offdesk install-skills --target codex --client examples/demo-en` (or `--target agy`) and add the same MCP command to that agent's config.
@@ -146,18 +153,26 @@ Then type `/offdesk` in your coding agent (it interviews you in short batches an
 
 ### LLM provider, model and where to enter your key
 
-offdesk calls no LLM API itself. The agent chat and the skills run on **your own coding agent CLI**:
+The live screen runs a coding agent CLI for chat and analysis. You can also use the skills in your terminal.
 
-| What | Provider and model | Where a judge enters a key |
+| Feature | Provider | Setup |
 |---|---|---|
-| Live screen chat and analysis, terminal skills (default) | **Anthropic** through [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`). Tested with Claude Opus 5.5 (high and medium effort), Claude Sonnet 5.5 and Claude Fable 5.2. The chat uses Claude Code's default model; transcript analysis uses `sonnet`. Override in **Settings ⚙ → Model** or with `FDE_LIVE_MODEL` / `FDE_LIVE_ANALYSIS_MODEL`. | Any one of: `export ANTHROPIC_API_KEY=...`; paste it in the live screen **Settings ⚙ → Anthropic API key** (saved locally to `~/.claude/.env`, mode `0600`, and used by the local server to start the agent CLI); or sign in once with `claude`. |
-| Live screen chat, alternative | **Google** through Antigravity (`agy`). Tested with Gemini 4 Neon (high). Pick it in **Settings ⚙ → Agent backend** or run `offdesk live CLIENT --agent agy`; model via `FDE_LIVE_AGY_MODEL`. | One-time Google account sign-in by running `agy`. It does **not** read `GEMINI_API_KEY`; without the sign-in the chat waits. |
+| Local chat, live questions and meeting proposals | Claude Code (`claude`). Chat uses the CLI default. Live analysis defaults to `sonnet`. | Sign in with `claude` or set `ANTHROPIC_API_KEY`. Local **Settings** also accepts the key. |
+| Alternative local chat | Antigravity (`agy`) | Sign in with Google using `agy`, then select it under **Settings** or pass `--agent agy`. Meeting proposals require Claude Code. |
 | Terminal skills and MCP only | **OpenAI** Codex (`codex`) can use the skills and the MCP server in the terminal. It is not a backend of the live screen chat. | Codex's own sign-in or `OPENAI_API_KEY`. |
-| Live transcription (optional) | **ElevenLabs** Scribe realtime. | `export ELEVENLABS_API_KEY=...` or **Settings ⚙ → ElevenLabs API key** (same local file). The browser only gets short-lived single-use tokens. |
+| Optional transcription | ElevenLabs Scribe | Set `ELEVENLABS_API_KEY` or use local **Settings**. The browser uses a short-lived token for live audio. |
+
+### Recording and privacy
+
+Get consent before recording. Live transcription sends audio to ElevenLabs. Agent features can send conversation content and attached evidence to the selected provider. **Web checks** are off for new clients. When enabled, they can send short phrases from the call to a search provider. Upgrades keep saved preferences.
+
+The local server listens on the loopback interface. Local keys entered in Settings are saved in `~/.claude/.env`. Keep client folders private. Recordings and chat logs under `raw/` are ignored by Git, but saved sources, quotes and generated maps can contain sensitive information. Back up the entire workspace separately.
+
+When upgrading a hosted server, finish pending uploads first and reload browser tabs before recording. See the [hosting guide](docs/self-hosting.md) for upload recovery and authentication.
 
 **Without any key** you still get: the Relate graph, Cypher/Python queries, the MCP server, maps, problems, gaps, stage and POC readiness, the YAML export and the test suite.
 
-**Semantic search** (optional, no key, runs locally): `uv sync --extra search`, then `uv run --extra search offdesk search examples/demo-en` builds the index. The first run downloads the pinned `BAAI/bge-m3` model (about 2.3 GB); on Linux, PyTorch may also pull several GB of CUDA libraries. Without the index, MCP queries fall back to literal matching and say so.
+**Semantic search** (optional, no key, runs locally): `uv sync --extra search`, then `uv run offdesk search ./offdesk-demo` builds the index. The first run downloads the pinned `BAAI/bge-m3` model (about 2.3 GB); on Linux, PyTorch may also pull several GB of CUDA libraries. Without the index, MCP queries fall back to literal matching and say so.
 
 ---
 
@@ -167,7 +182,7 @@ Agent-agnostic skills in [`skills/`](skills/) (Claude Code, Codex, Antigravity):
 
 | Skill | What it does |
 |---|---|
-| [`/offdesk`](skills/offdesk/SKILL.md) | Discovery: first intake (`start`), gap-driven visit questions (`questions`), transcript or notes → graph proposals (`after-visit`), the live screen (`live`). |
+| [`/offdesk`](skills/offdesk/SKILL.md) | Start discovery, plan a visit, work through a conversation and review evidence after the meeting. Recording starts the live view. Open a meeting to review it. |
 | [`/offdesk-poc`](skills/offdesk-poc/SKILL.md) | Ranks problems by computed loss and POC readiness, walks the impact chain, locks `POC_SPEC.md` (scope, KPI, definition of done) and builds a POC fitted to the company. |
 | [`/offdesk-eval`](skills/offdesk-eval/SKILL.md) | Audits a built POC against the graph on six evidence-backed dimensions, runs it, and gives a verdict citing Relate UUIDs. |
 
@@ -217,7 +232,7 @@ MCP for any other host:
 - `tools/workflow.py`: gaps, computed losses, POC readiness, stage.
 - `tools/mcp/`, `tools/search.py`, `tools/render.py` + `tools/map/`, `tools/live/`, `tools/export.py`, `tools/sc_sync.py`.
 - `guidelines/`: the agent's handbook (visits, evidence and value, verification, POC). `templates/client/`: a new client workspace.
-- `offdesk/`: the CLI (`uvx offdesk`); the wheel bundles the framework. `npm/`: the `npx offdesk` launcher. `tests/`: 121 tests.
+- `offdesk/`: the CLI (`uvx offdesk`); the wheel bundles the framework. `npm/`: the `npx offdesk` launcher. `tests/`: Python suite. `e2e/`: Chromium tests on disposable data.
 
 ### Python API
 
@@ -251,6 +266,7 @@ offdesk demo [DIR] [--no-open|--copy-only]   # copy the demo; open the live scre
 offdesk init DIR [--name N] [--lang en|pl]   # new company workspace with an empty Relate graph
 offdesk install-skills [--target auto|claude|agy|codex|all] [--client DIR]
 offdesk live CLIENT [--agent claude|agy] [--port 8470] [--open] [--background]
+offdesk serve CLIENTS_DIR --url https://...     # the live screen on your own server, with a sign-in: docs/self-hosting.md
 offdesk render CLIENT [--check|--stage|--mode client|--lang en|pl]
 offdesk export CLIENT                        # deterministic read-only graph.yaml
 offdesk mcp CLIENT                           # stdio MCP server
@@ -261,12 +277,9 @@ offdesk path                                 # where the bundled framework lives
 
 ---
 
-## Prior work, third-party data and AI use (contest disclosure)
+## Demo sources and credits
 
-- **Prior work.** offdesk grew out of our internal FDE toolkit. Before the contest (Nov 4–11, 2026) it was a Markdown-based workspace with agent guidelines, a map renderer and an early live screen, with no database, no graph and no tests; those commits keep their original dates in this history. The repository was developed privately and published on Dec 11, 2026. Everything built on Relate was made during the contest period, from Nov 13, 2026: the embedded graph store and ontology, write-time quote checks, the MCP server, semantic search, the graph-backed live screen and maps, the `/offdesk-poc` and `/offdesk-eval` skills, the public-domain demo and the `offdesk` packages.
-- **AI use.** Practically all code was written with AI coding agents (Claude Code, Codex, Antigravity), directed, reviewed and tested by us; the guidelines and skills were written the same way and refined in real client visits. At runtime the framework uses AI in three places: agent chat on your own Claude Code or Antigravity CLI, optional ElevenLabs Scribe transcription, and the optional local `BAAI/bge-m3` embedding model. The demo video voice-over was generated with ElevenLabs.
 - **Demo video.** The narration and the pilot's voice are AI-generated (ElevenLabs). The pilot's answer is quoted from public U.S. Senate testimony.
 - **Third-party data.** `examples/demo-en/` uses the U.S. Senate hearing *S. Hrg. 118-487* ([govinfo.gov](https://www.govinfo.gov/content/pkg/CHRG-118shrg57391/html/CHRG-118shrg57391.htm)) and U.S. DOT BTS on-time performance data ([transtats.bts.gov](https://www.transtats.bts.gov/)), both U.S. government works in the public domain. Names of witnesses and senators come from that public congressional record.
-- **Security.** The live server binds to `127.0.0.1`, checks the `Host` header, requires a per-run token for writes and renders maps in sandboxed iframes. Keys are stored locally with mode `0600` and never logged or sent to the browser. Client data belongs in separate per-client repositories; only the public-domain demo lives here.
 
 *Relate and Neo4j are trademarks of Neo4j, Inc. We use the names only to identify the product. offdesk is an independent open-source project by ToruAI (Apache-2.0) and is not endorsed by Neo4j.*

@@ -1,0 +1,53 @@
+/* Goal bar, current and earlier questions, web facts (copilot.js). Colours come from app.css. */
+.goal-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: var(--panel); font: 12px var(--font); color: var(--soft-fg); }
+.goal-lbl { font-weight: 600; color: var(--primary); }
+.goal-bar input[type="text"] { flex: 1 1 260px; min-width: 0; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; background: var(--panel-2); color: var(--fg); font: 500 13px var(--font); text-overflow: ellipsis; }
+.goal-bar input[type="text"]:hover { border-color: var(--line); }
+.goal-bar input[type="text"]:focus { border-color: var(--primary); outline: none; }
+.goal-src button { border: 0; background: transparent; color: var(--primary); font: 600 12px var(--font); padding: 0 2px; cursor: pointer; }
+.web-info { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.web-switch { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; color: var(--muted-fg); font-weight: 600; }
+.web-switch input { accent-color: var(--primary); margin: 0; }
+
+/* questions and facts taller than the screen (a phone): the whole pane scrolls, nothing is cut off */
+.pane-chat { overflow-y: auto; }
+.pane-chat > .goal-bar, .pane-chat > .q-bar, .pane-chat > .fact-bar { flex: none; }
+.pane-chat > .chat-scroll { flex: 1 0 min(240px, 60%); }
+.q-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.q-grid.one { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 960px) { .q-grid.two { grid-template-columns: 1fr; } }
+.q-card.current .q-card-text { font-size: 14px; -webkit-line-clamp: 4; }
+.q-card.current .q-card-why { white-space: normal; }
+.q-card.top { border-color: var(--primary); background: var(--accent-bg); }
+.q-card.top .q-card-text { font-size: 16px; font-weight: 600; }
+.q-most { font: 600 11px var(--font); color: var(--primary); }
+.q-quote { font-size: 11.5px; color: var(--soft-fg); font-style: italic; }
+.q-none { margin: 0; padding: 4px 2px; font-size: 12.5px; color: var(--soft-fg); }
+.q-bar.collapsed .q-more { display: none; }
+
+.q-more { display: flex; flex-wrap: wrap; gap: 2px 18px; padding: 0 2px; }
+.more { font-size: 12.5px; color: var(--muted-fg); min-width: 0; }
+.more[open] { flex: 1 1 100%; }
+.more > summary { cursor: pointer; font: 600 11.5px var(--font); color: var(--soft-fg); }
+.more ul { list-style: none; margin: 5px 0 2px; padding: 0; max-height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.more li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.more .dim, .more small { color: var(--soft-fg); }
+
+.fact-bar { display: flex; flex-direction: column; gap: 7px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+.fact { border-left: 3px solid var(--ok); padding: 1px 0 1px 10px; display: flex; flex-direction: column; gap: 2px; }
+.fact-txt { font: 600 14px/1.4 var(--font); color: var(--fg); }
+.fact-why { font-size: 13px; color: var(--muted-fg); }
+.fact-foot { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--soft-fg); }
+.fact-bar a { color: var(--primary); }
+.conf { font-size: 11px; color: var(--soft-fg); white-space: nowrap; }
+.conf.high { color: var(--ok); }
+.conf.low { color: var(--warn); }
+.fact-btn { border: 0; background: transparent; color: var(--soft-fg); font: 600 11.5px var(--font); padding: 1px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; flex: none; }
+.fact-btn:hover { background: var(--muted); color: var(--fg); }
+.fact-foot .fact-btn { margin-left: auto; }
+
+/* a question from an old chat reply that is no longer current: one quiet line */
+.card.earlier { padding: 5px 12px; background: transparent; opacity: .7; }
+.card.earlier .why { display: none; }
+.card.earlier .q { font-size: 13px; font-weight: 400; }
+.set-models { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

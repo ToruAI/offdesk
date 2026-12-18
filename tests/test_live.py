@@ -1,11 +1,13 @@
 """Network-free workspace and live refresh checks using real Relate stores."""
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -112,6 +114,32 @@ class WorkspaceLiveTests(unittest.TestCase):
             self.assertFalse(self.app.render_map())
         with patch.object(server.subprocess, 'run', side_effect=subprocess.TimeoutExpired('render', 60)):
             self.assertFalse(self.app.render_map())
+
+    def test_map_made_by_older_code_is_made_again(self):
+        """The page has its scripts inside, so an update of offdesk must reach it without new data."""
+        source = self.create_graph()
+        self.assertTrue(source)
+        view = self.client / 'view' / 'index.html'
+        self.assertTrue(workspace.map_is_old(self.client))
+        self.assertTrue(self.app.render_map())
+        self.assertFalse(workspace.map_is_old(self.client))
+        last = {'model': None, 'tabs': None, 'other': None, 'view': None}
+        self.app.poll(last)
+        old = view.read_text(encoding='utf-8').replace(workspace.map_code(), '0' * 16).replace('#theme=', '#old=')
+        for page in (old, '<!doctype html><title>made before the fingerprint</title>'):
+            view.write_text(page, encoding='utf-8')
+            os.utime(view, (time.time() + 60,) * 2)  # newer than the data
+            self.assertTrue(workspace.map_is_old(self.client))
+            self.app.hub.reset_mock()
+            self.app.poll(last)
+            self.assertFalse(workspace.map_is_old(self.client))
+            self.assertIn('theme=', view.read_text(encoding='utf-8'))
+            self.assertIn('map', [call.args[0] for call in self.app.hub.send.call_args_list])
+        view.write_text(old, encoding='utf-8')
+        with patch.object(self.app, 'render_map', return_value=False) as failed:  # a broken renderer is not started every second
+            self.app.poll(last)
+            self.app.poll(last)
+        self.assertEqual(failed.call_count, 1)
 
     def test_real_render_and_poll_refresh(self):
         source = self.create_graph()
@@ -260,24 +288,52 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.assertIsNotNone(self.app.conversation('main'))
         self.assertFalse(self.app.scope_file('main', 'chat').exists())
 
-    def test_clear_transcript_removes_live_files_and_guards_active_recording(self):
-        import threading
-        self.app.live = self.client
-        self.app.lock = threading.RLock()
-        self.app.hub = server.Hub()
-        self.app.recording = None
-        self.app.last_analysed = {}
-        self.app.lang = 'en'
+    def test_clear_transcript_only_hides_it_from_the_screen(self):
+        self.app.live, self.app.lock, self.app.hub, self.app.recording = self.client, threading.RLock(), server.Hub(), None
         rec = self.app.start_recording(True, 'Elena')
         self.app.add_spans(rec['stamp'], [{'t0': 1000, 't1': 2000, 'text': 'Hello world'}])
         with self.assertRaises(BlockingIOError):
             self.app.clear_transcript()
         self.app.recording = None
-        res = self.app.clear_transcript()
-        self.assertTrue(res['ok'])
-        self.assertIsNone(self.app.transcript_file())
-        self.assertFalse((self.app.live / f'{rec["stamp"]}.jsonl').exists())
-        self.assertFalse((self.app.live / f'{rec["stamp"]}.md').exists())
+        files = {f: f.read_bytes() for f in self.client.iterdir()}
+        self.assertEqual((self.app.clear_transcript()['stamp'], self.app.transcript_file()), (None, None))
+        again = server.Live.__new__(server.Live)  # after a restart it stays hidden
+        again.live, again.recording = self.client, None
+        self.assertIsNone(again.transcript_file())
+        self.assertEqual({f: f.read_bytes() for f in files}, files)
+        self.assertEqual(len(self.app.clear_transcript(undo=True)['spans']), 1)
+        self.app.clear_transcript()
+        new = self.app.start_recording(True, '')['stamp']  # a new recording starts clean and is the only one analysed
+        self.assertEqual((self.app.transcript_file().stem, self.app.spans(self.app.transcript_file())), (new, []))
+        self.app.recording = None
+        self.assertEqual(self.app.transcript_file().stem, new)
+        self.assertEqual({f: f.read_bytes() for f in files}, files)
+
+    def test_recording_starts_only_after_consent_and_notes_the_time(self):
+        self.app.live = self.client
+        self.app.lock = threading.RLock()
+        self.app.recording = None
+        before = sorted(self.client.iterdir())
+        for answer in (False, None):
+            with self.assertRaises(ValueError):
+                self.app.start_recording(answer, '')
+        self.assertEqual(sorted(self.client.iterdir()), before)  # no file, so no consent was noted
+        self.assertIsNone(self.app.recording)
+        stamp = self.app.start_recording(True, '')['stamp']
+        first = json.loads((self.client / f'{stamp}.jsonl').read_text(encoding='utf-8').splitlines()[0])
+        self.assertEqual(first['type'], 'consent')
+        self.assertRegex(first['at'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d')
+
+    def test_the_page_records_only_from_the_consent_dialog(self):
+        js = (Path(server.__file__).parent / 'static' / 'app.js').read_text(encoding='utf-8')
+        self.assertNotIn('consent: true', js)
+        self.assertEqual(js.count("'/api/recording/start'"), 1)
+        calls = [i for i in range(len(js)) if js.startswith('startRec(', i) and not js[:i].endswith('function ')]
+        self.assertEqual(len(calls), 1)
+        self.assertGreater(calls[0], js.index("$('consentYes').addEventListener('click'"))
+        self.assertLess(calls[0], js.index('async function captureAudioStream'))
+        for key in ('consentTitle', 'consentText', 'consentYes'):
+            self.assertEqual(js.count(f'{key}: \''), 2, key)  # English and Polish
 
     def test_agy_backend_chat_and_analysis_commands(self):
         self.app.claude = None

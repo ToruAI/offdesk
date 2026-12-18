@@ -1,7 +1,9 @@
 """Read-only access to a client's native Relate directory and visit artifacts."""
+import hashlib
 import re
 from contextlib import contextmanager
 from datetime import date
+from pathlib import Path
 
 if __package__:
     from .workflow import DATE_RE, EngagementWorkflow
@@ -10,6 +12,9 @@ else:
     from workflow import DATE_RE, EngagementWorkflow
     from ontology.graph import Graph
 
+QUESTION_RE = re.compile(r'^###\s+\S')
+STATUS_RE = re.compile(r'^\s*-\s*(?:\*\*)?status(?:\*\*)?:(?:\*\*)?\s*(.*)$', re.I)
+CLOSED_RE = re.compile(r'^(answered|partly|done|odpowiedz|częśc|zamkn)', re.I)
 AUDIO = {'.m4a', '.mp3', '.wav', '.webm', '.ogg', '.opus', '.mp4', '.aac', '.flac', '.aiff'}
 
 
@@ -54,6 +59,30 @@ def revision(client):
     return (root.exists(), tuple(sorted(files)))
 
 
+TOOLS = Path(__file__).resolve().parent
+MAP_FILES = (TOOLS / 'render.py', TOOLS / 'map' / 'map.css', TOOLS / 'map' / 'map.js', TOOLS / 'map' / 'process.js')
+_map_code = {}
+
+
+def map_code():
+    """Fingerprint of what the map page is made of besides the data: it has its scripts and styles inside."""
+    key = tuple((f.stat().st_mtime_ns, f.stat().st_size) for f in MAP_FILES)
+    if key not in _map_code:
+        _map_code.clear()
+        _map_code[key] = hashlib.sha256(b''.join(f.read_bytes() for f in MAP_FILES)).hexdigest()[:16]
+    return _map_code[key]
+
+
+def map_is_old(client):
+    """True when there is no map page yet or another version of the code made it."""
+    try:
+        with open(client / 'view' / 'index.html', encoding='utf-8') as f:
+            found = re.search(r'<meta name="offdesk-map" content="(\w+)">', f.read(1000))
+    except (OSError, UnicodeDecodeError):
+        return True
+    return not found or found[1] != map_code()
+
+
 def last_modified(client):
     """Latest durable graph modification time, or zero for an absent store."""
     return max((mtime / 1_000_000_000 for _, mtime, _ in revision(client)[1]), default=0)
@@ -64,8 +93,23 @@ def gaps(client):
         return EngagementWorkflow(graph).gaps()
 
 
+def open_questions(text):
+    """How many `### ` questions of a question file are not marked answered or partly answered."""
+    total = closed = 0
+    for line in text.splitlines():
+        if QUESTION_RE.match(line):
+            total += 1
+        elif total and (status := STATUS_RE.match(line)) and CLOSED_RE.match(status.group(1).strip()):
+            closed += 1
+    return max(0, total - closed)
+
+
 def visit_files(client):
     """Return recordings and question files as sorted (ISO date, client-relative path) pairs.
+
+    A question file without a date in its name has date None and is returned while it still has an
+    open question: the conversation is planned, its day is not. Give it the date once it is known
+    (or when the conversation is saved) by renaming it to <date>-<name>.md.
 
     Recordings are audio in raw/ and live transcripts of the screen (tools/live) in
     raw/live/<date>-<hhmm>.jsonl, unless the audio of the same name is there.
@@ -73,7 +117,8 @@ def visit_files(client):
     recordings = []
     raw = client / 'raw'
     if raw.is_dir():
-        files = [f for f in sorted(raw.rglob('*')) if f.is_file()]
+        # raw/library holds material added on the screen: it is never a visit
+        files = [f for f in sorted(raw.rglob('*')) if f.is_file() and raw / 'library' not in f.parents]
         audio_stems = {f.stem for f in files if f.suffix.lower() in AUDIO}
         for f in files:
             live = f.parent.name == 'live' and re.fullmatch(r'\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?\.jsonl', f.name) and f.stem not in audio_stems
@@ -88,8 +133,10 @@ def visit_files(client):
             m = re.match(r'(\d{4}-\d{2}-\d{2})', f.name)
             if m:
                 questions.append((m.group(1), f.relative_to(client).as_posix()))
+            elif f.name.lower() != 'readme.md' and open_questions(f.read_text(encoding='utf-8', errors='replace')):
+                questions.append((None, f.relative_to(client).as_posix()))
 
-    return {'recordings': sorted(recordings), 'questions': sorted(questions)}
+    return {'recordings': sorted(recordings), 'questions': sorted(questions, key=lambda row: (row[0] or '', row[1]))}
 
 
 def stage(client, lang='en'):

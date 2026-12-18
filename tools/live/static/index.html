@@ -4,9 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="fde-token" content="{{TOKEN}}">
+<meta name="fde-client" content="{{CLIENT}}">
 <title>FDE Live</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/static/analysis.css">
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/copilot.css">
+<link rel="stylesheet" href="/static/ux-shell.css">
+<link rel="stylesheet" href="/static/ux-library.css">
+<script src="/static/ux-theme.js"></script>
 </head>
 <body>
 <div class="app">
@@ -15,7 +21,7 @@
       <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
     </button>
     <span class="mobile-client" id="clientMobile">…</span>
-    <button class="btn small" id="mobileTransBtn" type="button" data-i18n="tab_trans">Transcript</button>
+    <button class="btn small" id="mobileTransBtn" type="button" data-i18n="sideSources">Sources</button>
   </header>
 
   <div class="setup" id="setup" role="status" hidden></div>
@@ -41,6 +47,10 @@
           <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8.4 10.8 15.6 7.2M8.4 13.2 15.6 16.8" stroke="currentColor" stroke-width="1.8"/></svg>
           <span class="lbl" data-i18n="tab_map">Company map</span>
         </button>
+        <button class="nav-item" id="openLibrary" type="button">
+          <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2.2 2.5h8.2A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-12Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+          <span class="lbl" data-i18n="library">Client sources</span>
+        </button>
         <div id="agentTabs" class="side-agent-tabs"></div>
       </nav>
 
@@ -51,19 +61,46 @@
         <button class="nav-search" id="openPalette" type="button" title="Quick search (⌘K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="lbl" id="searchLbl">Search…</span><kbd class="lbl">⌘K</kbd></button>
       </div>
 
-      <p class="nav-h"><span class="lbl" id="histLbl">Conversations</span></p>
-      <div class="conv-list" id="convList" role="listbox" aria-label="Conversations"></div>
+      <div class="side-lists" id="sideLists">
+        <div class="an-nav" id="anNav"></div>
+        <p class="nav-h"><span class="lbl" id="histLbl">Conversations</span></p>
+        <div class="conv-list" id="convList" role="listbox" aria-label="Conversations"></div>
+      </div>
 
       <div class="nav-foot">
-        <button class="nav-foot-icon" id="openSettings" type="button" title="Settings" aria-label="Settings">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>
+        <button class="btn foot-btn" id="openSettings" type="button" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>
+          <span class="lbl" data-i18n="settingsShort">Settings</span>
         </button>
+        <button class="btn foot-btn" id="themeBtn" type="button"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="currentColor"/></svg><span class="lbl" id="themeLbl">Dark</span></button>
         <button class="lang-pill" id="quickLang" type="button" title="Switch language (EN / PL)">EN</button>
       </div>
     </aside>
 
-    <section class="work">
-      <div class="pane pane-chat" data-pane="chat">
+    <div class="mid" id="mid">
+      <header class="mid-head" id="midHead">
+        <button class="lnk" id="midBack" type="button" hidden></button>
+        <h2 id="midTitle"></h2>
+        <span class="live-status" id="liveStatus" hidden><i class="dot" aria-hidden="true"></i><span id="clock">00:00:00</span><button class="lnk" id="recThread" type="button"></button></span>
+        <span class="rec-set">
+        <div class="rec-source pick" id="audioPick">
+          <svg class="src-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          <select class="audio-mode" id="audioMode" aria-label="Audio source">
+            <option value="mic">Mic</option>
+            <option value="call">Call: mic + PC</option>
+            <option value="mic-raw">Mic (no AEC)</option>
+          </select>
+        </div>
+          <button class="rec off" id="rec" type="button" aria-pressed="false">
+            <svg class="rec-mic-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span class="rec-stop-ic" aria-hidden="true"></span>
+            <span id="recLabel">record</span>
+          </button>
+        </span>
+      </header>
+      <div class="focus" id="focus">
+        <div class="finished" id="finished" hidden></div>
+        <div class="goal-bar" id="goalBar"></div>
         <div class="q-bar" id="qBar" hidden>
           <div class="q-bar-head">
             <span class="q-bar-title"><span id="qBarTitle">Open questions</span> <span class="q-bar-cnt" id="qBarCnt">0</span></span>
@@ -74,7 +111,12 @@
             <div class="q-grid" id="qGrid"></div>
             <button type="button" class="q-side-btn" id="qNext" aria-label="Next questions">›</button>
           </div>
+          <div class="q-more" id="qMore"></div>
         </div>
+        <div class="fact-bar" id="factBar" hidden></div>
+      </div>
+    <section class="work">
+      <div class="pane pane-chat" data-pane="chat">
         <div class="chat-scroll" id="chatScroll">
           <div class="chat" id="chat">
             <div class="welcome" id="welcome">
@@ -85,6 +127,7 @@
               <div class="welcome-qs" id="welcomePrompts"></div>
             </div>
           </div>
+          <div class="suggest" id="suggest" hidden></div>
         </div>
       </div>
 
@@ -95,6 +138,7 @@
       <div id="agentPanes"></div>
 
       <form class="composer" id="form">
+        <div class="tags" id="tags"></div>
         <label for="msg" class="sr-only">Message to agent</label>
         <textarea id="msg" rows="2" autocomplete="off"></textarea>
         <div class="composer-row">
@@ -105,31 +149,25 @@
         </div>
       </form>
     </section>
+    </div>
 
     <aside class="live" id="live">
       <button class="live-strip" id="liveShow" type="button" title="Show live transcript" aria-label="Show live transcript"><span class="dot" aria-hidden="true"></span><span class="vt" id="liveStripLbl">Transcript</span><span aria-hidden="true">⟨</span></button>
-      <h2><span id="liveTitle">Live transcript</span> <small id="sttStatus">ready</small><button class="live-act-ic" id="clearTranscript" type="button" title="Clear transcript" aria-label="Clear transcript" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="live-hide" id="liveHide" type="button" title="Hide transcript" aria-label="Hide transcript">⟩</button></h2>
+      <header class="side-head2"><div class="side-tabs" role="tablist">
+        <button type="button" role="tab" id="tabSrc" data-side="src" aria-controls="srcPane" aria-selected="true" data-i18n="sideSources">Sources</button>
+        <button type="button" role="tab" id="tabText" data-side="text" aria-controls="textPane" aria-selected="false"><span id="liveTitle">Transcript</span></button>
+      </div><button class="live-hide" id="liveHide" type="button" title="Hide transcript" aria-label="Hide transcript">⟩</button></header>
+      <div class="side-pane" id="srcPane" role="tabpanel" aria-labelledby="tabSrc"></div>
+      <div class="side-pane" id="textPane" role="tabpanel" aria-labelledby="tabText" hidden>
+      <div class="text-bar"><small id="sttStatus">ready</small><button class="live-act-ic" id="clearTranscript" type="button" title="Clear transcript" aria-label="Clear transcript" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
       <div class="rec-deck">
-        <div class="rec-source">
-          <svg class="src-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-          <select class="audio-mode" id="audioMode" aria-label="Audio source">
-            <option value="mic">Mic</option>
-            <option value="call">Call: mic + PC</option>
-            <option value="mic-raw">Mic (no AEC)</option>
-          </select>
-        </div>
         <div class="rec-acts">
-          <button class="rec off" id="rec" type="button" aria-pressed="false">
-            <svg class="rec-mic-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <span class="rec-stop-ic" aria-hidden="true"></span>
-            <span id="recLabel">record</span>
-            <span id="clock">00:00:00</span>
-          </button>
           <button class="btn analyze-btn" id="analyze" type="button" title="Analyze transcript now">✦ <span id="analyzeLbl">Analyze</span></button>
         </div>
       </div>
-      <div class="lines" id="lines"></div>
+      <div class="lines-box"><div class="lines" id="lines"></div><button class="btn small to-live" id="toLive" type="button" hidden></button></div>
       <div class="foot" id="liveFoot"></div>
+      </div>
     </aside>
   </div>
 
@@ -138,6 +176,21 @@
   <div class="palette" id="palette" hidden role="dialog" aria-modal="true" aria-label="Quick search">
     <div class="pal-box"><input id="palInput" type="text" autocomplete="off" aria-controls="palList"><ul id="palList" role="listbox"></ul>
     <p class="pal-foot" id="palFoot">↑↓ navigate · Enter open · Esc close</p></div>
+  </div>
+
+  <div class="modal" id="consentModal" hidden role="alertdialog" aria-modal="true" aria-labelledby="consentTitle" aria-describedby="consentText">
+    <div class="modal-box consent-box" id="consentBox" tabindex="-1">
+      <div class="modal-body">
+        <h3 id="consentTitle">Did the other person agree to be recorded?</h3>
+        <p class="muted" id="consentText">Nothing is recorded until you confirm.</p>
+        <p class="consent-what" id="consentWhat"></p>
+        <p class="muted" id="consentPrivacy"></p>
+        <div class="modal-foot">
+          <button class="btn" id="consentNo" type="button">Cancel</button>
+          <button class="btn primary" id="consentYes" type="button">Yes, they agreed</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="modal" id="answerModal" hidden role="dialog" aria-modal="true" aria-labelledby="ansTitle">
@@ -181,12 +234,24 @@
           </div>
         </div>
         <div class="set-row">
+          <label for="setTheme" data-i18n="setTheme">Theme</label>
+          <select id="setTheme"><option value="" data-i18n="themeSystem">As in the system</option><option value="light" data-i18n="themeLight">Light</option><option value="dark" data-i18n="themeDark">Dark</option></select>
+        </div>
+        <div class="set-row set-live">
+          <label class="chk"><input type="checkbox" id="setTransOpen"> <span data-i18n="setTransOpen">Show the transcript when a recording starts</span></label>
+          <label class="chk"><span data-i18n="setTransSize">Size of the transcript text</span> <select id="setTransSize"><option value="13.5"></option><option value="16"></option><option value="19"></option></select></label>
+        </div>
+        <div class="set-row">
           <label for="setAgent" id="setAgentLbl">Agent CLI backend</label>
           <select id="setAgent"></select>
         </div>
         <div class="set-row">
           <label for="setModel" id="setModelLbl">Model override (optional)</label>
           <input id="setModel" type="text" placeholder="default">
+        </div>
+        <div class="set-row">
+          <label for="setAnalysisModel" id="setModelsLbl">Models: questions / spotting / web checks</label>
+          <div class="set-models"><input id="setAnalysisModel" type="text"><input id="setSpotModel" type="text" aria-labelledby="setModelsLbl"><input id="setResearchModel" type="text" aria-labelledby="setModelsLbl"></div>
         </div>
         <div class="set-row">
           <label id="setAnalysisLbl">Live transcript analysis</label>
@@ -218,5 +283,8 @@
   </div>
 </div>
 <script type="module" src="/static/app.js"></script>
+<script type="module" src="/static/analysis.js"></script>
+<script type="module" src="/static/ux-library.js"></script>
+<script type="module" src="/static/ux-shell.js"></script>
 </body>
 </html>

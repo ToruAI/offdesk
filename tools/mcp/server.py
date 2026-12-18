@@ -1,5 +1,6 @@
 """Workspace-bound FDE tools over stdio; not a sandbox for shell/file access."""
 import argparse
+import json
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from threading import Lock
@@ -11,7 +12,7 @@ from pydantic import StrictInt
 from .. import workspace
 from ..ontology.enums import RELATIONS, TYPES
 from ..ontology.graph import Graph
-from ..ontology.nodes.base import RESERVED, REVIEW
+from ..ontology.nodes.base import PREVIOUS, RESERVED, REVIEW
 from ..ontology.nodes.entity import DATA_SOURCE_KINDS, ENTITY_CATEGORIES, ENTITY_KINDS
 from ..ontology.nodes.evidence import SOURCE_KINDS
 from ..ontology.nodes.valuation import BASIS, VALUE_KEYS, VERDICT
@@ -31,6 +32,17 @@ def _agent_properties(properties):
         raise ValueError('Agents cannot supply review; FDE review requires the trusted Python API')
     if _VERIFICATION.intersection(properties) or properties.get('verdict') == 'confirmed':
         raise ValueError('Agents cannot confirm values or supply verification identity/evidence')
+    if PREVIOUS in properties:
+        raise ValueError(f'{PREVIOUS} is written by the server')
+
+
+def _previous(properties, changes, current_type):
+    """What the FDE last decided on, for the fields this change touches; earlier pending values win."""
+    pending = json.loads(properties.get(PREVIOUS) or '{}')
+    if not pending and properties.get('review') not in {'approved', 'rejected'}:
+        return None
+    old = {key: current_type if key == 'type' else properties.get(key) for key in changes}
+    return json.dumps({**old, **pending}, ensure_ascii=False)
 
 
 def _summary(node):
@@ -46,8 +58,12 @@ def _require_reopened(node):
 
 
 def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
-                  snapshot_limit=SNAPSHOT_LIMIT, snapshot_ttl=SNAPSHOT_TTL) -> FastMCP:
-    """Bind one workspace; continuation reads retain bounded, expiring snapshots."""
+                  snapshot_limit=SNAPSHOT_LIMIT, snapshot_ttl=SNAPSHOT_TTL, propose_links=False) -> FastMCP:
+    """Bind one workspace; continuation reads retain bounded, expiring snapshots.
+
+    propose_links (after-visit runs of the live screen): a new link or value may touch a reviewed node
+    without reopening it; the link is stored with review 'proposed' and waits for the FDE.
+    """
     client = Path(client).resolve(strict=True)
     if not client.is_dir():
         raise ValueError('Client must be an existing directory')
@@ -186,7 +202,9 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
         """Propose one unverified value component on a problem UUID with range, unit, basis, author and its own source quote."""
         _agent_properties(meta)
         with graph_call(write=True) as graph:
-            _require_reopened(graph.read_nodes([problem])[0])
+            node = graph.read_nodes([problem])[0]
+            if not propose_links or node['properties'].get('review') == 'rejected':
+                _require_reopened(node)
             return {'node': _summary(graph.add_value(problem, kind, meta, source=source, quote=quote))}
 
     @server.tool()
@@ -195,11 +213,17 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
         """Link endpoint UUIDs with typed evidence; reviewed/confirmed nodes or relationships require trusted reopening first."""
         with graph_call(write=True) as graph:
             source_node = graph.read_nodes([source])[0]
-            _require_reopened(source_node)
             target_node = graph.read_nodes([target])[0]
             source, target = source_node['id'], target_node['id']
-            if relation != RELATIONS.SOURCED_FROM:
-                _require_reopened(target_node)
+            for node in [source_node] + ([target_node] if relation != RELATIONS.SOURCED_FROM else []):
+                if not propose_links or node['properties'].get('review') == 'rejected':
+                    _require_reopened(node)
+            if propose_links and graph.query(
+                'MATCH (a:FdeNode {id: $source})-[r]->(b:FdeNode {id: $target}) WHERE type(r) = $relation '
+                'AND ($quote IS NULL OR r.quote = $quote) RETURN 1 AS found LIMIT 1',
+                {'source': source, 'target': target, 'relation': str(relation), 'quote': quote},
+            ):
+                raise ValueError('This link already exists with the same evidence')
             reviewed = graph.query(
                 'MATCH (a:FdeNode {id: $source})-[r]->(b:FdeNode {id: $target}) '
                 'WHERE type(r) = $relation AND r.review IN $reviewed RETURN 1 AS found LIMIT 1',
@@ -209,7 +233,8 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
             if reviewed:
                 raise ValueError('Cannot modify reviewed relationship evidence; ask the FDE to reopen it through the trusted Python API first')
             return {'node': _summary(graph.link_node(source, target, relation, quote=quote,
-                                                     source_id=source_id, first_hand=first_hand))}
+                                                     source_id=source_id, first_hand=first_hand,
+                                                     review='proposed' if propose_links else None))}
 
     @server.tool()
     def update_node(node: str, changes: dict[str, Any]) -> dict[str, Any]:
@@ -229,6 +254,8 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
                            for key, value in changes.items())
             changes = dict(changes)
             if material:
+                touched = {*changes, 'review', *({'verdict', *_VERIFICATION} if current['type'] == TYPES.VALUE else ())}
+                changes[PREVIOUS] = _previous(properties, touched, current['type'])
                 if properties.get('review') in {'approved', 'rejected'}:
                     changes['review'] = 'proposed'
                 if current['type'] == TYPES.VALUE:
@@ -256,5 +283,7 @@ def create_server(client: Path, *, read_max_bytes=READ_MAX_BYTES,
 def main():
     parser = argparse.ArgumentParser(description='Serve typed FDE graph tools over MCP stdio')
     parser.add_argument('client', type=Path, help='Existing client workspace directory')
+    parser.add_argument('--proposals', action='store_true',
+                        help='Links to reviewed nodes are allowed and stored as proposed (after-visit runs)')
     args = parser.parse_args()
-    create_server(args.client).run(transport='stdio')
+    create_server(args.client, propose_links=args.proposals).run(transport='stdio')
