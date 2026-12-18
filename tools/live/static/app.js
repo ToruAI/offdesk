@@ -24,7 +24,7 @@ const I18N = {
     mainConv: 'Main conversation', topic: 'Rename', delConv: 'Delete conversation', clearConv: 'Clear conversation',
     confirmDelConv: 'Delete this conversation and its history?', confirmClearConv: 'Clear all messages in the main conversation?',
     clearTrans: 'Clear transcript', confirmClearTrans: 'Clear the live transcript and start fresh?',
-    stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel', copy: 'Copy', copied: 'Copied', showMore: 'Show more', showLess: 'Show less', attach: 'Attach a source',
+    stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel', copy: 'Copy', copied: 'Copied', showMore: 'Show more', showLess: 'Show less', attach: 'Attach a source', more: 'Attach, web checks',
     convTitlePh: 'Conversation title (optional — auto-set from 1st message)',
     convDescPh: 'Short description / context (optional)',
     welcomeTitle: 'How can I help?',
@@ -96,7 +96,7 @@ const I18N = {
     mainConv: 'Rozmowa główna', topic: 'Zmień nazwę', delConv: 'Usuń rozmowę', clearConv: 'Wyczyść rozmowę',
     confirmDelConv: 'Usunąć tę rozmowę i jej historię?', confirmClearConv: 'Wyczyścić wszystkie wiadomości z rozmowy głównej?',
     clearTrans: 'Wyczyść transkrypcję', confirmClearTrans: 'Wyczyścić transkrypcję na żywo i zacząć od nowa?',
-    stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj', copy: 'Kopiuj', copied: 'Skopiowano', showMore: 'Pokaż więcej', showLess: 'Zwiń', attach: 'Dołącz źródło',
+    stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj', copy: 'Kopiuj', copied: 'Skopiowano', showMore: 'Pokaż więcej', showLess: 'Zwiń', attach: 'Dołącz źródło', more: 'Dołącz źródło, internet',
     convTitlePh: 'Nazwa rozmowy (opcjonalnie — domyślnie z 1. wiadomości)',
     convDescPh: 'Krótki opis / kontekst rozmowy (opcjonalnie)',
     welcomeTitle: 'W czym pomóc?',
@@ -274,7 +274,8 @@ function applyLang() {
   $('welcomeTitle').textContent = L.welcomeTitle;
   $('welcomeSub').textContent = L.welcomeSub;
   $('msg').placeholder = L.msgPh;
-  for (const [id, k] of [['stop', 'stop'], ['send', 'send'], ['attachBtn', 'attach']]) { $(id).title = L[k]; $(id).setAttribute('aria-label', L[k]); }
+  for (const [id, k] of [['stop', 'stop'], ['send', 'send'], ['attachBtn', 'more']]) { $(id).title = L[k]; $(id).setAttribute('aria-label', L[k]); }
+  $('plusAttach').textContent = L.attach;
   $('liveTitle').textContent = L.liveTitle;
   $('liveStripLbl').textContent = L.liveStrip;
   $('clearTranscript').title = L.clearTrans;
@@ -822,6 +823,13 @@ function foldQuestions() {
   $('qBar').classList.toggle('collapsed', v);
   $('qToggle').setAttribute('aria-expanded', String(!v));
 }
+$('qChip').addEventListener('click', () => { $('qToggle').click(); $('qChip').setAttribute('aria-expanded', String(!$('qBar').classList.contains('collapsed'))); });
+{ // the + by the message box: attach a source, web checks
+  const pop = $('plusPop'), btn = $('attachBtn'), open = (v) => { pop.hidden = !v; btn.setAttribute('aria-expanded', String(v)); };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); open(pop.hidden); });
+  document.addEventListener('click', (e) => { if (!pop.hidden && (!e.target.closest('#plusPop') || e.target.closest('#plusAttach'))) open(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { open(false); btn.focus(); } });
+}
 $('qToggle').addEventListener('click', () => {
   const folded = $('qBar').classList.contains('collapsed');
   if (talking()) screen.set('fde-qbar-collapsed', !folded); else screen.set('fde-plan-open', folded);
@@ -844,6 +852,9 @@ function renderLiveQuestions(list) {
   qVisible = page;
   copilot.renderMore(during ? page : S.suggestions);
   bar.hidden = !qQueue.length && !S.recording && !$('qMore').children.length;
+  const chip = $('qChip'); // outside a call the questions wait as one small tag in the header, not as a bar of their own
+  chip.hidden = bar.hidden || recording; chip.textContent = `${L.qBarTitle} · ${qQueue.length}`;
+  chip.setAttribute('aria-expanded', String(!bar.classList.contains('collapsed')));
   if (bar.hidden) return;
   bar.classList.toggle('talk', recording);
 
@@ -1094,12 +1105,12 @@ function prettyToolName(name) {
 function buildThinkEl({ live = false, steps = [], thinking = '', seconds = null, open = false } = {}) {
   const L = T();
   const det = document.createElement('details');
-  det.className = `think${live ? ' live' : ''}`;
+  det.className = `think${live ? ' working' : ''}`; // not "live": that class is the transcript panel, with a border and a shadow
   if (open) det.open = true;
   const summaryLabel = live
     ? (steps.length ? L.thinkWorkingStep(prettyToolName(steps[steps.length - 1].name), steps.length) : L.thinkWorking)
     : L.thinkDone(steps.length, seconds);
-  det.innerHTML = `<summary>${live ? '<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : '<span class="think-done-ic" aria-hidden="true">✦</span>'}<span class="think-lbl">${esc(summaryLabel)}</span><span class="think-chev" aria-hidden="true">▸</span></summary><div class="think-body"><div class="think-text"></div><div class="think-steps"></div></div>`;
+  det.innerHTML = `<summary>${live ? '<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : '<span class="think-done-ic" aria-hidden="true">✦</span>'}<span class="think-lbl">${esc(summaryLabel)}</span><span class="think-time"></span><span class="think-chev" aria-hidden="true">›</span></summary><div class="think-body"><div class="think-text"></div><div class="think-steps"></div></div>`;
   const txt = det.querySelector('.think-text');
   txt.textContent = thinking || '';
   txt.hidden = !thinking;
@@ -1199,6 +1210,10 @@ function upsertCard(c) {
 function startPending(mid = null) {
   const d = add(el('msg agent', '<div class="text"></div>'));
   const thinkEl = buildThinkEl({ live: true, steps: [], thinking: '', open: false });
+  const t0 = Date.now(), tick = setInterval(() => { // how long it has been working, like Claude's "Running a command 50s"
+    if (!thinkEl.isConnected) return clearInterval(tick);
+    const sec = Math.round((Date.now() - t0) / 1000); thinkEl.querySelector('.think-time').textContent = sec >= 3 ? `${sec}s` : '';
+  }, 1000);
   d.prepend(thinkEl);
   pending = { el: d, thinkEl, text: '', thinking: '', steps: [], mid };
   setBusy(true);

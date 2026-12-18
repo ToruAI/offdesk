@@ -87,6 +87,7 @@
         <button class="lnk" id="midBack" type="button" hidden></button>
         <h2 id="midTitle"></h2>
         <span class="live-status" id="liveStatus" hidden><i class="dot" aria-hidden="true"></i><span id="clock">00:00:00</span><button class="lnk" id="recThread" type="button"></button></span>
+        <button type="button" class="q-chip" id="qChip" aria-expanded="false" hidden></button>
         <span class="rec-set">
         <div class="rec-source pick" id="audioPick">
           <svg class="src-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
@@ -149,8 +150,15 @@
         <label for="msg" class="sr-only">Message to agent</label>
         <textarea id="msg" rows="1" autocomplete="off"></textarea>
         <div class="composer-row">
-          <button type="button" class="attach-btn" id="attachBtn" data-ux="library" data-a=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="plus-wrap">
+          <div class="plus-pop" id="plusPop" hidden>
+            <button type="button" class="plus-item" id="plusAttach" data-ux="library" data-a=""></button>
+            <label class="plus-item web-switch" id="webSwitch"><input type="checkbox" id="webOn"><span></span></label>
+          </div>
+          <button type="button" class="attach-btn" id="attachBtn" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          </span>
           <span class="hint" id="hint" aria-live="polite"></span>
+          <span class="web-info" id="webInfo"></span>
           <span class="model-pick" id="modelPick" hidden>
             <button type="button" class="model-pill" id="modelPill" aria-haspopup="listbox" aria-expanded="false"></button>
             <span class="effort-seg" id="effortSeg" role="group"></span>

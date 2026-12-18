@@ -1,11 +1,14 @@
 /* Goal bar, current and earlier questions, web facts (copilot.js). Colours come from app.css. */
-.goal-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: var(--panel); font: 12px var(--font); color: var(--soft-fg); }
-.goal-lbl { font-weight: 600; color: var(--primary); }
-.goal-bar input[type="text"] { flex: 1 1 260px; min-width: 0; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; background: var(--panel-2); color: var(--fg); font: 500 13px var(--font); text-overflow: ellipsis; }
-.goal-bar input[type="text"]:hover { border-color: var(--line); }
-.goal-bar input[type="text"]:focus { border-color: var(--primary); outline: none; }
+.goal-bar { display: flex; align-items: center; gap: 6px 8px; padding: 0 20px 8px; margin-top: -6px; border-bottom: 1px solid var(--line); background: var(--panel); font: 12px var(--font); color: var(--soft-fg); }
+.goal-lbl { font-weight: 600; color: var(--soft-fg); }
+.goal-bar input[type="text"] { flex: 1 1 260px; min-width: 0; border: 1px solid transparent; border-radius: 7px; padding: 3px 6px; margin-left: -2px; background: transparent; color: var(--muted-fg); font: 400 12.5px var(--font); text-overflow: ellipsis; }
+.goal-bar input[type="text"]:hover { background: var(--panel-2); }
+.goal-bar input[type="text"]:focus { border-color: var(--primary); background: var(--panel); color: var(--fg); outline: none; }
+.goal-src { white-space: nowrap; opacity: 0; transition: opacity .2s; }
+.goal-bar:is(.fresh, :hover, :focus-within) .goal-src { opacity: 1; }
 .goal-src button { border: 0; background: transparent; color: var(--primary); font: 600 12px var(--font); padding: 0 2px; cursor: pointer; }
-.web-info { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.web-info { font: 12px var(--font); color: var(--soft-fg); font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 4px; }
+.web-info:empty { display: none; }
 .web-switch { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; color: var(--muted-fg); font-weight: 600; }
 .web-switch input { accent-color: var(--primary); margin: 0; }
 

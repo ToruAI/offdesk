@@ -165,7 +165,6 @@ export function lookAt(ref) {
 let comeBack = null; // the library item the FDE left for a thread
 function drawTags() {
   const t = T(), box = $('tags'), x = box.scrollLeft;
-  $('attachBtn').title = t.attachSource.replace(/^\S+\s/, ''); // the + by the message box; the tags show only what is attached
   const html = `${comeBack ? `<button type="button" data-ux="comeBack">${t.backToSource}</button>` : ''}${[...attached()].reverse().map((ref) => { const i = find(ref); return i ? `<button type="button" data-ux="look" data-a="${esc(ref)}" title="${esc(titleOf(i))}">${esc(titleOf(i))}</button>` : ''; }).join('')}`;
   if (box.was !== html) { box.innerHTML = html; box.was = html; box.scrollLeft = x; }
 }

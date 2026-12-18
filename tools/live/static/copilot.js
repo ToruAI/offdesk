@@ -44,9 +44,7 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
   $('goalBar').innerHTML = `
     <label class="goal-lbl" for="goalText"></label>
     <input id="goalText" type="text" maxlength="400" autocomplete="off">
-    <span class="goal-src" id="goalSrc" hidden><span></span> <button type="button" id="goalUndo"></button></span>
-    <span class="web-info" id="webInfo"></span>
-    <label class="web-switch" id="webSwitch"><input type="checkbox" id="webOn"><span></span></label>`;
+    <span class="goal-src" id="goalSrc" hidden><span></span> <button type="button" id="goalUndo"></button></span>`; // the cost and the web switch live by the message box (index.html)
   const input = $('goalText');
 
   const saveGoal = () => {
@@ -74,6 +72,11 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
     $('goalSrc').firstElementChild.textContent = src || '';
     $('goalUndo').textContent = L.goalUndo;
     $('goalUndo').hidden = goal.source !== 'chat';
+    const key = `${goal.source}|${goal.text}`; // "changed from your message · undo" shows for a moment after a change, later only on hover
+    if (renderGoal.was !== undefined && renderGoal.was !== key && goal.source === 'chat') {
+      $('goalBar').classList.add('fresh'); clearTimeout(renderGoal.t); renderGoal.t = setTimeout(() => $('goalBar').classList.remove('fresh'), 9000);
+    }
+    renderGoal.was = key;
   }
 
   const link = (x) => (/^https?:\/\//i.test(x.url || '') ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.source || x.url)}</a>` : '');

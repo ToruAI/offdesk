@@ -6,6 +6,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Changed
 
+- The chat header is one calm block: the title, the audio source as an icon by the record button, the goal as a quiet line, and waiting questions as a small tag that opens them. Today's cost sits by the model, and "Check on the web" is in the + menu of the message box.
 - The message box is one rounded field, like Claude's: attached sources on top, the text grows with what you write, and + (attach), the model and a round send button sit inside it. Suggestions under an answer are quieter.
 - Code blocks in answers have a Copy button, wrap long lines, and a block over 12 lines starts folded with "Show more". An answer has Copy by its time and model.
 - The chat model is picked by the message box, the way the Claude app does it, with its effort level. The list comes from the tools themselves: Claude Code reports its models (the same list as `/model`, older ones under "More models") and Antigravity lists its own through `agy models`. No model name is typed in or built into offdesk.
@@ -14,6 +15,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Fixed
 
+- The "Thinking…" line no longer shows as a wide framed bar; it is a quiet line with the current step and how long it has run.
 - Links in answers are clickable: `[text](https://…)` shows the text, a bare address shows its domain, and a link to a local file shows the file name instead of the raw path. `---` draws a line and a numbered list that continues after bullets keeps its numbers.
 - Antigravity in the chat may run the same read-only commands as Claude Code (`ls`, `git status`, the render tools). Before, it was denied every command, and a turn that needed one ended with no answer at all.
 - A chat turn that ends without an answer now says so, with the blocked command if there was one, instead of showing an empty message.
