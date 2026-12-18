@@ -142,6 +142,9 @@ class LiveBrowser(unittest.TestCase):
         expect(rec).to_have_attribute('aria-pressed', 'true')
         stamp = self.app.recording['stamp']
         p.wait_for_function("window.mic?.readyState === 'live'")
+        # Wait for the first real chunk. Stopping before the encoder emits
+        # any audio can produce a legitimate zero-byte recording.
+        p.wait_for_event('requestfailed', predicate=lambda r: '/api/recording/audio?' in r.url, timeout=12000)
         with p.expect_response(lambda r: r.url.endswith('/api/recording/stop') and r.ok, timeout=16000):
             rec.click()
             p.wait_for_function("window.mic.readyState === 'ended' && !!window.finishText", timeout=1500)
