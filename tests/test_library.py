@@ -187,6 +187,25 @@ class ListTests(Case):
         self.lib.recordings.list()
         self.assertIn('Dziękuję.', [s['text'] for s in self.lib.recordings.draft(rec['id'])['segments']])
 
+    def test_a_talk_is_saved_automatically_without_personal_data(self):
+        conv = self.app.create_conversation('Zwroty')['id']
+        stamp = self.record(conv, 'Mikrofon: Ile zwrotów?')
+        self.app.add_spans(stamp, [{'t0': 9000, 't1': 9500, 'text': 'Komputer: Sto w miesiącu, pisz na jan@example.com albo 600 700 800.'}])
+        self.app.stop_recording(stamp)
+        rec = next(r for r in self.lib.recordings.list() if stamp in r['file'])
+        self.assertTrue(self.lib.recordings.draft(rec['id'])['flags'])
+        saved = self.lib.recordings.auto(rec['id'])
+        self.assertEqual(saved['cut'], 2)
+        with Graph(workspace.graph_path(self.client), read_only=True) as g:
+            row = g.query('MATCH (s:source {id: $id}) RETURN s.body AS body, s.consent AS consent, s.review AS review', {'id': saved['source_id']})[0]
+        self.assertIn('Sto w miesiącu', row['body'])
+        self.assertNotIn('example.com', row['body'])
+        self.assertNotIn('600 700 800', row['body'])
+        self.assertEqual((row['consent'], row['review']), (True, 'approved'))
+        rec = next(r for r in self.lib.recordings.list() if stamp in r['file'])
+        self.assertEqual((rec['status'], rec['auto'], rec['source_id']), ('saved', True, saved['source_id']))
+        self.assertEqual(self.lib.recordings.auto(rec['id'])['source_id'], saved['source_id'])  # a second click saves nothing twice
+
     def test_recording_is_removed_until_the_map_quotes_it(self):
         conv = self.app.create_conversation('Zwroty')['id']
         stamp = self.record(conv)

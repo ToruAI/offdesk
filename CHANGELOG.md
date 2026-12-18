@@ -5,6 +5,8 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 ## [Unreleased]
 
 ### Changed
+- Live screen: when a recording ends, its meeting opens at once with the summary of the talk and two ways on: go through the analysis now, or let the agent do it automatically. The automatic way saves the talk (only with the consent noted at the start, and with everything that looks like personal data cut out), prepares proposals for the map, a debrief and questions, and approves nothing; the meeting waits on the list, marked as analysed automatically.
+- Live screen: the debrief also lists what was agreed (who does what, by when) and up to three observations on the sales side of the talk, each with its quote.
 
 - A talk recorded on the live screen opens with its transcript at once, at no extra cost: the words heard during the call become the draft, and with two tracks the FDE and the other side are already apart. The paid transcription is a link, "Transcribe more exactly (paid)". Before, every recorded talk asked for a second, paid transcription.
 - A recording can be removed from its own screen, and steps with nothing to do yet are not shown.

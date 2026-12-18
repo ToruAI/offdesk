@@ -302,6 +302,8 @@ class Recordings:
                 'seconds': self.duration(f) if f.suffix != '.jsonl' else None, 'status': status,
                 'error': job.get('error') if status == 'failed' else None, 'draft': bool(draft),
                 'source_id': saved or None, 'consent_live': self._live_consent(f),
+                'auto': bool((draft or {}).get('auto')), 'live': bool((draft or {}).get('live')),
+                'summary': str(read_json(self.raw / 'live' / f'{f.stem}.analysis.json', {}).get('summary') or ''),
                 'already_paid': bool(self._sidecar(f)), 'audio_complete': audio_chunks.complete(self.app, f.stem),
                 'same_day_source': next(({'id': s['id'], 'name': s['name']} for s in sources
                                          if s['date'] == day and s['kind'] == 'interview' and not saved), None),
@@ -546,6 +548,32 @@ class Recordings:
             write_json(self.dir / rid / 'draft.json', stored)
         self.notify()
         return {'ok': True, 'source_id': source, 'name': title, 'date': draft['date']}
+
+    def auto(self, rid):
+        """Save a talk recorded here without the FDE reading it first, for a day with one meeting after another.
+
+        Only with the consent noted when the recording started, and with every fragment that looks like personal
+        data cut out. Nothing is approved beyond the source itself: what the agent derives from it waits for a decision.
+        """
+        f = self.file(rid)
+        if not self._live_consent(f):
+            raise ApiError(400, 'consent', 'This recording has no consent noted at its start: read it and save it yourself.')
+        draft = self.draft(rid)
+        if draft.get('source_id'):
+            return {'ok': True, 'source_id': draft['source_id'], 'date': draft['date'], 'cut': 0}
+        cuts = list({(x['segment'], x['text']): {'op': 'cut', 'id': x['segment'], 'fragment': x['text']} for x in draft['flags']}.values())
+        for op in cuts:  # one by one: a fragment cut with another one is no longer there
+            try:
+                draft = self.edit(rid, draft['rev'], [op])
+            except ApiError as exc:
+                if exc.code != 'fragment':
+                    raise
+        saved = self.save(rid, draft['rev'], consent=True, confirm_flags=True)
+        with self.lock:
+            stored = read_json(self.dir / rid / 'draft.json')
+            stored['auto'] = now_iso()
+            write_json(self.dir / rid / 'draft.json', stored)
+        return {**saved, 'cut': len(cuts)}
 
     # ---------- upload ----------
     def upload(self, filename, data):
