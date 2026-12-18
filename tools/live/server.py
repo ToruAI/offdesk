@@ -1891,8 +1891,8 @@ def make_handler(app):
                 return self.send(200, html, 'text/html; charset=utf-8',
                                  {'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
                                   "connect-src 'self' wss://api.elevenlabs.io; frame-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src blob:; script-src 'self' blob:"})
-            if path == '/static/logo.svg':
-                logo = FRAMEWORK / 'assets' / 'toruai-logo.svg'
+            if path in ('/static/logo.svg', '/static/logo-dark.svg'):
+                logo = FRAMEWORK / 'assets' / 'logo' / ('offdesk-dark.svg' if 'dark' in path else 'offdesk-light.svg')
                 return self.send(200, logo.read_bytes(), 'image/svg+xml') if logo.exists() else self.send(404, {'error': 'no logo'})
             if path == '/favicon.ico':
                 return self.send(204, b'', 'image/x-icon')

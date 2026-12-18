@@ -281,7 +281,7 @@ function applyLang() {
   $('clearTranscript').title = L.clearTrans;
   $('clearTranscript').setAttribute('aria-label', L.clearTrans);
   $('liveFoot').innerHTML = L.liveFoot;
-  $('audioMode').parentElement.title = L.audioPick;
+  $('audioPick').title = L.audioPick; $('audioPick').setAttribute('aria-label', L.audioPick);
   $('palInput').placeholder = L.palPh;
   $('palFoot').textContent = L.palFoot;
   $('setTitle').textContent = L.settings;
@@ -1360,6 +1360,28 @@ if (!canRecordCalls()) $('audioMode').querySelector('[value="call"]').remove();
 $('audioMode').value = store.get('fde-audio-mode', 'call');
 if (!$('audioMode').value) $('audioMode').value = 'mic';
 $('audioMode').addEventListener('change', () => store.set('fde-audio-mode', $('audioMode').value));
+{ // the arrow by Record: a menu that grows from it (toruai-ux 7) with what to record
+  const menu = $('audioMenu'), mode = $('audioMode'), close = () => menu.hidePopover();
+  menu.addEventListener('beforetoggle', (e) => {
+    if (e.newState !== 'open') return removeEventListener('scroll', close);
+    menu.innerHTML = `<p class="om-h">${esc(T().audioPick)}</p>${[...mode.options].map((o) => `<button type="button" role="menuitemradio" aria-checked="${o.value === mode.value}" data-v="${esc(o.value)}"><span class="om-chk" aria-hidden="true">${o.value === mode.value ? '✓' : ''}</span>${esc(o.textContent)}</button>`).join('')}`;
+    const r = $('audioPick').getBoundingClientRect();
+    Object.assign(menu.style, { left: 'auto', right: `${document.documentElement.clientWidth - r.right}px`, top: `${r.bottom + 6}px`, transformOrigin: `calc(100% - ${r.width / 2}px) 0` });
+    addEventListener('scroll', close, { once: true, passive: true });
+  });
+  menu.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; mode.value = b.dataset.v; mode.dispatchEvent(new Event('change')); close(); });
+}
+{ // while recording the bars in the button follow the real level (toruai-ux 24): flat bars = the microphone hears nothing
+  const bars = [...$('rec').querySelectorAll('.rec-bars i')], weight = [0.5, 0.8, 1, 0.75, 0.45], calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let level = 0;
+  const loop = (t) => {
+    const raw = local?.stt ? Math.min(1, Math.sqrt(Math.max(0, local.stt.level())) * 2.2) : 0;
+    level += (raw - level) * 0.3;
+    bars.forEach((b, i) => b.style.setProperty('--l', (calm.matches ? Math.round(level * 2) / 2 : level * weight[i] * (0.75 + 0.25 * Math.sin(t / 90 + i * 1.7))).toFixed(3)));
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
 
 function setRecUi() {
   const L = T(), on = !!local, elsewhere = !local && !!S.recording;

@@ -31,7 +31,7 @@
     <aside class="side-nav" id="sidebar" aria-label="Workspace navigation">
       <div class="side-brand">
         <div class="brand-row">
-          <img class="logo-img" src="/static/logo.svg" alt="ToruAI" width="68" height="23">
+          <img class="logo-img logo-light" src="/static/logo.svg" alt="offdesk" width="80" height="23"><img class="logo-img logo-dark" src="/static/logo-dark.svg" alt="" width="80" height="23">
           <button class="nav-collapse" id="navCollapse" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">«</button>
         </div>
         <div class="brand-meta">
@@ -89,19 +89,18 @@
         <span class="live-status" id="liveStatus" hidden><i class="dot" aria-hidden="true"></i><span id="clock">00:00:00</span><button class="lnk" id="recThread" type="button"></button></span>
         <button type="button" class="q-chip" id="qChip" aria-expanded="false" hidden></button>
         <span class="rec-set">
-        <div class="rec-source pick" id="audioPick">
-          <svg class="src-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-          <select class="audio-mode" id="audioMode" aria-label="Audio source">
+          <button class="rec off" id="rec" type="button" aria-pressed="false">
+            <svg class="rec-mic-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span class="rec-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            <span id="recLabel">record</span>
+          </button>
+          <button type="button" class="rec-more" id="audioPick" popovertarget="audioMenu"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <select id="audioMode" hidden aria-label="Audio source">
             <option value="mic">Mic</option>
             <option value="call">Call: mic + PC</option>
             <option value="mic-raw">Mic (no AEC)</option>
           </select>
-        </div>
-          <button class="rec off" id="rec" type="button" aria-pressed="false">
-            <svg class="rec-mic-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <span class="rec-stop-ic" aria-hidden="true"></span>
-            <span id="recLabel">record</span>
-          </button>
+          <div id="audioMenu" popover class="origin-menu"></div>
         </span>
       </header>
       <div class="focus" id="focus">

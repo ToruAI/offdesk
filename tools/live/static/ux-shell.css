@@ -28,10 +28,29 @@ body[data-full="yes"] #midBack { display: none; }
 .live-status .lnk { overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
 .rec-set { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .mid-head .rec-source.pick { padding: 4px 8px; border-color: transparent; background: none; gap: 5px; }
-.mid-head .rec-source.pick:is(:hover, :focus-within) { border-color: var(--line-strong); }
+
 .mid-head .rec-source .src-ic { color: var(--soft-fg); }
 /* the audio source is only an icon; the native list opens from it */
-.mid-head .rec-source.pick { position: relative; width: 34px; height: 34px; justify-content: center; border-radius: 50%; }
+/* one split button: record, and an arrow that opens the audio source menu */
+.rec-set { gap: 0; }
+.mid-head .rec-set .rec { border-radius: 24px 0 0 24px; padding: 8px 12px 8px 16px; }
+.mid-head .rec-set:has(#audioPick[hidden]) .rec { border-radius: 24px; padding-right: 16px; }
+.rec-more { display: grid; place-items: center; width: 32px; min-height: 36px; align-self: stretch; padding: 0 3px 0 0; border: 1px solid var(--line-strong); border-left: 0; border-radius: 0 24px 24px 0; background: var(--panel); color: var(--soft-fg); cursor: pointer; }
+.rec-more:hover, .rec-more:has(+ * + :popover-open) { background: var(--muted); color: var(--fg); }
+.rec-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.rec-more[hidden] { display: none; }
+.rec-bars { display: none; align-items: center; gap: 2px; height: 14px; }
+.rec-bars i { width: 2.5px; height: 14px; border-radius: 2px; background: currentColor; transform: scaleY(calc(.2 + var(--l, 0) * .8)); }
+.mid-head .rec:not(.off) .rec-bars, .is-rec .mid-head .rec .rec-bars { display: inline-flex; }
+.origin-menu { position: fixed; inset: auto; margin: 0; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--fg); box-shadow: 0 14px 40px rgb(40 30 90 / .18);
+  opacity: 0; scale: .6; transition: opacity .14s, scale .14s ease-in, display .14s allow-discrete, overlay .14s allow-discrete; }
+.origin-menu:popover-open { opacity: 1; scale: 1; transition: opacity .16s, scale .3s cubic-bezier(.22, 1, .36, 1), display .3s allow-discrete, overlay .3s allow-discrete; }
+@starting-style { .origin-menu:popover-open { opacity: 0; scale: .6; } }
+.origin-menu .om-h { margin: 0; padding: 6px 12px 4px; font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--soft-fg); }
+.origin-menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: inherit; font: 500 13px var(--font); text-align: left; cursor: pointer; }
+.origin-menu button:hover, .origin-menu button:focus-visible { background: var(--muted); outline: 0; }
+.origin-menu .om-chk { width: 14px; color: var(--primary); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .origin-menu, .origin-menu:popover-open { scale: 1; transition: opacity .12s, display .12s allow-discrete, overlay .12s allow-discrete; } @starting-style { .origin-menu:popover-open { scale: 1; } } }
 .mid-head .rec-source.pick .audio-mode { position: absolute; inset: 0; width: 100%; opacity: 0; }
 .mid-head { border-bottom: 0; }
 .q-chip { flex: none; margin-left: auto; border: 1px solid var(--line); border-radius: 20px; background: transparent; color: var(--muted-fg); font: 500 12px var(--font); padding: 4px 10px; cursor: pointer; white-space: nowrap; }

@@ -11,3 +11,9 @@
 #clientList { display: grid; gap: 8px; }
 .client-row { justify-content: space-between; padding: 13px 14px; font-size: 14.5px; text-decoration: none; }
 .client-row small { color: var(--rec); font-weight: 600; }
+
+/* the offdesk logo: dark ink on a light screen, light ink on a dark one */
+.logo-dark { display: none; }
+:root[data-theme="dark"] .logo-light { display: none; }
+:root[data-theme="dark"] .logo-dark { display: inline; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo-light { display: none; } :root:not([data-theme="light"]) .logo-dark { display: inline; } }

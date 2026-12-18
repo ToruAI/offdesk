@@ -434,3 +434,9 @@ body.live-hidden .live-strip { display: flex; }
   .nav-collapse { display: none; }
   .composer-row .hint, .sugg-sub { display: none; }
 }
+
+/* the offdesk logo: dark ink on a light screen, light ink on a dark one */
+.logo-dark { display: none; }
+:root[data-theme="dark"] .logo-light { display: none; }
+:root[data-theme="dark"] .logo-dark { display: inline; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo-light { display: none; } :root:not([data-theme="light"]) .logo-dark { display: inline; } }
