@@ -212,7 +212,7 @@ async function refreshToken() {
 let activeEs = null;
 async function api(path, body, method = 'POST', _retried = false) {
   const r = await fetch(path, {
-    method, headers: { 'Content-Type': 'application/json', 'X-FDE-Token': TOKEN },
+    method, headers: { 'Content-Type': 'application/json', 'X-FDE-Token': TOKEN, 'X-FDE-Client': CLIENT },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (r.status === 403 && !_retried && await refreshToken()) {
@@ -1340,6 +1340,12 @@ $('rec').addEventListener('click', () => {
   if (local) return stopRec();
   if (S.recording) { if (confirm(T().confirmStopRec)) api('/api/recording/stop', { stamp: S.recording.stamp }).catch((e) => toast(e.message)); return; }
   recScope = S.conv; // the meeting will belong to the thread it is started from
+  const pl = S.lang === 'pl';
+  $('consentPrivacy').textContent = [
+    S.sttOk && (pl ? 'Dźwięk do transkrypcji trafi do ElevenLabs.' : 'Audio goes to ElevenLabs for transcription.'),
+    pl ? 'Agent AI może przetwarzać treść rozmowy.' : 'The AI agent may process the conversation.',
+    $('webOn').checked && (pl ? 'Wyszukiwanie włączone. Krótkie hasła z rozmowy trafią do wyszukiwarki.' : 'Web checks are on. Short phrases from the call go to the search provider.'),
+  ].filter(Boolean).join(' ');
   consentAsked = performance.now();
   $('consentModal').hidden = false; $('consentBox').focus();
 });
@@ -1409,7 +1415,7 @@ function audioState(s) {
 const audioLink = (onState) => ({ token: () => TOKEN, refresh: refreshToken, onState });
 function sendLeftAudio() {
   const folder = S.settings?.client_folder; // recordings kept by an earlier version know only their folder
-  resumePending((rec) => rec.base === BASE && (rec.client === CLIENT || (!!folder && rec.client.includes('/') && (rec.client === folder || (BASE && rec.client.endsWith(`/${folder}`))))),
+  resumePending((rec) => rec.base === BASE && (rec.client === CLIENT || (!BASE && !!folder && rec.client === folder)),
     audioLink((s) => { audioState(s); if (s.status === 'done') toast(T().audioSent); })).catch(() => undefined);
 }
 
@@ -1475,15 +1481,23 @@ async function startRec(consent) {
 }
 
 async function stopRec() {
-  const L = local; if (!L) return;
+  const L = local; if (!L || L.stopping) return;
+  L.stopping = true;
   $('rec').disabled = true; $('recLabel').textContent = T().recStopping;
-  try { await Promise.race([L.stt.stop(), new Promise((ok) => setTimeout(ok, 8000))]); } catch {}
-  if (L.mr && L.mr.state !== 'inactive') await new Promise((resolve) => { L.mr.addEventListener('stop', resolve, { once: true }); L.mr.stop(); });
-  const sent = L.audio ? await L.audio.finish(10000) : null; // the buffer closes the recording on the server itself
-  L.awake();
+  // Stop capture in the click handler. Final transcript and upload can take seconds.
+  const recorded = new Promise((resolve) => {
+    if (!L.mr || L.mr.state === 'inactive') return resolve();
+    L.mr.addEventListener('stop', () => resolve(), { once: true });
+    L.mr.stop();
+  });
   (L.rawTracks || L.stream.getTracks()).forEach((t) => t.stop());
+  L.awake();
+  clearInterval(L.clock);
+  try { await Promise.race([L.stt.stop(), new Promise((ok) => setTimeout(ok, 8000))]); } catch {}
+  await recorded; // final dataavailable precedes stop
+  const sent = L.audio ? await L.audio.finish(10000) : null;
   if (L.mixCtx) await L.mixCtx.close().catch(() => {});
-  clearInterval(L.clock); local = null;
+  local = null;
   if (sent === null) { try { await api('/api/recording/stop', { stamp: L.stamp }); } catch (e) { toast(e.message); } }
   showPartial(''); setRecUi();
   window.dispatchEvent(new CustomEvent('fde:recorded', { detail: { stamp: L.stamp, scope: recScope, waiting: sent === false ? L.audio.waiting() : 0 } }));

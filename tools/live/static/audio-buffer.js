@@ -67,7 +67,11 @@ class Pump {
 
   waiting() { return this.rec.bytes - this.sent; }
 
-  headers(type) { return { 'X-FDE-Token': this.o.token(), 'Content-Type': type }; }
+  headers(type) {
+    const headers = { 'X-FDE-Token': this.o.token(), 'Content-Type': type };
+    if (this.rec.base) headers['X-FDE-Client'] = this.rec.client; // hosted uploads only, never send a legacy local path
+    return headers;
+  }
 
   async step() {
     const { rec } = this;

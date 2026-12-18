@@ -9,6 +9,8 @@ body[data-mode="analysis"] :is(#live, #mobileTransBtn) { display: none; }
 body[data-mode="analysis"][data-full="no"] section.work, body[data-mode="analysis"][data-full="yes"] .an-main { display: none; }
 body[data-mode="analysis"][data-panel] { --live-w: clamp(340px, 32vw, 520px); } /* also over body.live-hidden, which app.js sets for the map */
 body[data-mode="analysis"][data-panel="closed"] { --live-w: 42px; }
+/* Leave the decision buttons accessible even while Undo is on screen. */
+body[data-mode="analysis"] .toast { bottom: 88px; width: max-content; pointer-events: none; }
 @media (max-width: 1100px) {
   body[data-mode="analysis"][data-panel="open"] { --live-w: 290px; --an-step: 12px; }
 }

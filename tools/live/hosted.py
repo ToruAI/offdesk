@@ -93,6 +93,15 @@ class HostedLive(live.Live):
         return super().start_chat(text, auto, scope, context)
 
 
+def stored_client_id(folder):
+    # Recheck the disk identity when the folder behind a running URL changes.
+    try:
+        own = (folder / 'raw/live/client-id').read_text(encoding='utf-8')
+        return live.Live.browser_id(folder, own)
+    except (OSError, UnicodeError):
+        return None
+
+
 class Clients:
     """Client folders directly inside one root. A name is looked up in the listing, never joined
     to a path, and neither the folder nor its data folders may be links to somewhere else."""
@@ -122,7 +131,10 @@ class Clients:
             except (OSError, ValueError, AttributeError):
                 name = None
             app = self.open.get(slug)
-            out.append({'slug': slug, 'name': str(name or slug), 'recording': bool(app and app[0].recording)})
+            # Listing a client must not start its agent or create any files.
+            client_id = stored_client_id(p)
+            out.append({'slug': slug, 'client_id': client_id, 'name': str(name or slug),
+                        'recording': bool(app and app[0].recording)})
         return sorted(out, key=lambda c: c['name'].lower())
 
     def get(self, slug):
@@ -178,6 +190,11 @@ def client_handler(app, base):
 
         def do_POST(self):
             u = urlsplit(self.path)
+            if u.path.startswith('/api/recording/') and self.authorised():
+                expected = app.client_id
+                if self.headers.get('X-FDE-Client') != expected or stored_client_id(app.client) != expected:
+                    self.close_connection = True
+                    return self.send(400, {'error': 'Client changed. Reload the page before recording.'})
             if u.path == '/api/recording/audio' and 'offset=' not in u.query:  # that path does not look for consent
                 self.close_connection = True
                 return self.send(400, {'error': 'offset'})

@@ -49,6 +49,7 @@ class CopilotTests(unittest.TestCase):
         self.app.claude, self.app.claude_help = 'claude', FLAGS
         self.app.analysis_model = 'sonnet'
         self.c = self.app.copilot
+        self.c.enabled = True  # exercise opted-in web checks
 
     def settle(self):
         while alive := [t for t in self.c.threads if t.is_alive()]:

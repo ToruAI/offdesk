@@ -77,7 +77,7 @@ uv run python -m unittest tests.test_live
 
 On the page (`renderLiveQuestions` in `app.js`): while recording, only the most important of them and one fact are open; the rest is folded. A quote leads to its line of the transcript (`saidAt`, the same rule as `is_quote`: one run of words inside one line). Without a recording everything is folded to one line with a number.
 
-**Web checks** are three separate processes, so that nothing private can reach a search engine:
+**Web checks** start off for new clients. Existing saved settings are respected. Turn them on only if short search phrases from the conversation may go to the search provider. The switch does not disable AI processing or transcription. Three processes limit what reaches the search engine:
 
 1. *spot* (no tools, cheap model) reads the goal and the new fragment about every 45 seconds of conversation. It returns up to two names and, for each, what the goal needs to know about it, picked from a fixed list (`ASKS`: who owns it, who decides, how big it is, what happened lately and so on). Tools, common products and other things that only need a definition are skipped;
 2. *check* (web tools only, an empty working folder, no MCP servers, no user instructions, no other API keys in its environment) gets the phrase, its kind and the points picked from that list, nothing else. A description of what a thing is does not count as an answer;

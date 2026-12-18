@@ -315,7 +315,11 @@ class Live:
             own = f.read_text(encoding='utf-8')
         except OSError:
             own = secrets.token_hex(16)
-        return hashlib.sha256(f'{own}|{self.client.resolve()}'.encode()).hexdigest()[:20]
+        return Live.browser_id(self.client, own)
+
+    @staticmethod
+    def browser_id(folder, own):
+        return hashlib.sha256(f'{own}|{folder.resolve()}'.encode()).hexdigest()[:20]
 
     def get_settings(self):
         return {
@@ -1637,8 +1641,11 @@ def make_handler(app):
             self.send_header('X-Content-Type-Options', 'nosniff')
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True  # navigation cancelled a pending response
 
         def read_body(self):
             """Always read the whole body first: on a kept-alive connection unread bytes would

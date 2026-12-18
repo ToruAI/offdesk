@@ -5,7 +5,7 @@ export const COPILOT_I18N = {
   en: {
     goalLbl: 'Goal', goalPh: 'What do you want from this conversation? Questions and web checks follow it.',
     goalFromChat: 'changed from your chat message', goalFromPlan: 'from the visit plan', goalUndo: 'undo',
-    webOn: 'Web checks', webTitle: 'Checks companies, numbers and claims from the call on the web. Only a short search phrase leaves this computer. Off: the chat does not search the web either.',
+    webOn: 'Web checks', webTitle: 'Checks companies, numbers and claims from the call on the web. Short search phrases are sent to the search provider. Off: the chat does not search the web either.',
     webNoClaude: 'Web checks need Claude Code (claude)', webOldClaude: 'Web checks need a newer Claude Code',
     webActive: (n) => `checking ${n}`, webLimit: (v) => `limit $${v} reached`,
     costToday: (v, more) => `today est. $${v}${more ? '+' : ''}`,
@@ -21,7 +21,7 @@ export const COPILOT_I18N = {
   pl: {
     goalLbl: 'Cel', goalPh: 'Co chcesz wynieść z tej rozmowy? Pod to idą pytania i sprawdzanie w internecie.',
     goalFromChat: 'zmieniony po Twojej wiadomości', goalFromPlan: 'z planu wizyty', goalUndo: 'cofnij',
-    webOn: 'Sprawdzaj w internecie', webTitle: 'Sprawdza w internecie firmy, liczby i twierdzenia z rozmowy. Z komputera wychodzi tylko krótkie hasło do wyszukiwarki. Po wyłączeniu czat też nie szuka w internecie.',
+    webOn: 'Sprawdzaj w internecie', webTitle: 'Sprawdza w internecie firmy, liczby i twierdzenia z rozmowy. Do wyszukiwarki trafiają krótkie hasła. Po wyłączeniu czat też nie szuka w internecie.',
     webNoClaude: 'Sprawdzanie wymaga Claude Code (claude)', webOldClaude: 'Sprawdzanie wymaga nowszego Claude Code',
     webActive: (n) => `sprawdzam ${n}`, webLimit: (v) => `limit $${v} wyczerpany`,
     costToday: (v, more) => `dziś ok. $${v}${more ? '+' : ''}`,

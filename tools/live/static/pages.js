@@ -32,8 +32,8 @@ if ($('clientList')) {
   };
   fetch('/api/clients').then((r) => (r.ok ? r.json() : Promise.reject(r))).then(async ({ clients }) => {
     show(clients);
-    const here = new Set(clients.map((c) => `/c/${c.slug}`));
-    const mine = (rec) => here.has(rec.base);
+    const here = new Map(clients.map((c) => [`/c/${c.slug}`, c.client_id]));
+    const mine = (rec) => !!rec.client && here.get(rec.base) === rec.client;
     const note = (s) => { $('clientNote').textContent = s; $('clientNote').hidden = false; };
     if ((await pendingRecordings()).some(mine)) {
       note(T().audioPending);

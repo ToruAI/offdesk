@@ -284,7 +284,7 @@ class Copilot:
         self.app = app
         self.lock = threading.RLock()
         self.goal_lock = threading.Lock()
-        self.enabled = True
+        self.enabled = False  # opt in per client, restored by apply_settings
         self.spot_model = os.environ.get('FDE_LIVE_SPOT_MODEL', 'haiku')
         self.research_model = os.environ.get('FDE_LIVE_RESEARCH_MODEL', 'sonnet')
         try:

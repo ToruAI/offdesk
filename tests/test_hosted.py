@@ -86,6 +86,8 @@ class HostedTests(unittest.TestCase):
         return cookie, csrf
 
     def post(self, path, body, who, **kw):
+        if '/api/recording/' in path and 'X_FDE_Client' not in kw:
+            kw['X_FDE_Client'] = self.clients.get(path.split('/')[2])[0].client_id
         data = body if isinstance(body, bytes) else json.dumps(body)
         return self.ask('POST', path, data, cookie=who[0], X_FDE_Token=who[1], **kw)
 
@@ -270,6 +272,19 @@ class HostedTests(unittest.TestCase):
         self.assertEqual(self.auth.sessions, {})
 
     # ---------- clients ----------
+    def test_pending_audio_for_another_client_with_the_same_stamp_is_refused(self):
+        who = self.signed_in()
+        stamp = json.loads(self.post('/c/acme/api/recording/start', {'consent': True}, who).text)['stamp']
+        path = f'/c/acme/api/recording/audio?stamp={stamp}&offset=0&type=webm'
+        self.assertEqual(self.post(path, b'unknown', who, X_FDE_Client=None).status, 400)
+        wrong = self.clients.get('beta')[0].client_id
+        self.assertEqual(self.post(path, b'wrong', who, X_FDE_Client=wrong).status, 400)
+        self.assertFalse((self.root / 'acme' / 'raw' / f'{stamp}.webm').exists())
+        right = self.clients.get('acme')[0].client_id
+        self.assertEqual(self.post(path, b'right', who, X_FDE_Client=right).status, 200)
+        (self.root / 'acme/raw/live/client-id').write_text('replacement')
+        self.assertEqual(self.post(path, b'old', who, X_FDE_Client=right).status, 400)
+
     def test_clients_do_not_mix(self):
         who = self.signed_in()
         stamp = json.loads(self.post('/c/acme/api/recording/start', {'consent': True}, who).text)['stamp']
@@ -291,6 +306,8 @@ class HostedTests(unittest.TestCase):
         pages = {slug: self.ask('GET', f'/c/{slug}/', cookie=cookie).text for slug in ('acme', 'beta')}
         ids = {slug: re.search(r'name="fde-client" content="([0-9a-f]{20})"', page).group(1) for slug, page in pages.items()}
         self.assertNotEqual(ids['acme'], ids['beta'])
+        clients = json.loads(self.ask('GET', '/api/clients', cookie=cookie).text)['clients']
+        self.assertEqual({c['slug']: c['client_id'] for c in clients}, ids)
         again = server.Live.client_id.func(Mock(client=self.root / 'acme', live=self.root / 'acme' / 'raw' / 'live'))
         self.assertEqual(again, ids['acme'])  # the same after a restart
         shutil.copytree(self.root / 'acme', self.top / 'copy' / 'acme')  # a copy under the same name is another client
@@ -452,7 +469,8 @@ class HostedTests(unittest.TestCase):
     def test_goal_settings_facts_and_analysis_do_not_mix(self):
         who = self.signed_in()
         self.assertEqual(self.post('/c/acme/api/goal', {'text': 'goal of acme'}, who).status, 200)
-        settings = {'research': False, 'research_model': 'opus', 'analysis_model': 'haiku'}
+        self.assertFalse(self.clients.get('acme')[0].copilot.enabled)
+        settings = {'research': True, 'research_model': 'opus', 'analysis_model': 'haiku'}
         self.assertEqual(self.post('/c/acme/api/settings', settings, who).status, 200)
         acme, beta = (self.clients.get(c)[0] for c in ('acme', 'beta'))
         fact = acme.copilot.update('f1', term='Lantern Pier', status='done', fact='A fact.', main=False)
@@ -461,7 +479,7 @@ class HostedTests(unittest.TestCase):
         self.assertTrue(acme.copilot.items()[0]['main'], fact)
         state = {c: json.loads(self.ask('GET', f'/c/{c}/api/state', cookie=who[0]).text) for c in ('acme', 'beta')}
         self.assertEqual([state[c]['copilot']['goal']['text'] for c in state], ['goal of acme', ''])
-        self.assertEqual([state[c]['copilot']['research']['enabled'] for c in state], [False, True])
+        self.assertEqual([state[c]['copilot']['research']['enabled'] for c in state], [True, False])
         self.assertEqual([len(state[c]['copilot']['research']['items']) for c in state], [1, 0])
         self.assertEqual([state[c]['settings']['research_model'] for c in state], ['opus', 'sonnet'])
         self.assertIsNot(acme.copilot, beta.copilot)
