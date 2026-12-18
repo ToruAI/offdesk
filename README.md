@@ -1,9 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="assets/logo/offdesk-light.svg">
-    <img alt="offdesk" src="assets/logo/offdesk-dark.svg" width="420">
+    <img alt="offdesk" src="assets/logo/offdesk-dark.svg" width="290">
   </picture>
 </p>
+
+<p align="center"><strong>Map how a company works and trace each problem back to the evidence.</strong></p>
 
 <p align="center">
   <a href="https://pypi.org/project/offdesk/"><img alt="PyPI" src="https://img.shields.io/pypi/v/offdesk?style=flat-square&label=pypi"></a>
@@ -12,105 +14,66 @@
   <a href="https://relatedb.ai/"><img alt="Built on Relate" src="https://img.shields.io/badge/graph-Relate%20(embedded)-4a3fab?style=flat-square"></a>
 </p>
 
-# offdesk
+Offdesk connects interviews, documents and operational data in a company map. Follow a problem to the people and systems involved, check the original quote and see which costs still need verification.
 
-**Trace a business problem from the interview to its financial impact.** offdesk connects meetings, documents, people and processes in a [Relate](https://relatedb.ai/) graph. Follow an estimate back to the original quote, check who owns the process and decide what to test first.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review-dark.png">
+  <img src="https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/review-light.png" alt="Offdesk shows a proposal about duplicate order entry beside Mia’s highlighted explanation of how she copies orders into a dispatch sheet." width="100%">
+</picture>
 
-[![offdesk demo: the right key comes from evidence, one Cypher query from quote to owner, one problem from interview to solved](assets/screenshots/demo-key.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
+*In this fictional bakery, Mia copies orders by hand. Review her exact words before you approve, correct or reject the proposed problem.*
 
-<p align="center"><a href="https://www.youtube.com/watch?v=hBcfSjxa1Dg"><b>▶ Watch the case study with sound (earlier interface)</b></a></p>
+## Try the demo
+
+With [uv](https://docs.astral.sh/uv/) installed, run
 
 ```bash
-# Python, with uv (https://docs.astral.sh/uv/)
 uvx offdesk demo
-
-# Node 18+ (runs uvx for you, so it needs uv too)
-npx -y offdesk demo
 ```
 
-The demo copies a public case to `./offdesk-demo` and opens the live screen on port 8470 or the next free port. Open **Company map** to explore the processes, losses and unanswered questions. The demo needs no API key or database server. [Agent chat, analysis and transcription](#llm-provider-model-and-where-to-enter-your-key) use optional services.
+With Node 18+ and uv, you can also run `npx -y offdesk demo`. Both commands open a local copy of the **Southwest Airlines** case in `./offdesk-demo`. Exploring it requires no API key or database server.
 
-**Prefer to delegate?** Paste this into Claude Code, Codex or Antigravity:
+Open **Company map** and find **Disconnected aircraft and crew scheduling systems**. Follow the links to the affected teams, then check the evidence behind the loss estimate. Flight records confirm the cancellation count. The cost per cancellation is still an estimate.
+
+[Start with your own company](#start-on-your-own-company) · [Configure AI and transcription](#llm-provider-model-and-where-to-enter-your-key) · [Self-host](docs/self-hosting.md) · [Contribute](#from-a-clone)
+
+<details>
+<summary>Run the demo with a coding agent</summary>
+
+Paste this into Claude Code, Codex or Antigravity.
 
 ```text
-Clone https://github.com/ToruAI/offdesk, read its AGENTS.md and run the demo.
-Then show me the most expensive problem in the graph,
-with the quotes behind its numbers.
+Clone https://github.com/ToruAI/offdesk and read AGENTS.md.
+Run the demo in the background. Show me the most expensive problem,
+the quotes behind its numbers and what still needs verification.
 ```
 
-> [!NOTE]
-> **For AI coding agents.** Read [`AGENTS.md`](AGENTS.md) first: it opens with a section for a fresh clone. Run `uv sync`, then the keyless commands listed there, and explore the demo graph through the `offdesk` MCP server (`.mcp.json`). Start the live server with `--background`, never in the foreground. Do not write to `examples/demo-en/graph/`; copy the demo first.
+For agent setup, see [AGENTS.md](AGENTS.md). Use a writable copy of the demo and leave `examples/demo-en/graph/` unchanged.
+
+</details>
 
 ## From a call to a decision
 
-1. **Start a thread.** Use **New thread** for a question or a project. Attach existing meetings, files, notes or links from **Client sources**. Each thread keeps its own selection.
-2. **Record when you need to.** Choose microphone or call audio and confirm the participants agreed. A recording stays with the thread where it started, even if you switch threads during the call. With live transcription enabled, follow the text and jump from a suggested question to the words behind it.
-3. **Review a meeting.** Open it from the sidebar, check the transcript and review proposals alongside the evidence. Approve, correct or reject each proposal. Use **Undo** to reverse a decision.
-4. **Explore the map.** Select an item to see its connections and sources. **More links** reveals lines hidden to reduce crossings. Ask the agent about an item or return to your thread.
+1. **Start a thread.** Attach meetings, files, notes or links from **Client sources**. Each thread keeps its own selection. You can start without a meeting and add one later.
+2. **Record a conversation.** Confirm consent and select a microphone or call audio. Follow the live transcript with [transcription enabled](#recording-and-privacy). If you switch threads, the recording stays with the original thread.
+3. **Review the evidence.** Open a meeting and select **Proposals**. Compare each suggestion with the highlighted passage. Approve, correct or reject it. **Undo** reverses a decision.
+4. **Explore the map.** Select an item to inspect its connections and sources. **More links** reveals hidden connections. Ask the agent about an item or return to your thread.
 
-See [threads and sources](docs/threads-and-sources.md) for the workflow and [self-hosting](docs/self-hosting.md) for sign-in, client folders and mobile recording.
+Read more about [threads and sources](docs/threads-and-sources.md).
 
-## Get started
+## How to read a loss estimate
 
-| You are | Start with | Then |
-|---|---|---|
-| Exploring the demo | `uvx offdesk demo` | Company map → Problems → To ask, then [How it uses Relate](#how-it-uses-relate) |
-| Someone who prefers to delegate | the prompt above, pasted into your coding agent | ask it to walk one problem from quote to computed loss |
-| An engineer starting on a real company | `uvx offdesk init ./my-company`, then `uvx offdesk install-skills --client ./my-company` | `/offdesk` in your coding agent |
-| A contributor | clone, `uv sync`, `uv run python -m unittest discover -s tests` | [`AGENTS.md`](AGENTS.md), [`guidelines/`](guidelines/) |
+The [Southwest case](examples/demo-en/README.md) combines U.S. Senate testimony with U.S. Department of Transportation flight records. The sources answer different questions.
 
----
+| Question | Evidence | What it tells you |
+| --- | --- | --- |
+| Where did scheduling break down? | Senate testimony | Aircraft and crew scheduling relied on separate systems, affecting dispatch and crew reassignment. |
+| How many cancellations were coded as carrier-related? | BTS flight records | BTS lists 14,424 cancellations under carrier code A for the event. It does not attribute every cancellation to this one problem. |
+| What did each cancellation cost? | Analyst estimate | $45,000–$50,000 per flight, pending verification. |
 
-## Use case
+Offdesk checks each supporting quote against the source text. It multiplies frequency by cost per occurrence and gives the result the confidence of its weakest input. An event total stays separate from an annual loss. Here, verifying the cancellation count still leaves the cost per flight open.
 
-A **forward deployed engineer (FDE)** goes into a company, finds where it really loses money, and builds the fix. An in-house IT person can do the same for their own company. The first problem a client names is rarely the real one; the real one shows up after interviews, documents and walking one order from inquiry to invoice. That knowledge usually ends up scattered across notes, and agents working from those notes guess.
-
-Here the relationships are the point, and they span several hops. One chain from the demo (U.S. Senate hearing on the Southwest Airlines December 2022 meltdown, checked against U.S. DOT flight data):
-
-> The problem *Disconnected aircraft and crew scheduling systems* `AFFECTS` the steps *Flight Dispatch & Irregular Ops Recovery* and *Crew Scheduling & Reassignment*, is `CAUSED_BY` the systems *The Baker* and *SkySolver*, and is owned by the COO. Its frequency (14,424 carrier-caused cancellations) is **confirmed by BTS data**; the cost per cancelled flight ($45k–50k) is **our own estimate, still unverified**. Every claim is `SOURCED_FROM` verbatim testimony.
-
-So an agent can answer "which costly problem touches which step, in which system, and who decides?" by walking the graph, not by keyword search. Three rules make the numbers honest:
-
-- **No claim without a quote.** A write is rejected unless its `SOURCED_FROM` quote exists verbatim in the source node's body.
-- **Losses are computed, never typed in.** Annual loss = frequency per year × cost per occurrence, calculated in code (when a frequency counts one event instead of a year, the screen says the loss is not annualized), and it inherits the weakest evidence basis of its parts (`estimate` < `stated` < `document`/`data`).
-- **The model evolves instead of only growing.** Disproven assumptions keep `verdict: artifact`; retired workarounds keep `review: rejected`.
-
-**Not only interviews.** Anything your coding agent can read is evidence: interview transcripts and notes, documents, spreadsheets (Excel, Google Sheets), database or CRM exports, data from any MCP connector the agent has. Each lands in the graph as a `source` node (`interview`, `fde_note`, `document` or `data`), and where the data lives is modelled as `DataSource` nodes (tables, columns, documents) linked to the problems they can prove. A spoken number is only a lead; it becomes `confirmed` once checked against a document or data. The demo does exactly that: the hearing testimony points at crew scheduling, and the BTS flight-data CSVs confirm 14,424 carrier-caused cancellations.
-
-
----
-
-## How it uses Relate
-
-- **Mode:** Directory
-- **Path:** [`examples/demo-en/graph/`](examples/demo-en/graph/)
-- **Why this mode:** Each client engagement is its own git repository, so the graph lives as a directory next to the interviews and notes: no server at the client's site, committed together with the work, and every change reviewable as a diff through a deterministic `graph.yaml` export. One writer and several short-lived read-only readers (live screen, map, MCP server) work on the same store.
-- **What the graph models** ([`tools/ontology/ontology.yaml`](tools/ontology/ontology.yaml), stored in every client graph with `CALL db.ontology.set`):
-  - **The company:** `Entity` nodes (company, department, person, process, system, service, metric, money flow) and `DataSource`s; the order path as process steps linked by `FEEDS`; who `OWNS` a process and who `DECIDES_ON` its budget; which systems a step `USES`.
-  - **The problems:** each `problem` `AFFECTS` steps and is `CAUSED_BY` systems; separate `value` nodes (`HAS_VALUE`) hold frequency and cost per occurrence, each with its own basis and verification verdict.
-  - **The evidence:** `source` nodes hold the full sanitized interview, document or data text; every node and domain link carries a `SOURCED_FROM` quote checked against that text.
-  - **The build:** `solution` `ADDRESSES` a problem, `trial` `TESTS` a solution.
-
-Relate capabilities used, all visible in the code:
-
-1. **Embedded Python database** (`relate-db` 1.6): one `Graph` class ([`tools/ontology/graph/graph.py`](tools/ontology/graph/graph.py)) owns `relate.connect(path, read_only=...)`: a single writer for validated atomic writes, short-lived read-only connections for everything else.
-2. **Cypher everywhere:** two-hop neighbourhood reads, gap detection, POC readiness, process order from `journey_step` + `FEEDS`, computed losses.
-3. **`NODE KEY` constraints** on node identity, so agents and tools refer to one stable UUID per thing.
-4. **Ontology stored in the graph** (`db.ontology.set` / `db.ontology.get` preview), so any agent opening a store can read its schema.
-5. **Vector index + graph traversal** (optional): local `BAAI/bge-m3` embeddings in a Relate `VECTOR INDEX` (`<client>/.search/`, git-ignored) seed graph traversals in `get_context(query=...)`.
-6. **MCP over the embedded store** ([`tools/mcp/`](tools/mcp/)): 10 tools (`get_schema`, `find_nodes`, `get_context`, `get_sources`, `inspect`, `add_node`, `add_value`, `link_node`, `update_node`, `get_sc_ontology`) with 64 KiB read budgets and cursors over read-only snapshots.
-
----
-
-## Where the data lives
-
-- **Persistent Relate store:** [`examples/demo-en/graph/`](examples/demo-en/graph/): 57 nodes, 211 relationships, 6 problems (2 ready for a POC), 22 open discovery gaps, 0 quote failures. Case notes: [`examples/demo-en/README.md`](examples/demo-en/README.md).
-- **Readable copy for git review:** [`examples/demo-en/graph.yaml`](examples/demo-en/graph.yaml) (written by `offdesk export`, never read back).
-- **Offline views:** [`examples/demo-en/view/index.html`](examples/demo-en/view/index.html) (open in any browser, no server).
-- **Public-domain evidence:** BTS flight data in [`examples/demo-en/evidence/samples/`](examples/demo-en/evidence/samples/) (1,284 + 48 rows).
-- **Your own client:** `offdesk init ./my-company` creates `./my-company/graph/`; raw recordings and chats stay in the git-ignored `raw/`.
-
----
+[Watch the Southwest walkthrough on YouTube](https://www.youtube.com/watch?v=hBcfSjxa1Dg) (earlier interface).
 
 ## Setup and run
 
@@ -173,6 +136,38 @@ When upgrading a hosted server, finish pending uploads first and reload browser 
 **Without any key** you still get: the Relate graph, Cypher/Python queries, the MCP server, maps, problems, gaps, stage and POC readiness, the YAML export and the test suite.
 
 **Semantic search** (optional, no key, runs locally): `uv sync --extra search`, then `uv run offdesk search ./offdesk-demo` builds the index. The first run downloads the pinned `BAAI/bge-m3` model (about 2.3 GB); on Linux, PyTorch may also pull several GB of CUDA libraries. Without the index, MCP queries fall back to literal matching and say so.
+
+---
+
+## How it uses Relate
+
+- **Mode:** Directory
+- **Path:** [`examples/demo-en/graph/`](examples/demo-en/graph/)
+- **Why this mode:** Each client engagement is its own git repository, so the graph lives as a directory next to the interviews and notes: no server at the client's site, committed together with the work, and every change reviewable as a diff through a deterministic `graph.yaml` export. One writer and several short-lived read-only readers (live screen, map, MCP server) work on the same store.
+- **What the graph models** ([`tools/ontology/ontology.yaml`](tools/ontology/ontology.yaml), stored in every client graph with `CALL db.ontology.set`):
+  - **The company:** `Entity` nodes (company, department, person, process, system, service, metric, money flow) and `DataSource`s; the order path as process steps linked by `FEEDS`; who `OWNS` a process and who `DECIDES_ON` its budget; which systems a step `USES`.
+  - **The problems:** each `problem` `AFFECTS` steps and is `CAUSED_BY` systems; separate `value` nodes (`HAS_VALUE`) hold frequency and cost per occurrence, each with its own basis and verification verdict.
+  - **The evidence:** `source` nodes hold the full sanitized interview, document or data text; every node and domain link carries a `SOURCED_FROM` quote checked against that text.
+  - **The build:** `solution` `ADDRESSES` a problem, `trial` `TESTS` a solution.
+
+Relate capabilities used, all visible in the code:
+
+1. **Embedded Python database** (`relate-db` 1.6): one `Graph` class ([`tools/ontology/graph/graph.py`](tools/ontology/graph/graph.py)) owns `relate.connect(path, read_only=...)`: a single writer for validated atomic writes, short-lived read-only connections for everything else.
+2. **Cypher everywhere:** two-hop neighbourhood reads, gap detection, POC readiness, process order from `journey_step` + `FEEDS`, computed losses.
+3. **`NODE KEY` constraints** on node identity, so agents and tools refer to one stable UUID per thing.
+4. **Ontology stored in the graph** (`db.ontology.set` / `db.ontology.get` preview), so any agent opening a store can read its schema.
+5. **Vector index + graph traversal** (optional): local `BAAI/bge-m3` embeddings in a Relate `VECTOR INDEX` (`<client>/.search/`, git-ignored) seed graph traversals in `get_context(query=...)`.
+6. **MCP over the embedded store** ([`tools/mcp/`](tools/mcp/)): 10 tools (`get_schema`, `find_nodes`, `get_context`, `get_sources`, `inspect`, `add_node`, `add_value`, `link_node`, `update_node`, `get_sc_ontology`) with 64 KiB read budgets and cursors over read-only snapshots.
+
+---
+
+## Where the data lives
+
+- **Persistent Relate store:** [`examples/demo-en/graph/`](examples/demo-en/graph/): 57 nodes, 211 relationships, 6 problems (2 ready for a POC), 22 open discovery gaps, 0 quote failures. Case notes: [`examples/demo-en/README.md`](examples/demo-en/README.md).
+- **Readable copy for git review:** [`examples/demo-en/graph.yaml`](examples/demo-en/graph.yaml) (written by `offdesk export`, never read back).
+- **Offline views:** [`examples/demo-en/view/index.html`](examples/demo-en/view/index.html) (open in any browser, no server).
+- **Public-domain evidence:** BTS flight data in [`examples/demo-en/evidence/samples/`](examples/demo-en/evidence/samples/) (1,284 + 48 rows).
+- **Your own client:** `offdesk init ./my-company` creates `./my-company/graph/`; raw recordings and chats stay in the git-ignored `raw/`.
 
 ---
 
