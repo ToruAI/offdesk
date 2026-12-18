@@ -40,7 +40,8 @@
 /* tags over the message */
 .tags { display: flex; gap: 6px; overflow-x: auto; padding: 2px; margin: -2px; scrollbar-width: none; }
 .tags button { flex: none; max-width: 210px; padding: 4px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--primary); font: 600 12px var(--font); cursor: pointer; }
-.tags button:first-child { border-style: dashed; border-color: var(--line-strong); }
+.composer .tags button { background: var(--muted); border-color: transparent; color: var(--fg); font-weight: 500; }
+.composer .tags button::before { content: "▤"; margin-right: 5px; color: var(--soft-fg); }
 .tags button:hover { border-color: var(--primary); }
 
 /* library */

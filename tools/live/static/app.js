@@ -24,7 +24,7 @@ const I18N = {
     mainConv: 'Main conversation', topic: 'Rename', delConv: 'Delete conversation', clearConv: 'Clear conversation',
     confirmDelConv: 'Delete this conversation and its history?', confirmClearConv: 'Clear all messages in the main conversation?',
     clearTrans: 'Clear transcript', confirmClearTrans: 'Clear the live transcript and start fresh?',
-    stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel',
+    stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel', copy: 'Copy', copied: 'Copied', showMore: 'Show more', showLess: 'Show less', attach: 'Attach a source',
     convTitlePh: 'Conversation title (optional — auto-set from 1st message)',
     convDescPh: 'Short description / context (optional)',
     welcomeTitle: 'How can I help?',
@@ -96,7 +96,7 @@ const I18N = {
     mainConv: 'Rozmowa główna', topic: 'Zmień nazwę', delConv: 'Usuń rozmowę', clearConv: 'Wyczyść rozmowę',
     confirmDelConv: 'Usunąć tę rozmowę i jej historię?', confirmClearConv: 'Wyczyścić wszystkie wiadomości z rozmowy głównej?',
     clearTrans: 'Wyczyść transkrypcję', confirmClearTrans: 'Wyczyścić transkrypcję na żywo i zacząć od nowa?',
-    stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj',
+    stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj', copy: 'Kopiuj', copied: 'Skopiowano', showMore: 'Pokaż więcej', showLess: 'Zwiń', attach: 'Dołącz źródło',
     convTitlePh: 'Nazwa rozmowy (opcjonalnie — domyślnie z 1. wiadomości)',
     convDescPh: 'Krótki opis / kontekst rozmowy (opcjonalnie)',
     welcomeTitle: 'W czym pomóc?',
@@ -274,8 +274,7 @@ function applyLang() {
   $('welcomeTitle').textContent = L.welcomeTitle;
   $('welcomeSub').textContent = L.welcomeSub;
   $('msg').placeholder = L.msgPh;
-  $('stop').textContent = L.stop;
-  $('send').textContent = L.send;
+  for (const [id, k] of [['stop', 'stop'], ['send', 'send'], ['attachBtn', 'attach']]) { $(id).title = L[k]; $(id).setAttribute('aria-label', L[k]); }
   $('liveTitle').textContent = L.liveTitle;
   $('liveStripLbl').textContent = L.liveStrip;
   $('clearTranscript').title = L.clearTrans;
@@ -312,22 +311,30 @@ function applyLang() {
 
 // ---------- markdown ----------
 function inline(s) {
-  return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
+  // links: [text](https://…) and a bare https://… become short clickable links instead of a wall of address; never inside `code`
+  const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  const prose = (t) => esc(t).replace(/\[([^\]\n]+)\]\(((?:file|vscode):\/\/[^\s)]+)\)/g, '<span class="file-ref" title="$2">$1</span>') // a local file: its name, the path on hover (a browser will not open file:// from a page)
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g,
+    (m, text, url, pre, bare) => (url ? link(url, text) : `${pre}${link(bare, bare.replace(/^https?:\/\/(www\.)?/, '').replace(/^([^/]+)\/.{24,}$/, '$1/…'))}`))
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
+  return String(s).split(/(`[^`]+`)/).map((part, n) => (n % 2 ? `<code>${esc(part.slice(1, -1))}</code>` : prose(part))).join('');
 }
 function md(src) {
-  const lines = String(src || '').split('\n'), out = [], block = /^(```|#{1,4} |\s*[-*] |\s*\d+[.)] |\|)/;
+  const lines = String(src || '').split('\n'), out = [], block = /^(```|#{1,4} |\s*[-*] |\s*\d+[.)] |\||\s*(?:-{3,}|\*{3,}|_{3,})\s*$)/;
   let i = 0;
   while (i < lines.length) {
     const l = lines[i];
     if (l.startsWith('```')) {
       const buf = []; i += 1; while (i < lines.length && !lines[i].startsWith('```')) buf.push(lines[i++]); i += 1;
-      out.push(`<pre>${esc(buf.join('\n'))}</pre>`);
+      const L = T(), long = buf.length > 12; // a long block starts folded, like a pasted one in Claude
+      out.push(`<div class="code${long ? ' long' : ''}"><button type="button" class="code-copy">${esc(L.copy)}</button><pre>${esc(buf.join('\n'))}</pre>${long ? `<button type="button" class="code-more">${esc(L.showMore)}</button>` : ''}</div>`);
     } else if (/^\s*[-*] /.test(l)) {
       const items = []; while (i < lines.length && /^\s*[-*] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*[-*] /, ''))}</li>`);
       out.push(`<ul>${items.join('')}</ul>`);
     } else if (/^\s*\d+[.)] /.test(l)) {
+      const first = parseInt(l, 10) || 1; // "3." after a bullet list goes on from 3, not from 1
       const items = []; while (i < lines.length && /^\s*\d+[.)] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*\d+[.)] /, ''))}</li>`);
-      out.push(`<ol>${items.join('')}</ol>`);
+      out.push(`<ol${first > 1 ? ` start="${first}"` : ''}>${items.join('')}</ol>`);
     } else if (/^#{1,4} /.test(l)) { out.push(`<h4>${inline(l.replace(/^#+ /, ''))}</h4>`); i += 1;
     } else if (l.startsWith('|')) {
       const rows = []; while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
@@ -345,6 +352,7 @@ function md(src) {
         const trs = body.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('');
         out.push(`<div class="md-table-wrap"><table class="md-table"><tbody>${trs}</tbody></table></div>`);
       }
+    } else if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { out.push('<hr>'); i += 1;
     } else if (!l.trim()) { i += 1; } else {
       const para = []; while (i < lines.length && lines[i].trim() && !block.test(lines[i])) para.push(inline(lines[i++]));
       out.push(`<p>${para.join('<br>')}</p>`);
@@ -674,7 +682,8 @@ function setDraft(scope, text) {
   if (text) drafts[scope] = text; else delete drafts[scope];
   store.set('fde-drafts', drafts);
 }
-function saveDraft() { setDraft(S.conv, $('msg').value); }
+function growMsg() { const t = $('msg'); t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight + 2, 220)}px`; } // the box grows with the text, like Claude's
+function saveDraft() { setDraft(S.conv, $('msg').value); growMsg(); }
 $('msg').addEventListener('input', saveDraft);
 
 async function switchConversation(id) {
@@ -682,7 +691,7 @@ async function switchConversation(id) {
   if (id !== S.conv) {
     saveDraft(); places.set(S.conv, chatPlace());
     S.conv = id; store.set('fde-active-conv', id);
-    $('msg').value = drafts[id] || '';
+    $('msg').value = drafts[id] || ''; growMsg();
     chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove()); // never the old thread under the new name
     pending = null; setBusy(outbox.has(id)); syncWelcome();
   }
@@ -1119,6 +1128,7 @@ function agentMsg(entry, keepOpen = false) {
   const parts = entry.parts || [{ text: entry.text }, ...(entry.cards || []).map((card) => ({ card }))];
   const hasTrace = (entry.steps && entry.steps.length) || entry.thinking;
   let last = null, tracePlaced = false;
+  const said = parts.filter((p) => !p.card && p.text).map((p) => p.text).join('\n\n').trim();
   for (const p of parts) {
     if (p.card) { if (S.cards.has(p.card)) { add(cardEl(S.cards.get(p.card))); last = null; } }
     else {
@@ -1135,8 +1145,26 @@ function agentMsg(entry, keepOpen = false) {
   if (hasTrace && !tracePlaced) last.prepend(buildThinkEl({ live: false, steps: entry.steps || [], thinking: entry.thinking || '', seconds: entry.seconds, open: keepOpen }));
   if (entry.error) last.appendChild(el('err', esc(entry.error)));
   const bits = [hhmm(entry.at), entry.model && entry.model !== 'default' ? entry.model : entry.backend || '', entry.cost != null ? T().costLabel(entry.cost) : ''].filter(Boolean);
-  if (bits.length && (entry.cost != null || entry.backend === 'agy')) last.appendChild(el('foot', esc(bits.join(' · '))));
+  if (bits.length && (entry.cost != null || entry.backend === 'agy')) {
+    const foot = last.appendChild(el('foot', `<span>${esc(bits.join(' · '))}</span>`));
+    if (said) { const b = foot.appendChild(document.createElement('button')); b.type = 'button'; b.className = 'msg-copy'; b.textContent = T().copy; b.copyText = said; }
+  }
 }
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    const t = Object.assign(document.createElement('textarea'), { value: text }); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok;
+  }
+}
+document.addEventListener('click', async (e) => { // copy and unfold in any agent answer, main chat or a side thread
+  const b = e.target.closest('.code-copy, .msg-copy, .code-more'); if (!b) return;
+  const L = T();
+  if (b.classList.contains('code-more')) { const open = b.closest('.code').classList.toggle('open'); b.textContent = open ? L.showLess : L.showMore; return; }
+  const text = b.copyText ?? b.closest('.code').querySelector('pre').textContent;
+  if (!(await copyText(text))) return;
+  b.textContent = L.copied; b.classList.add('done');
+  clearTimeout(b.reset); b.reset = setTimeout(() => { b.textContent = L.copy; b.classList.remove('done'); }, 1600);
+});
 function cardEl(c) { const d = el(`card ${c.kind}`, ''); d.dataset.id = c.id; fillCard(d, c); return d; }
 function fillCard(d, c) {
   const L = T(), meta = [c.rule, c.t].filter(Boolean).join(' · ') || (L.cardKind[c.kind] || c.kind);
@@ -1185,7 +1213,7 @@ function updatePendingThink() {
     stBox.hidden = !pending.steps.length;
   }
 }
-function setBusy(b) { S.busy = b; $('send').disabled = b; $('stop').hidden = !b; $('hint').textContent = b ? T().hintBusy : T().hintIdle; }
+function setBusy(b) { S.busy = b; $('send').disabled = b; $('send').hidden = b; $('stop').hidden = !b; $('hint').textContent = b ? T().hintBusy : ''; }
 const outbox = new Map(); // scope -> the message on its way; one thread sends one message at a time
 /** Everything one message carries, read once at the click. Nothing that happens later on the screen can change it. */
 function compose(text) {
@@ -1549,7 +1577,7 @@ async function load() {
   renderSetup(st.setup || []);
   const first = !S.loaded, place = first ? null : chatPlace(); // a lost connection that came back must not move the reader
   S.loaded = true;
-  if (first && drafts[S.conv] && !$('msg').value) $('msg').value = drafts[S.conv];
+  if (first && drafts[S.conv] && !$('msg').value) { $('msg').value = drafts[S.conv]; growMsg(); }
   if (S.conv !== 'main') { places.set(S.conv, place); await switchConversation(S.conv); } else renderMainChat(st.chat || [], st.busy, place);
   if (first || st.transcript.stamp !== S.transcriptStamp || $('lines').querySelectorAll('.line:not(.partial)').length !== st.transcript.spans.length) {
     const box = $('lines'), at = !first && st.transcript.stamp === S.transcriptStamp && !atTail(box) ? box.scrollTop : null, clock = $('clock').textContent;

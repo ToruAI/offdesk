@@ -1,13 +1,13 @@
 /* Model choice: the picker by the message box and the Models page (ux-models.js). */
 .model-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; }
-.model-pill { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
-  border-radius: 999px; padding: 4px 11px 4px 8px; font: 600 12.5px var(--font); cursor: pointer; white-space: nowrap; }
-.model-pill:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.model-pill { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted-fg);
+  border-radius: 8px; padding: 5px 7px; font: 500 12.5px var(--font); cursor: pointer; white-space: nowrap; }
+.model-pill:hover, .model-pill[aria-expanded="true"] { background: var(--muted); color: var(--fg); }
 .model-pill .caret { color: var(--soft-fg); font-size: 10px; }
-.tool-mark { width: 12px; height: 12px; border-radius: 3.5px; display: inline-block; flex: none; }
+.tool-mark { width: 10px; height: 10px; border-radius: 3.5px; display: inline-block; flex: none; }
 .tool-mark.claude { background: #d97757; }
 .tool-mark.agy { background: conic-gradient(#4285f4, #34a853, #fbbc05, #ea4335, #4285f4); }
-.effort-seg select { border: 1px solid transparent; background: transparent; color: var(--soft-fg); font: 500 12px var(--font); border-radius: 8px; padding: 3px 4px; cursor: pointer; }
+.effort-seg select { field-sizing: content; border: 1px solid transparent; background: transparent; color: var(--soft-fg); font: 500 12px var(--font); border-radius: 8px; padding: 3px 4px; cursor: pointer; }
 .effort-seg select:hover { border-color: var(--line); color: var(--fg); }
 
 .model-pop { position: absolute; right: 0; bottom: calc(100% + 8px); width: 360px; max-height: 420px; overflow: auto; z-index: 30;

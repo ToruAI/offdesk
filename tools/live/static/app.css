@@ -178,16 +178,30 @@ body.nav-collapsed .side-divider { width: 28px; }
 .chat .msg.agent { padding-left: 0; }
 .msg.agent .text p { margin: 0 0 9px; }.msg.agent .text p:last-child { margin-bottom: 0; }
 .msg.agent .text ul, .msg.agent .text ol { margin: 4px 0 9px; padding-left: 20px; }
-.msg.agent .text pre { background: var(--muted); padding: 10px 12px; border-radius: 8px; overflow-x: auto; font: 12.5px var(--mono); }
+.msg.agent .text .code { position: relative; margin: 8px 0 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); overflow: hidden; }
+.msg.agent .text pre { margin: 0; padding: 12px 76px 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.55 var(--mono); }
+.msg.agent .text .code.long:not(.open) pre { max-height: calc(12 * 1.55em); overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.code-copy { position: absolute; top: 6px; right: 6px; z-index: 1; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--soft-fg); font: 600 11.5px var(--font); padding: 3px 9px; cursor: pointer; opacity: .85; }
+.code:hover .code-copy, .code-copy:focus-visible { opacity: 1; }
+.code-copy:hover, .msg-copy:hover { color: var(--fg); }
+.code-copy.done, .msg-copy.done { color: var(--ok); }
+.code-more { display: block; width: 100%; border: 0; border-top: 1px solid var(--line); background: var(--panel); color: var(--primary); font: 600 12px var(--font); padding: 7px; cursor: pointer; text-align: left; padding-left: 14px; }
+.msg.agent .text a { color: var(--primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--primary) 35%, transparent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.msg.agent .text a:hover { text-decoration-color: currentColor; }
+.file-ref { font: 12.5px var(--mono); background: var(--muted); padding: 1px 5px; border-radius: 5px; cursor: help; }
 .msg.agent .text .md-table-wrap { margin: 8px 0 11px; border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; background: var(--panel-2); }
 .msg.agent .text .md-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.48; }
 .msg.agent .text .md-table th, .msg.agent .text .md-table td { padding: 8px 11px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
 .msg.agent .text .md-table th { font-weight: 600; font-size: 12px; color: var(--soft-fg); background: var(--muted); }
 .msg.agent .text .md-table td:first-child { font-weight: 500; color: var(--fg); white-space: nowrap; }
 .msg.agent .text .md-table tbody tr:last-child td { border-bottom: 0; }
+.msg.agent .text hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .msg.agent .text h4 { margin: 10px 0 4px; font-size: 14.5px; }
 .msg .err { color: var(--rec); font-size: 13px; }
-.msg .foot { font-size: 11.5px; color: var(--soft-fg); }
+.msg .foot { font-size: 11.5px; color: var(--soft-fg); display: flex; align-items: center; gap: 10px; }
+.msg-copy { border: 0; background: none; padding: 1px 4px; margin-left: -4px; border-radius: 5px; color: var(--soft-fg); font: 600 11.5px var(--font); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.msg:hover .msg-copy, .msg-copy:focus-visible, .msg-copy.done { opacity: 1; }
+@media (hover: none) { .msg-copy { opacity: 1; } }
 .sys { align-self: center; font-size: 12px; color: var(--soft-fg); background: var(--muted); padding: 3px 11px; border-radius: 999px; }
 
 /* empty-chat centered AI prompt starters */
@@ -292,10 +306,25 @@ body.nav-collapsed .side-divider { width: 28px; }
 .card .state { font: 600 11.5px var(--font); color: var(--ok); display: inline-flex; align-items: center; gap: 6px; }
 
 /* composer */
-.composer { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; background: var(--panel-2); }
-.composer textarea { width: 100%; resize: none; min-height: 48px; max-height: 170px; border: 1px solid var(--line-strong); border-radius: 9px; padding: 9px 12px; background: var(--panel); color: var(--fg); font: 14.5px/1.45 var(--font); }
-.composer-row { display: flex; align-items: center; gap: 7px; }
-.composer-row .hint { flex: 1; font-size: 12px; color: var(--soft-fg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* one box like Claude's: what is attached, the text, then + · model · send, all inside */
+.composer { padding: 6px 16px 14px; background: var(--panel); }
+.composer-box { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line-strong); border-radius: 18px;
+  background: var(--panel); padding: 8px 8px 7px; box-shadow: 0 1px 2px rgba(30, 24, 70, .04), 0 6px 22px rgba(30, 24, 70, .06); transition: border-color .14s, box-shadow .14s; }
+.composer-box:focus-within { border-color: color-mix(in srgb, var(--primary) 45%, var(--line-strong)); box-shadow: 0 0 0 3px var(--accent-bg), 0 6px 22px rgba(30, 24, 70, .06); }
+.composer .tags:empty { display: none; }
+.composer .tags { padding: 2px 4px 4px; }
+.composer textarea { width: 100%; resize: none; min-height: 30px; max-height: 220px; border: 0; outline: 0; padding: 6px 8px 4px; background: transparent; color: var(--fg); font: 15px/1.5 var(--font); }
+.composer textarea:focus-visible { outline: 0; }
+.composer-row { display: flex; align-items: center; gap: 4px; min-height: 32px; }
+.composer-row .hint { flex: 1; font-size: 12px; color: var(--soft-fg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; }
+.attach-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--soft-fg); cursor: pointer; flex: none; }
+.attach-btn:hover { background: var(--muted); color: var(--fg); }
+.round-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 10px; cursor: pointer; flex: none; margin-left: 4px; }
+.round-btn.send { background: var(--primary); color: var(--on-primary); }
+.round-btn.send:hover { background: var(--primary-hover); }
+.composer-box:has(textarea:placeholder-shown) .round-btn.send { background: var(--muted); color: var(--soft-fg); }
+.round-btn.stop { background: var(--fg); color: var(--panel); }
+:is(.attach-btn, .round-btn):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .agent-badge { font: 600 11.5px var(--mono); color: var(--primary); background: var(--accent-bg); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
 
 /* right panel: transcript + recording deck */

@@ -144,18 +144,21 @@
       <div id="agentPanes"></div>
 
       <form class="composer" id="form">
+        <div class="composer-box">
         <div class="tags" id="tags"></div>
         <label for="msg" class="sr-only">Message to agent</label>
-        <textarea id="msg" rows="2" autocomplete="off"></textarea>
+        <textarea id="msg" rows="1" autocomplete="off"></textarea>
         <div class="composer-row">
-          <span class="hint" id="hint"></span>
+          <button type="button" class="attach-btn" id="attachBtn" data-ux="library" data-a=""><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="hint" id="hint" aria-live="polite"></span>
           <span class="model-pick" id="modelPick" hidden>
             <button type="button" class="model-pill" id="modelPill" aria-haspopup="listbox" aria-expanded="false"></button>
             <span class="effort-seg" id="effortSeg" role="group"></span>
             <div class="model-pop" id="modelPop" role="listbox" hidden></div>
           </span>
-          <button class="btn" id="stop" type="button" hidden>Stop</button>
-          <button class="btn primary" id="send" type="submit">Send</button>
+          <button class="round-btn stop" id="stop" type="button" hidden><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2.5" fill="currentColor"/></svg></button>
+          <button class="round-btn send" id="send" type="submit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+        </div>
         </div>
       </form>
     </section>
