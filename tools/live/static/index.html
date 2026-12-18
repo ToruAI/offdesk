@@ -242,16 +242,9 @@
           <label class="chk"><span data-i18n="setTransSize">Size of the transcript text</span> <select id="setTransSize"><option value="13.5"></option><option value="16"></option><option value="19"></option></select></label>
         </div>
         <div class="set-row">
-          <label for="setAgent" id="setAgentLbl">Agent CLI backend</label>
-          <select id="setAgent"></select>
-        </div>
-        <div class="set-row">
-          <label for="setModel" id="setModelLbl">Model override (optional)</label>
-          <input id="setModel" type="text" placeholder="default">
-        </div>
-        <div class="set-row">
-          <label for="setAnalysisModel" id="setModelsLbl">Models: questions / spotting / web checks</label>
-          <div class="set-models"><input id="setAnalysisModel" type="text"><input id="setSpotModel" type="text" aria-labelledby="setModelsLbl"><input id="setResearchModel" type="text" aria-labelledby="setModelsLbl"></div>
+          <label id="setAgentLbl">Agent</label>
+          <div class="seg set-agent" id="setAgentSeg" role="group" aria-labelledby="setAgentLbl"></div>
+          <small class="muted" id="setAgentHint"></small>
         </div>
         <div class="set-row">
           <label id="setAnalysisLbl">Live transcript analysis</label>
@@ -261,7 +254,7 @@
             <span id="setMinLbl">min</span>
           </div>
         </div>
-        <div class="set-row">
+        <div class="set-row" id="anthropicRow">
           <label for="setAnthropicKey" id="setAnthropicLbl">Anthropic API key (Claude Code) <span class="key-pill" id="anthropicKeyStatus"></span></label>
           <input id="setAnthropicKey" type="password" autocomplete="new-password" placeholder="sk-ant-… (optional if signed into claude)">
         </div>

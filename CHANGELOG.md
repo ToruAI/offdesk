@@ -4,6 +4,10 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Changed
+
+- Settings have one **Agent** choice instead of a backend list, a free-text model field and three more model fields: Claude Opus (default), Claude Fable, or Antigravity when it is installed. Chat, live questions, spotting and web checks all run on the chosen Claude model; before, spotting ran on Haiku and questions and web checks on Sonnet. The composer badge names the agent ("Claude Opus") instead of the command. The Anthropic key field shows only when Claude Code is not signed in or a key is already saved.
+
 ### Fixed
 
 - The ToruAI logo on the live screen shows again: 0.3.0 left `assets/toruai-logo.svg` out of the Python package.

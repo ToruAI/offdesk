@@ -172,11 +172,8 @@ Files, all in `raw/analysis/` (not in git): `<recording>/response.json`, `draft.
 - `FDE_SCRIBE_MODEL` — transcription model of the analysis (default `scribe_v3`).
 - `ELEVENLABS_API_KEY` — or a line `ELEVENLABS_API_KEY=...` in `~/.claude/.env`. Read by the server only; never printed, logged or sent to the page.
 - `FDE_LIVE_AGENT` — preferred CLI backend: `claude` or `agy` (default: `claude` if installed, else `agy`). Can also be passed via `--agent` or switched in the UI when both are installed.
-- `FDE_LIVE_MODEL` — model for `claude` chat (default: the FDE's Claude Code default).
-- `FDE_LIVE_AGY_MODEL` — model for `agy` chat/analysis (optional).
-- `FDE_LIVE_ANALYSIS_MODEL` — model for `claude` live analysis and for keeping the goal (default `sonnet`).
-- `FDE_LIVE_SPOT_MODEL` — model that picks what to check (default `haiku`).
-- `FDE_LIVE_RESEARCH_MODEL` — model that checks one phrase on the web and judges the fact (default `sonnet`). All three can be changed in Settings.
+- The Claude model is one choice in Settings, **Claude Opus** (default) or **Claude Fable**: chat, live questions, spotting and web checks all run on it. To run one task on another model, set its variable: `FDE_LIVE_MODEL` (chat and meeting proposals), `FDE_LIVE_ANALYSIS_MODEL` (live questions and the goal), `FDE_LIVE_SPOT_MODEL` (what to check), `FDE_LIVE_RESEARCH_MODEL` (web checks). A variable wins over the choice on the screen.
+- `FDE_LIVE_AGY_MODEL` — model for `agy` chat/analysis (optional). Spotting and web checks always run on Claude Code.
 - `FDE_LIVE_RESEARCH_BUDGET` — daily USD limit of automatic checks (default `2`).
 
-In `offdesk serve` the variables hold for the whole server; what is changed on the screen (models, the web switch, the goal), the daily cost and the limit are separate for each client.
+In `offdesk serve` the variables hold for the whole server; what is changed on the screen (the agent, the web switch, the goal), the daily cost and the limit are separate for each client.

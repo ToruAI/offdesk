@@ -121,7 +121,7 @@ class Proposer:
                                                 evidence=guide['evidence-and-value'], questions=guide['questions'])]
         if app.supports('--permission-prompts'):
             cmd += ['--permission-prompts', 'none']
-        model = getattr(app, 'model_override', '') or os.environ.get('FDE_LIVE_MODEL', '')
+        model = app.claude_model_for('chat') if hasattr(app, 'claude_model_for') else os.environ.get('FDE_LIVE_MODEL', '')
         return cmd + (['--model', model] if model else [])
 
     def prompt(self, source):

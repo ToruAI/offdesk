@@ -16,7 +16,6 @@ export const COPILOT_I18N = {
     factState: { queued: 'waiting', running: 'checking…', none: 'not found', timeout: 'ran out of time', error: 'failed', stopped: 'stopped' },
     factHide: 'Move to the list', factShow: 'Show above', factMissed: (t) => `Not found on the web: ${t}`,
     checkStarted: (t) => `Checking in the background: ${t}`, checkNotWeb: 'The agent is still answering. Send this again in a moment.',
-    setModels: 'Models: questions / spotting / web checks',
   },
   pl: {
     goalLbl: 'Cel', goalPh: 'Co chcesz wynieść z tej rozmowy? Pod to idą pytania i sprawdzanie w internecie.',
@@ -32,7 +31,6 @@ export const COPILOT_I18N = {
     factState: { queued: 'czeka', running: 'sprawdzam…', none: 'nie znalazłem', timeout: 'zabrakło czasu', error: 'błąd', stopped: 'przerwane' },
     factHide: 'Przenieś na listę', factShow: 'Pokaż wyżej', factMissed: (t) => `Nie znalazłem w internecie: ${t}`,
     checkStarted: (t) => `Sprawdzam w tle: ${t}`, checkNotWeb: 'Agent jeszcze odpowiada. Wyślij to za chwilę jeszcze raz.',
-    setModels: 'Modele: pytania / wyłapywanie / sprawdzanie',
   },
 };
 
@@ -165,10 +163,5 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
       return !!r.terms?.length;
     },
     isCheck: (text) => research.enabled && !research.unavailable && /^\s*(sprawd[zź](cie|my)?|zweryfikuj|check|verify|look up)[\s:,–-]/i.test(text),
-    fillSettings(st) {
-      $('setModelsLbl').textContent = T().setModels;
-      for (const [id, key] of [['setAnalysisModel', 'analysis_model'], ['setSpotModel', 'spot_model'], ['setResearchModel', 'research_model']]) $(id).value = st[key] || '';
-    },
-    settings: () => ({ analysis_model: $('setAnalysisModel').value.trim(), spot_model: $('setSpotModel').value.trim(), research_model: $('setResearchModel').value.trim() }),
   };
 }

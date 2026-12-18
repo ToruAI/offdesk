@@ -376,6 +376,8 @@ body.live-hidden .live-strip { display: flex; }
 .seg { display: inline-grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line-strong); border-radius: 9px; overflow: hidden; width: 220px; }
 .seg button { border: 0; background: var(--bg); color: var(--muted-fg); padding: 6px 12px; font: 600 13px var(--font); cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+.seg.set-agent { width: auto; max-width: 100%; }
+.seg.set-agent button + button { border-left: 1px solid var(--line-strong); }
 .key-pill { font: 600 11px var(--font); padding: 1px 7px; border-radius: 999px; background: var(--muted); color: var(--soft-fg); }
 .key-pill.ok { background: var(--ok-bg); color: var(--ok); }
 .folder-val { display: block; padding: 7px 10px; overflow-wrap: anywhere; font-size: 12px; }

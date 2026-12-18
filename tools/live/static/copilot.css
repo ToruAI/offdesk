@@ -50,4 +50,3 @@
 .card.earlier { padding: 5px 12px; background: transparent; opacity: .7; }
 .card.earlier .why { display: none; }
 .card.earlier .q { font-size: 13px; font-weight: 400; }
-.set-models { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

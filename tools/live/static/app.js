@@ -51,7 +51,7 @@ const I18N = {
     newTabP: 'Ask the agent in chat what you want to see. It generates a self-contained tab from the client Relate graph in <code>view/tabs/</code>. Every number cites its quote and basis.',
     newTabSugg: ['Show the order path', 'Compare the top 3 problems', 'Show who decides on what', 'Show what we still do not know'],
     palPh: 'Jump to… conversation, map, view', palFoot: '↑↓ navigate · Enter open · Esc close', palNone: 'No matches',
-    setLang: 'Interface language', setAgent: 'Agent CLI backend', setModel: 'Model override (optional)', setModelPh: 'default',
+    setLang: 'Interface language', setAgent: 'Agent', agentHint: 'Chat, live questions, spotting and web checks all run on this one.', agentHintAgy: (m) => `Chat runs in Antigravity. Live questions, spotting and web checks need Claude Code and run on Claude ${m}.`,
     confirmStopRec: 'Stop active recording?',
     setAnalysis: 'Live transcript analysis', setAuto: 'auto every', setMin: 'min',
     setAnthropicKey: 'Anthropic API key (Claude Code)', setAnthropicKeyPh: 'sk-ant-… (optional if signed into claude)',
@@ -123,7 +123,7 @@ const I18N = {
     newTabP: 'Napisz w czacie, co chcesz zobaczyć. Agent wygeneruje zakładkę z danych w grafie Relate (<code>view/tabs/</code>). Każda liczba ma cytat i źródło.',
     newTabSugg: ['Pokaż ścieżkę zamówienia', 'Porównaj trzy największe problemy', 'Pokaż, kto decyduje o czym', 'Pokaż, czego jeszcze nie wiemy'],
     palPh: 'Przejdź do… rozmowa, mapa, widok', palFoot: '↑↓ wybór · Enter otwiera · Esc zamyka', palNone: 'Nic nie pasuje',
-    setLang: 'Język interfejsu', setAgent: 'Backend agenta CLI', setModel: 'Nadpisanie modelu (opcjonalnie)', setModelPh: 'domyślny',
+    setLang: 'Język interfejsu', setAgent: 'Agent', agentHint: 'Na nim działa wszystko: czat, pytania na żywo, wychwytywanie i sprawdzanie w sieci.', agentHintAgy: (m) => `Czat idzie przez Antigravity. Pytania na żywo, wychwytywanie i sprawdzanie w sieci wymagają Claude Code i idą na Claude ${m}.`,
     confirmStopRec: 'Zatrzymać aktywne nagrywanie?',
     setAnalysis: 'Analiza transkrypcji na żywo', setAuto: 'automatycznie co', setMin: 'min',
     setAnthropicKey: 'Klucz API Anthropic (Claude Code)', setAnthropicKeyPh: 'sk-ant-… (opcjonalnie, jeśli zalogowany w claude)',
@@ -287,8 +287,6 @@ function applyLang() {
   $('setTitle').textContent = L.settings;
   $('setLangLbl').textContent = L.setLang;
   $('setAgentLbl').textContent = L.setAgent;
-  $('setModelLbl').textContent = L.setModel;
-  $('setModel').placeholder = L.setModelPh;
   $('setAnalysisLbl').textContent = L.setAnalysis;
   $('setAutoLbl').textContent = L.setAuto;
   $('setMinLbl').textContent = L.setMin;
@@ -719,20 +717,52 @@ function syncSettingsUi(st) {
   $('interval').value = String(st.analysis_interval || 3);
   const badge = $('agentBadge');
   badge.hidden = !S.agentBackends.length;
-  badge.textContent = `${S.agentBackend} -p`;
+  badge.textContent = agentLabel(S.agentBackend, st.claude_model);
   if (!S.sttOk) { $('sttStatus').textContent = T().sttNoKey; $('sttStatus').className = 'bad'; }
   else if ($('sttStatus').className === 'bad') { $('sttStatus').textContent = T().sttReady; $('sttStatus').className = ''; }
   applyLang();
 }
+const MODEL_NAMES = { opus: 'Opus', fable: 'Fable' };
+const agentLabel = (backend, model) => backend === 'agy' ? 'Antigravity' : `Claude ${MODEL_NAMES[model] || model || ''}`.trim();
+let agentPick = { backend: 'claude', model: 'opus' };
+function agentChoices(st) {
+  const backends = st.agent_backends?.length ? st.agent_backends : ['claude'];
+  const out = [];
+  if (backends.includes('claude')) for (const m of st.claude_models || ['opus', 'fable']) out.push({ backend: 'claude', model: m });
+  if (backends.includes('agy')) out.push({ backend: 'agy', model: '' });
+  return out;
+}
+function fillAgent(st) {
+  const model = st.claude_model || 'opus';
+  agentPick = { backend: st.agent_backend || 'claude', model };
+  const seg = $('setAgentSeg'), choices = agentChoices(st);
+  seg.style.gridTemplateColumns = `repeat(${choices.length}, 1fr)`;
+  seg.replaceChildren(...choices.map((c) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.backend = c.backend; b.dataset.model = c.model;
+    b.textContent = agentLabel(c.backend, c.model);
+    return b;
+  }));
+  markAgent();
+}
+function markAgent() {
+  for (const b of $('setAgentSeg').querySelectorAll('button')) {
+    const on = b.dataset.backend === agentPick.backend && (b.dataset.backend === 'agy' || b.dataset.model === agentPick.model);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  $('setAgentHint').textContent = agentPick.backend === 'agy' ? T().agentHintAgy(MODEL_NAMES[agentPick.model] || agentPick.model) : T().agentHint;
+}
+$('setAgentSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-backend]'); if (!b) return;
+  agentPick = { backend: b.dataset.backend, model: b.dataset.model || agentPick.model };
+  markAgent();
+});
 function openSettings() {
   const st = S.settings || { language: S.lang, analysis_auto: true, analysis_interval: 3, agent_backend: S.agentBackend, agent_backends: S.agentBackends, model: '', has_elevenlabs_key: S.sttOk, client_folder: '' };
   modalLang = st.language || S.lang;
   $('setLangSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === modalLang)));
-  const backends = st.agent_backends?.length ? st.agent_backends : ['claude'];
-  $('setAgent').innerHTML = backends.map((b) => `<option value="${esc(b)}">${b === 'agy' ? 'agy -p (Antigravity)' : 'claude -p (Claude Code)'}</option>`).join('');
-  $('setAgent').value = st.agent_backend || backends[0];
-  $('setModel').value = st.model || '';
-  copilot.fillSettings(st);
+  fillAgent(st);
+  $('anthropicRow').hidden = !st.has_anthropic_key && !(S.setup || []).some((r) => r.id === 'claude-login');
   $('auto').checked = !!st.analysis_auto;
   $('interval').value = String(st.analysis_interval || 3);
   $('setAnthropicKey').value = '';
@@ -766,11 +796,10 @@ $('settingsForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const payload = {
     language: modalLang,
-    agent_backend: $('setAgent').value,
-    model: $('setModel').value.trim(),
+    agent_backend: agentPick.backend,
+    claude_model: agentPick.model,
     analysis_auto: $('auto').checked,
     analysis_interval: Number($('interval').value),
-    ...copilot.settings(),
   };
   const akey = $('setAnthropicKey').value.trim();
   if (akey) payload.anthropic_key = akey;
@@ -1526,6 +1555,7 @@ setInterval(() => {
 }, 10000);
 
 function renderSetup(all) {
+  S.setup = all;
   const list = all.filter((r) => r.level === 'error'), box = $('setup');
   box.replaceChildren(); box.hidden = !list.length;
   if (!list.length) return;

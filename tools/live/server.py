@@ -55,6 +55,10 @@ CARD_STATES = {'open', 'asked', 'later', 'skipped', 'earlier'}
 SCOPE_RE = re.compile(r'^(main|map|tab-[a-z0-9][a-z0-9-]{0,60}|conv-[a-z0-9][a-z0-9-]{0,60})$')
 MAP_LOCK = threading.Lock()  # two requests for an old map must not write the file at once
 AGENT_BACKENDS = ('auto', 'claude', 'agy')
+CLAUDE_MODELS = ('opus', 'fable')  # one choice for chat, questions, spotting and web checks
+DEFAULT_CLAUDE_MODEL = 'opus'
+MODEL_ENV = {'chat': 'FDE_LIVE_MODEL', 'analysis': 'FDE_LIVE_ANALYSIS_MODEL',
+             'spot': 'FDE_LIVE_SPOT_MODEL', 'research': 'FDE_LIVE_RESEARCH_MODEL'}
 
 
 def is_chat_scope(scope):
@@ -267,10 +271,9 @@ class Live:
                 pass
         pref = (agent if agent != 'auto' else '') or os.environ.get('FDE_LIVE_AGENT', '').strip().lower() or 'auto'
         self.agent_backend = self._resolve_backend(pref)
-        self.model_override = ''
+        self.claude_model = DEFAULT_CLAUDE_MODEL
         self.analysis_auto = True
         self.analysis_interval = 3
-        self.analysis_model = os.environ.get('FDE_LIVE_ANALYSIS_MODEL', 'sonnet')
         self._copilot = Copilot(self)
         self._load_persisted_settings(explicit_agent=agent != 'auto')
         self.setup = []  # failed setup checks (tools/doctor.py), shown as a banner on the page
@@ -295,8 +298,8 @@ class Live:
             self.analysis_auto = d['analysis_auto']
         if d.get('analysis_interval') in (2, 3, 5, 10):
             self.analysis_interval = int(d['analysis_interval'])
-        if isinstance(d.get('model'), str):
-            self.model_override = d['model'].strip()[:80]
+        if d.get('claude_model') in CLAUDE_MODELS:
+            self.claude_model = d['claude_model']
         self.copilot.apply_settings(d)
         if not explicit_agent and d.get('agent_backend') in ('claude', 'agy') and getattr(self, d['agent_backend'], None):
             self.agent_backend = d['agent_backend']
@@ -328,7 +331,8 @@ class Live:
             'analysis_interval': int(getattr(self, 'analysis_interval', 3)),
             'agent_backend': self.active_backend(),
             'agent_backends': self.available_backends(),
-            'model': getattr(self, 'model_override', ''),
+            'claude_model': self.claude_model_for(None),
+            'claude_models': list(CLAUDE_MODELS),
             **self.copilot.settings(),
             'has_anthropic_key': bool(load_env_key('ANTHROPIC_API_KEY')),
             'has_elevenlabs_key': bool(load_key()),
@@ -356,8 +360,11 @@ class Live:
                 if iv not in (2, 3, 5, 10):
                     raise ValueError('Analysis interval must be 2, 3, 5, or 10.')
                 self.analysis_interval = iv
-            if 'model' in patch:
-                self.model_override = str(patch['model'] or '').strip()[:80]
+            if patch.get('claude_model'):
+                m = str(patch['claude_model']).strip().lower()
+                if m not in CLAUDE_MODELS:
+                    raise ValueError(f'Unknown Claude model (allowed: {", ".join(CLAUDE_MODELS)}).')
+                self.claude_model = m
             if 'agent_backend' in patch and patch['agent_backend']:
                 b = str(patch['agent_backend']).strip().lower()
                 if b not in ('claude', 'agy'):
@@ -377,7 +384,7 @@ class Live:
                 'analysis_auto': self.analysis_auto,
                 'analysis_interval': self.analysis_interval,
                 'agent_backend': self.active_backend(),
-                'model': self.model_override,
+                'claude_model': self.claude_model_for(None),
                 **self.copilot.settings(),
             }
             if hasattr(self, 'live'):
@@ -406,6 +413,12 @@ class Live:
         if getattr(self, 'agy', None):
             return 'agy'
         return pref if pref in ('claude', 'agy') else 'claude'
+
+    def claude_model_for(self, role):
+        """The Claude model a task runs on: the one chosen in settings, unless FDE_LIVE_<ROLE>_MODEL overrides it."""
+        env = os.environ.get(MODEL_ENV.get(role, ''), '').strip() if role else ''
+        chosen = getattr(self, 'claude_model', '')
+        return env or (chosen if chosen in CLAUDE_MODELS else DEFAULT_CLAUDE_MODEL)
 
     def active_backend(self):
         b = getattr(self, 'agent_backend', None)
@@ -1080,9 +1093,7 @@ class Live:
                '--permission-mode', mode, '--allowedTools', *tools, '--disallowedTools', *DENIED_TOOLS, *deny,
                '--mcp-config', json.dumps(mcp_config),
                '--append-system-prompt', prompt]
-        model = getattr(self, 'model_override', '') or os.environ.get('FDE_LIVE_MODEL', '')
-        if model:
-            cmd += ['--model', model]
+        cmd += ['--model', self.claude_model_for('chat')]
         if self.supports('--include-partial-messages'):
             cmd.append('--include-partial-messages')
         if self.supports('--permission-prompts'):
@@ -1093,7 +1104,7 @@ class Live:
     def agy_chat_cmd(self, sess, prompt_text, scope='main'):
         """Build an Antigravity CLI (`agy -p`) command for live chat."""
         cmd = [self.agy, '--output-format', 'stream-json', '--mode', 'accept-edits']
-        model = getattr(self, 'model_override', '') or os.environ.get('FDE_LIVE_AGY_MODEL', '')
+        model = os.environ.get('FDE_LIVE_AGY_MODEL', '')
         if model:
             cmd += ['--model', model]
         conv_id = sess.get('agy_conversation_id')
@@ -1409,7 +1420,7 @@ class Live:
             usage = inner.get('usage') or {}
         else:
             cmd = [self.claude, '-p', '--output-format', 'json', '--tools', '', '--no-session-persistence',
-                   '--model', self.analysis_model, '--system-prompt', analysis_sys]
+                   '--model', self.claude_model_for('analysis'), '--system-prompt', analysis_sys]
             for flag, extra in (('--json-schema', [json.dumps(schema)]), ('--strict-mcp-config', []),
                                 ('--disable-slash-commands', []), ('--safe-mode', []), ('--effort', ['low'])):
                 if self.supports(flag):

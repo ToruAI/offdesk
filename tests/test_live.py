@@ -378,7 +378,7 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.app.claude = 'claude'
         self.app.agy = 'agy'
         self.app.agent_backend = 'claude'
-        self.app.model_override = ''
+        self.app.claude_model = 'opus'
         self.app.analysis_auto = True
         self.app.analysis_interval = 3
         self.app.cfg = {'name': 'Demo'}
@@ -388,13 +388,15 @@ class WorkspaceLiveTests(unittest.TestCase):
             updated = self.app.update_settings({
                 'language': 'en',
                 'agent_backend': 'agy',
-                'model': 'gemini-4-neon',
+                'claude_model': 'fable',
                 'analysis_auto': False,
                 'analysis_interval': 5,
             })
         self.assertEqual(updated['language'], 'en')
         self.assertEqual(updated['agent_backend'], 'agy')
-        self.assertEqual(updated['model'], 'gemini-4-neon')
+        self.assertEqual(updated['claude_model'], 'fable')
+        with self.assertRaises(ValueError):  # no free-text model names any more
+            self.app.update_settings({'claude_model': 'gemini-4-neon'})
         self.assertFalse(updated['analysis_auto'])
         self.assertEqual(updated['analysis_interval'], 5)
         self.assertNotIn('elevenlabs_key', updated)
@@ -402,6 +404,7 @@ class WorkspaceLiveTests(unittest.TestCase):
         persisted = json.loads((self.client / 'settings.json').read_text(encoding='utf-8'))
         self.assertEqual(persisted['language'], 'en')
         self.assertEqual(persisted['agent_backend'], 'agy')
+        self.assertEqual(persisted['claude_model'], 'fable')
 
     def test_suggested_questions_reads_prepared_and_gaps(self):
         qdir = self.client / 'questions'

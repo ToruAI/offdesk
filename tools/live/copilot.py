@@ -287,8 +287,6 @@ class Copilot:
         self.lock = threading.RLock()
         self.goal_lock = threading.Lock()
         self.enabled = False  # opt in per client, restored by apply_settings
-        self.spot_model = os.environ.get('FDE_LIVE_SPOT_MODEL', 'haiku')
-        self.research_model = os.environ.get('FDE_LIVE_RESEARCH_MODEL', 'sonnet')
         try:
             self.day_budget = float(os.environ.get('FDE_LIVE_RESEARCH_BUDGET') or DAY_BUDGET_USD)
         except ValueError:
@@ -304,14 +302,14 @@ class Copilot:
 
     # ---------- settings ----------
     def settings(self):
-        return {'research': self.enabled, 'analysis_model': getattr(self.app, 'analysis_model', 'sonnet'),
-                'spot_model': self.spot_model, 'research_model': self.research_model}
+        return {'research': self.enabled}
+
+    def model(self, role):
+        """Copilot calls always run on Claude Code, on the model chosen in settings."""
+        pick = getattr(self.app, 'claude_model_for', None)
+        return pick(role) if callable(pick) else 'opus'
 
     def apply_settings(self, d):
-        for key, owner in (('analysis_model', self.app), ('spot_model', self), ('research_model', self)):
-            v = str(d.get(key) or '').strip()
-            if v and re.match(r'^[\w.\[\]:/-]{1,80}$', v):
-                setattr(owner, key, v)
         if isinstance(d.get('research'), bool) and d['research'] != self.enabled:
             self.enabled = d['research']
             if not self.enabled:
@@ -408,7 +406,7 @@ class Copilot:
             earlier = [m for m in self.fde_messages(5) if m != text][-4:]
             data = self.ask('goal', GOAL_PROMPT.format(language=self.language()),
                             f'CONVERSATION SO FAR (only to understand what the message points at):\n{self.summary() or "-"}\n\nCURRENT GOAL{" (from the visit plan)" if now["source"] == "plan" else ""}: {goal or "(none)"}\n\nEARLIER MESSAGES:\n' + ('\n'.join(f'- {m}' for m in earlier) or '-') +
-                            f'\n\nNEW MESSAGE: {text[:1500]}', GOAL_SCHEMA, model=self.app.analysis_model)
+                            f'\n\nNEW MESSAGE: {text[:1500]}', GOAL_SCHEMA, model=self.model('analysis'))
             new = str((data or {}).get('goal') or '').strip()
             if (data or {}).get('changed') is True and new and new != goal:
                 self.set_goal(new, 'chat', base=goal)
@@ -621,7 +619,7 @@ class Copilot:
         if self.ready():
             return None
         t0 = time.time()
-        out = self.run([*self.base_cmd(model or self.spot_model, system, schema), '--tools', ''], prompt, ASK_TIMEOUT_S)
+        out = self.run([*self.base_cmd(model or self.model('spot'), system, schema), '--tools', ''], prompt, ASK_TIMEOUT_S)
         res = read_stream(out)[0]
         self.log_cost(step, res.get('total_cost_usd'), time.time() - t0, 0.02)
         return res.get('structured_output') if not res.get('is_error') and isinstance(res.get('structured_output'), dict) else None
@@ -634,7 +632,7 @@ class Copilot:
         tools = self.web_tools()
         system = CHECK_PROMPT.format(today=date.today().isoformat(), language=self.language(),
                                      how=HOW_OPEN if 'WebFetch' in tools else HOW_SEARCH) + (KNOWN_NOTE if second else '')
-        cmd = [*self.base_cmd(self.research_model, system, CHECK_SCHEMA), '--tools', ','.join(tools), '--allowedTools', *tools]
+        cmd = [*self.base_cmd(self.model('research'), system, CHECK_SCHEMA), '--tools', ','.join(tools), '--allowedTools', *tools]
         if 'WebFetch' in tools:
             cmd += ['--disallowedTools', 'WebFetch(domain:localhost)', 'WebFetch(domain:127.0.0.1)']
         if self.app.supports('--max-budget-usd'):
@@ -776,7 +774,7 @@ class Copilot:
                         (f'FOUND ON THE WAY: {parent["fact"]}\n' if parent else '') +
                         'ALREADY SHOWN:\n' + ('\n'.join(f'- {x["fact"]}' for x in self.items() if x.get('main') and x['status'] == 'done') or '-') + '\n' +
                         f'FOUND: {found.get("thing") or "-"}\nFACT: {found["fact"]}\nSOURCE: {found["source"]}\nCONFIDENCE: {found["confidence"]}',
-                        JUDGE_SCHEMA, self.research_model) or {}
+                        JUDGE_SCHEMA, self.model('research')) or {}
         asked = item.get('origin') == 'chat'  # the FDE wants to see what they asked for
         return {'why': str(data.get('why') or '').strip()[:300] if data.get('show') is True else '',
                 'main': asked or (data.get('show') is True and bool(data.get('why')) and found['confidence'] != 'low')}
