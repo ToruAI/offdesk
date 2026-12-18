@@ -4,6 +4,10 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Fixed
+
+- The ToruAI logo on the live screen shows again: 0.3.0 left `assets/toruai-logo.svg` out of the Python package.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added
