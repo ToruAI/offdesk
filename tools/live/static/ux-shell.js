@@ -26,7 +26,7 @@ function fillSettings() {
   $('setTheme').value = document.documentElement.dataset.theme || '';
   $('setTransOpen').checked = prefs().open; $('setTransSize').value = String(prefs().size);
 }
-for (const id of ['openSettings', 'agentBadge']) $(id).addEventListener('click', fillSettings);
+$('openSettings').addEventListener('click', fillSettings);
 $('settingsForm').addEventListener('submit', () => {
   setTheme($('setTheme').value);
   screen.set('fde-trans-open', $('setTransOpen').checked); screen.set('fde-trans-size', $('setTransSize').value);

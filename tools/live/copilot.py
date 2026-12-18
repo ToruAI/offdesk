@@ -606,7 +606,7 @@ class Copilot:
             pass
 
     def base_cmd(self, model, system, schema):
-        cmd = [self.app.claude, '-p', '--verbose', '--output-format', 'stream-json', '--model', model, '--system-prompt', system,
+        cmd = [self.app.claude, '-p', '--verbose', '--output-format', 'stream-json', *([] if model == 'default' else ['--model', model]), '--system-prompt', system,
                '--json-schema', json.dumps(schema), '--strict-mcp-config', '--safe-mode', '--no-session-persistence',
                '--permission-mode', 'default']
         for flag, extra in (('--disable-slash-commands', []), ('--effort', ['low']), ('--permission-prompts', ['none'])):

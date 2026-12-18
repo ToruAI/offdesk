@@ -14,6 +14,7 @@ import json
 import os
 import queue
 import re
+import tempfile
 import secrets
 import shutil
 import signal
@@ -55,10 +56,55 @@ CARD_STATES = {'open', 'asked', 'later', 'skipped', 'earlier'}
 SCOPE_RE = re.compile(r'^(main|map|tab-[a-z0-9][a-z0-9-]{0,60}|conv-[a-z0-9][a-z0-9-]{0,60})$')
 MAP_LOCK = threading.Lock()  # two requests for an old map must not write the file at once
 AGENT_BACKENDS = ('auto', 'claude', 'agy')
-CLAUDE_MODELS = ('opus', 'fable')  # one choice for chat, questions, spotting and web checks
-DEFAULT_CLAUDE_MODEL = 'opus'
+MODEL_RE = re.compile(r'^[\w.\[\]:-]{1,80}$')
+
+
+def model_flag(model):
+    """`--model X`, or nothing for Claude Code's own default."""
+    return [] if not model or model == 'default' else ['--model', model]
+MODEL_TASKS = ('chat', 'analysis', 'spot', 'research')  # chat, live questions, spotting, web checks
+MODEL_PRESETS = {
+    'quality': {'chat': 'default', 'analysis': 'default', 'spot': 'default', 'research': 'default'},
+    'balanced': {'chat': 'default', 'analysis': 'sonnet', 'spot': 'sonnet', 'research': 'sonnet'},
+    'saving': {'chat': 'sonnet', 'analysis': 'sonnet', 'spot': 'haiku', 'research': 'sonnet'},
+}
+DEFAULT_PRESET = 'quality'  # presets name Claude Code's own aliases; one shows only when every model is on its list
 MODEL_ENV = {'chat': 'FDE_LIVE_MODEL', 'analysis': 'FDE_LIVE_ANALYSIS_MODEL',
              'spot': 'FDE_LIVE_SPOT_MODEL', 'research': 'FDE_LIVE_RESEARCH_MODEL'}
+AGY_LEVEL_RE = re.compile(r'^(.*?)\s*\((Low|Medium|High|XHigh)\)\s*$')
+
+
+def parse_agy_models(text):
+    """`agy models` prints `id<TAB>label`; a label ending in (Low)…(XHigh) is one effort level of a model family."""
+    families = {}
+    for line in (text or '').splitlines():
+        if '\t' not in line:
+            continue
+        mid, label = (x.strip() for x in line.split('\t', 1))
+        if not mid or not label:
+            continue
+        m = AGY_LEVEL_RE.match(label)
+        name, level = (m.group(1), m.group(2).lower()) if m else (label, '')
+        fam = families.setdefault(name, {'label': name, 'levels': {}})
+        fam['levels'][level] = mid
+    return list(families.values())
+
+
+def parse_claude_models(text):
+    """The model list Claude Code sends in its answer to the SDK `initialize` request, as the /model picker shows it."""
+    for line in (text or '').splitlines():
+        try:
+            m = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if m.get('type') != 'control_response':
+            continue
+        models = ((m.get('response') or {}).get('response') or {}).get('models') or []
+        return [{'id': x['value'], 'label': x.get('displayName') or x['value'], 'description': x.get('description') or '',
+                 'resolved': x.get('resolvedModel') or '', 'more': bool(x.get('overflow')),
+                 'efforts': [e for e in (x.get('supportedEffortLevels') or []) if isinstance(e, str)]}
+                for x in models if isinstance(x, dict) and MODEL_RE.match(str(x.get('value') or ''))]
+    return []
 
 
 def is_chat_scope(scope):
@@ -271,7 +317,11 @@ class Live:
                 pass
         pref = (agent if agent != 'auto' else '') or os.environ.get('FDE_LIVE_AGENT', '').strip().lower() or 'auto'
         self.agent_backend = self._resolve_backend(pref)
-        self.claude_model = DEFAULT_CLAUDE_MODEL
+        self.task_models = dict(MODEL_PRESETS[DEFAULT_PRESET])
+        self.chat_effort = ''
+        self.agy_chat = {'label': '', 'level': ''}
+        self.agy_catalog = {'families': [], 'fetched_at': None, 'error': ''}
+        self.claude_catalog = {'models': [], 'fetched_at': None, 'error': ''}
         self.analysis_auto = True
         self.analysis_interval = 3
         self._copilot = Copilot(self)
@@ -298,8 +348,12 @@ class Live:
             self.analysis_auto = d['analysis_auto']
         if d.get('analysis_interval') in (2, 3, 5, 10):
             self.analysis_interval = int(d['analysis_interval'])
-        if d.get('claude_model') in CLAUDE_MODELS:
-            self.claude_model = d['claude_model']
+        if isinstance(d.get('models'), dict):
+            self.task_models.update({k: v for k, v in d['models'].items() if k in MODEL_TASKS and MODEL_RE.match(str(v))})
+        if isinstance(d.get('chat_effort'), str) and len(d['chat_effort']) <= 10:
+            self.chat_effort = d['chat_effort']
+        if isinstance(d.get('agy_chat'), dict):
+            self.agy_chat = {'label': str(d['agy_chat'].get('label') or '')[:80], 'level': str(d['agy_chat'].get('level') or '')[:10]}
         self.copilot.apply_settings(d)
         if not explicit_agent and d.get('agent_backend') in ('claude', 'agy') and getattr(self, d['agent_backend'], None):
             self.agent_backend = d['agent_backend']
@@ -331,8 +385,7 @@ class Live:
             'analysis_interval': int(getattr(self, 'analysis_interval', 3)),
             'agent_backend': self.active_backend(),
             'agent_backends': self.available_backends(),
-            'claude_model': self.claude_model_for(None),
-            'claude_models': list(CLAUDE_MODELS),
+            **self.model_settings(),
             **self.copilot.settings(),
             'has_anthropic_key': bool(load_env_key('ANTHROPIC_API_KEY')),
             'has_elevenlabs_key': bool(load_key()),
@@ -360,11 +413,17 @@ class Live:
                 if iv not in (2, 3, 5, 10):
                     raise ValueError('Analysis interval must be 2, 3, 5, or 10.')
                 self.analysis_interval = iv
-            if patch.get('claude_model'):
-                m = str(patch['claude_model']).strip().lower()
-                if m not in CLAUDE_MODELS:
-                    raise ValueError(f'Unknown Claude model (allowed: {", ".join(CLAUDE_MODELS)}).')
-                self.claude_model = m
+            if patch.get('preset'):
+                if patch['preset'] not in self.available_presets():
+                    raise ValueError('Unknown preset.')
+                self.task_models = dict(MODEL_PRESETS[patch['preset']])
+            if isinstance(patch.get('models'), dict):
+                for task, m in patch['models'].items():
+                    if task not in MODEL_TASKS or not self.claude_model_known(m):
+                        raise ValueError('Unknown task, or a model that is not on the list from Claude Code.')
+                    self.task_models[task] = m
+            if isinstance(patch.get('chat'), dict):
+                self.set_chat_model(patch['chat'])
             if 'agent_backend' in patch and patch['agent_backend']:
                 b = str(patch['agent_backend']).strip().lower()
                 if b not in ('claude', 'agy'):
@@ -384,7 +443,8 @@ class Live:
                 'analysis_auto': self.analysis_auto,
                 'analysis_interval': self.analysis_interval,
                 'agent_backend': self.active_backend(),
-                'claude_model': self.claude_model_for(None),
+                'models': dict(getattr(self, 'task_models', None) or {}), 'chat_effort': getattr(self, 'chat_effort', ''),
+                'agy_chat': dict(getattr(self, 'agy_chat', None) or {}),
                 **self.copilot.settings(),
             }
             if hasattr(self, 'live'):
@@ -414,11 +474,129 @@ class Live:
             return 'agy'
         return pref if pref in ('claude', 'agy') else 'claude'
 
-    def claude_model_for(self, role):
-        """The Claude model a task runs on: the one chosen in settings, unless FDE_LIVE_<ROLE>_MODEL overrides it."""
-        env = os.environ.get(MODEL_ENV.get(role, ''), '').strip() if role else ''
-        chosen = getattr(self, 'claude_model', '')
-        return env or (chosen if chosen in CLAUDE_MODELS else DEFAULT_CLAUDE_MODEL)
+    def claude_model_for(self, task):
+        """The Claude model a task runs on: the one chosen on the Models page, unless FDE_LIVE_<TASK>_MODEL overrides it."""
+        env = os.environ.get(MODEL_ENV.get(task, ''), '').strip()
+        chosen = (getattr(self, 'task_models', None) or {}).get(task)
+        return env or (chosen if chosen and MODEL_RE.match(chosen) else MODEL_PRESETS[DEFAULT_PRESET].get(task, 'default'))
+
+    def claude_models(self):
+        return (getattr(self, 'claude_catalog', None) or {}).get('models', [])
+
+    def claude_model_known(self, model):
+        listed = self.claude_models()
+        return any(x['id'] == model for x in listed) if listed else bool(MODEL_RE.match(str(model or '')))
+
+    def available_presets(self):
+        return {name: p for name, p in MODEL_PRESETS.items() if all(self.claude_model_known(m) for m in p.values())}
+
+    def fetch_claude_models(self):
+        """One `initialize` request to Claude Code and stdin closed: it answers with its models and exits without calling one."""
+        req = json.dumps({'type': 'control_request', 'request_id': 'models', 'request': {'subtype': 'initialize'}}) + '\n'
+        cmd = [self.claude, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+               '--setting-sources', '', '--no-session-persistence']
+        try:
+            with tempfile.TemporaryDirectory(prefix='fde-models-') as cwd:
+                out = subprocess.run(cmd, input=req, capture_output=True, text=True, timeout=60, cwd=cwd, env=child_env())
+            models = parse_claude_models(out.stdout)
+            self.claude_catalog = {'models': models, 'fetched_at': now_iso(),
+                                   'error': '' if models else (out.stderr or 'Claude Code sent no model list').strip()[:200]}
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.claude_catalog = {**self.claude_catalog, 'error': str(exc)[:200]}
+
+    def refresh_models(self):
+        """Ask both tools which models they have: Claude Code through `initialize`, Antigravity through `agy models`."""
+        if getattr(self, 'claude', None):
+            self.fetch_claude_models()
+        if not getattr(self, 'agy', None):
+            if hasattr(self, 'hub'):
+                self.hub.send('settings', self.get_settings())
+            return self.agy_catalog
+        try:
+            out = subprocess.run([self.agy, 'models'], capture_output=True, text=True, timeout=60, env=child_env())
+            fams = parse_agy_models(out.stdout)
+            self.agy_catalog = {'families': fams, 'fetched_at': now_iso(),
+                                'error': '' if fams else (out.stderr or 'agy models returned nothing').strip()[:200]}
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.agy_catalog = {**self.agy_catalog, 'error': str(exc)[:200]}
+        if hasattr(self, 'hub'):
+            self.hub.send('settings', self.get_settings())
+        return self.agy_catalog
+
+    def agy_model_id(self):
+        """The `agy --model` id of the chosen family and level, '' for agy's own default."""
+        want = getattr(self, 'agy_chat', None) or {}
+        for fam in (getattr(self, 'agy_catalog', None) or {}).get('families', []):
+            if fam['label'] == want.get('label'):
+                levels = fam['levels']
+                return levels.get(want.get('level')) or levels.get('medium') or levels.get('') or next(iter(levels.values()), '')
+        return ''
+
+    def set_chat_model(self, choice):
+        tool = str(choice.get('tool') or '').strip().lower()
+        effort = str(choice.get('effort') or '').strip().lower()
+        if tool == 'claude':
+            model = str(choice.get('model') or '').strip().lower()
+            if not self.claude_model_known(model):
+                raise ValueError('This model is not on the list from Claude Code.')
+            listed = next((x for x in self.claude_models() if x['id'] == model), None)
+            if effort and listed is not None and effort not in listed['efforts']:
+                raise ValueError('This model does not take that effort level.')
+            if not self.claude:
+                raise RuntimeError('Command claude not found in PATH.')
+            self.task_models['chat'], self.chat_effort, self.agent_backend = model, effort, 'claude'
+        elif tool == 'agy':
+            label = str(choice.get('model') or '').strip()
+            fam = next((f for f in self.agy_catalog.get('families', []) if f['label'] == label), None)
+            if self.agy and not label:  # Antigravity's own default
+                fam = {'levels': {}}
+            if not self.agy or fam is None:
+                raise ValueError('This Antigravity model is not on the list from `agy models`.')
+            self.agy_chat = {'label': label, 'level': effort if effort in fam['levels'] else ''}
+            self.agent_backend = 'agy'
+        else:
+            raise ValueError('Unknown tool (allowed: claude, agy).')
+
+    def model_settings(self):
+        cat = getattr(self, 'claude_catalog', None) or {}
+        chosen = {t: self.claude_model_for(t) for t in MODEL_TASKS}
+        presets = self.available_presets()
+        preset = next((name for name, p in presets.items() if p == chosen), '')
+        return {
+            'models': {t: self.claude_model_for(t) for t in MODEL_TASKS},
+            'models_env': [t for t in MODEL_TASKS if os.environ.get(MODEL_ENV[t], '').strip()],
+            'preset': preset, 'presets': presets,
+            'chat_effort': getattr(self, 'chat_effort', ''),
+            'effort_flag': bool(getattr(self, 'claude', None) and self.supports('--effort')),
+            'agy_chat': dict(getattr(self, 'agy_chat', None) or {}),
+            'catalog': {'claude': cat.get('models', []), 'claude_error': cat.get('error', ''),
+                        'agy': (getattr(self, 'agy_catalog', None) or {}).get('families', []),
+                        'agy_error': (getattr(self, 'agy_catalog', None) or {}).get('error', ''),
+                        'fetched_at': cat.get('fetched_at') or (getattr(self, 'agy_catalog', None) or {}).get('fetched_at')},
+            'usage': self.usage_today(),
+        }
+
+    def log_usage(self, task, model, cost):
+        if hasattr(self, 'live'):
+            self.append_jsonl(self.live / f'{self.day()}-usage.jsonl', {'at': now_iso(), 'task': task, 'model': model, 'cost_usd': cost})
+
+    def usage_today(self):
+        """Today's model calls and their cost per task, as the CLI reported it (None when it did not)."""
+        out = {t: {'calls': 0, 'cost_usd': 0.0, 'unknown': 0} for t in MODEL_TASKS}
+        if not hasattr(self, 'live'):
+            return out
+        rows = [(r.get('task'), r.get('cost_usd')) for r in self.read_jsonl(self.live / f'{self.day()}-usage.jsonl')]
+        rows += [('analysis', r.get('cost_usd')) for r in self.read_jsonl(self.live / f'{self.day()}-analysis.jsonl')]
+        step_task = {'spot': 'spot', 'request': 'spot', 'check': 'research', 'judge': 'research', 'goal': 'analysis'}
+        rows += [(step_task.get(r.get('step')), r.get('cost_usd')) for r in self.read_jsonl(self.live / f'{self.day()}-research.jsonl')]
+        for task, cost in rows:
+            if task in out:
+                out[task]['calls'] += 1
+                if cost is None:
+                    out[task]['unknown'] += 1
+                else:
+                    out[task]['cost_usd'] = round(out[task]['cost_usd'] + float(cost), 4)
+        return out
 
     def active_backend(self):
         b = getattr(self, 'agent_backend', None)
@@ -1040,7 +1218,7 @@ class Live:
         self.scope_file(scope, 'session').write_text(json.dumps(s), encoding='utf-8')
 
     def supports(self, flag):
-        return flag in self.claude_help
+        return flag in (getattr(self, 'claude_help', '') or '')
 
     def check_scope(self, scope):
         if not SCOPE_RE.match(scope or ''):
@@ -1093,7 +1271,9 @@ class Live:
                '--permission-mode', mode, '--allowedTools', *tools, '--disallowedTools', *DENIED_TOOLS, *deny,
                '--mcp-config', json.dumps(mcp_config),
                '--append-system-prompt', prompt]
-        cmd += ['--model', self.claude_model_for('chat')]
+        cmd += model_flag(self.claude_model_for('chat'))
+        if getattr(self, 'chat_effort', '') and self.supports('--effort'):
+            cmd += ['--effort', self.chat_effort]
         if self.supports('--include-partial-messages'):
             cmd.append('--include-partial-messages')
         if self.supports('--permission-prompts'):
@@ -1104,7 +1284,7 @@ class Live:
     def agy_chat_cmd(self, sess, prompt_text, scope='main'):
         """Build an Antigravity CLI (`agy -p`) command for live chat."""
         cmd = [self.agy, '--output-format', 'stream-json', '--mode', 'accept-edits']
-        model = os.environ.get('FDE_LIVE_AGY_MODEL', '')
+        model = os.environ.get('FDE_LIVE_AGY_MODEL', '') or self.agy_model_id()
         if model:
             cmd += ['--model', model]
         conv_id = sess.get('agy_conversation_id')
@@ -1334,8 +1514,10 @@ class Live:
         for ans in answered_items:
             self.mark_question_answered(ans.get('question'), ans.get('evidence', ''), source='chat')
         text_out, parts = self.place_questions(split_questions(reply_clean), scope)
+        used = self.claude_model_for('chat') if backend == 'claude' else ((getattr(self, 'agy_chat', None) or {}).get('label') or 'agy')
+        self.log_usage('chat', used, cost)
         entry = {'role': 'assistant', 'text': text_out, 'at': now_iso(), 'cost': cost, 'scope': scope,
-                 'backend': backend, 'error': 'zatrzymane' if stopped else error, 'parts': parts,
+                 'backend': backend, 'model': used, 'error': 'zatrzymane' if stopped else error, 'parts': parts,
                  'seconds': round(time.time() - t0, 1)}
         if steps:
             entry['steps'] = steps[:24]
@@ -1420,7 +1602,7 @@ class Live:
             usage = inner.get('usage') or {}
         else:
             cmd = [self.claude, '-p', '--output-format', 'json', '--tools', '', '--no-session-persistence',
-                   '--model', self.claude_model_for('analysis'), '--system-prompt', analysis_sys]
+                   *model_flag(self.claude_model_for('analysis')), '--system-prompt', analysis_sys]
             for flag, extra in (('--json-schema', [json.dumps(schema)]), ('--strict-mcp-config', []),
                                 ('--disable-slash-commands', []), ('--safe-mode', []), ('--effort', ['low'])):
                 if self.supports(flag):
@@ -1825,6 +2007,9 @@ def make_handler(app):
                     return self.send(200, app.update_conversation(cid, b.get('title'), b.get('description')))
                 if path == '/api/transcript/clear':
                     return self.send(200, app.clear_transcript(undo=self.json_body().get('undo') is True))
+                if path == '/api/models/refresh':
+                    app.refresh_models()
+                    return self.send(200, app.get_settings())
                 if path == '/api/agent':
                     b = self.json_body()
                     return self.send(200, app.set_backend(str(b.get('backend') or '').strip().lower()))

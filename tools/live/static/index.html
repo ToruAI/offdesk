@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/copilot.css">
 <link rel="stylesheet" href="/static/ux-shell.css">
 <link rel="stylesheet" href="/static/ux-library.css">
+<link rel="stylesheet" href="/static/ux-models.css">
 <script src="/static/ux-theme.js"></script>
 </head>
 <body>
@@ -46,6 +47,10 @@
         <button class="nav-item ttab" role="tab" data-p="map" aria-selected="false" title="Company map">
           <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8.4 10.8 15.6 7.2M8.4 13.2 15.6 16.8" stroke="currentColor" stroke-width="1.8"/></svg>
           <span class="lbl" data-i18n="tab_map">Company map</span>
+        </button>
+        <button class="nav-item ttab" role="tab" data-p="models" aria-selected="false" title="Models">
+          <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M9 4v16M4 9.5h5M4 14.5h5" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span class="lbl" data-i18n="tab_models">Models</span>
         </button>
         <button class="nav-item" id="openLibrary" type="button">
           <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2.2 2.5h8.2A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-12Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
@@ -131,6 +136,7 @@
         </div>
       </div>
 
+      <div class="pane pane-models" data-pane="models" hidden><div class="models-page" id="modelsPage"></div></div>
       <div class="pane pane-frame pane-map" data-pane="map" hidden>
         <div class="frame-wrap"><iframe id="mapFrame" title="Company map" sandbox="allow-scripts" src="about:blank"></iframe></div>
       </div>
@@ -143,7 +149,11 @@
         <textarea id="msg" rows="2" autocomplete="off"></textarea>
         <div class="composer-row">
           <span class="hint" id="hint"></span>
-          <span class="agent-badge" id="agentBadge" hidden></span>
+          <span class="model-pick" id="modelPick" hidden>
+            <button type="button" class="model-pill" id="modelPill" aria-haspopup="listbox" aria-expanded="false"></button>
+            <span class="effort-seg" id="effortSeg" role="group"></span>
+            <div class="model-pop" id="modelPop" role="listbox" hidden></div>
+          </span>
           <button class="btn" id="stop" type="button" hidden>Stop</button>
           <button class="btn primary" id="send" type="submit">Send</button>
         </div>
@@ -242,11 +252,6 @@
           <label class="chk"><span data-i18n="setTransSize">Size of the transcript text</span> <select id="setTransSize"><option value="13.5"></option><option value="16"></option><option value="19"></option></select></label>
         </div>
         <div class="set-row">
-          <label id="setAgentLbl">Agent</label>
-          <div class="seg set-agent" id="setAgentSeg" role="group" aria-labelledby="setAgentLbl"></div>
-          <small class="muted" id="setAgentHint"></small>
-        </div>
-        <div class="set-row">
           <label id="setAnalysisLbl">Live transcript analysis</label>
           <div class="set-inline">
             <label class="chk"><input type="checkbox" id="auto" checked> <span id="setAutoLbl">auto every</span></label>
@@ -279,5 +284,6 @@
 <script type="module" src="/static/analysis.js"></script>
 <script type="module" src="/static/ux-library.js"></script>
 <script type="module" src="/static/ux-shell.js"></script>
+<script type="module" src="/static/ux-models.js"></script>
 </body>
 </html>

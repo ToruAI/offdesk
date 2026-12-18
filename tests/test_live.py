@@ -378,7 +378,18 @@ class WorkspaceLiveTests(unittest.TestCase):
         self.app.claude = 'claude'
         self.app.agy = 'agy'
         self.app.agent_backend = 'claude'
-        self.app.claude_model = 'opus'
+        self.app.task_models = dict(server.MODEL_PRESETS['quality'])
+        self.app.chat_effort, self.app.agy_chat = '', {'label': '', 'level': ''}
+        claude_init = '\n'.join(json.dumps(x) for x in ({'type': 'system'}, {'type': 'control_response', 'response': {'response': {'models': [
+            {'value': 'default', 'displayName': 'Default (recommended)', 'resolvedModel': 'claude-opus-5-5', 'supportedEffortLevels': ['low', 'high']},
+            {'value': 'fable', 'displayName': 'Fable 5.2', 'supportedEffortLevels': ['low', 'high']},
+            {'value': 'claude-opus-4-8', 'displayName': 'Opus 4.8', 'overflow': True}]}}}))
+        self.app.claude_catalog = {'models': server.parse_claude_models(claude_init), 'fetched_at': None, 'error': ''}
+        self.assertEqual([(m['id'], m['label'], m['more']) for m in self.app.claude_catalog['models']],
+                         [('default', 'Default (recommended)', False), ('fable', 'Fable 5.2', False), ('claude-opus-4-8', 'Opus 4.8', True)])
+        self.app.agy_catalog = {'families': server.parse_agy_models('gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\nbad line'),
+                                'fetched_at': None, 'error': ''}
+        self.assertEqual(self.app.agy_catalog['families'], [{'label': 'Gemini 4 Neon', 'levels': {'high': 'gemini-4-neon-high', 'low': 'gemini-4-neon-low'}}])
         self.app.analysis_auto = True
         self.app.analysis_interval = 3
         self.app.cfg = {'name': 'Demo'}
@@ -387,16 +398,23 @@ class WorkspaceLiveTests(unittest.TestCase):
              patch.object(self.app, 'stage', return_value={'stage': 'start', 'sentence': 'Stage: start'}):
             updated = self.app.update_settings({
                 'language': 'en',
-                'agent_backend': 'agy',
-                'claude_model': 'fable',
+                'chat': {'tool': 'agy', 'model': 'Gemini 4 Neon', 'effort': 'high'},
+                'models': {'spot': 'fable'},
                 'analysis_auto': False,
                 'analysis_interval': 5,
             })
         self.assertEqual(updated['language'], 'en')
         self.assertEqual(updated['agent_backend'], 'agy')
-        self.assertEqual(updated['claude_model'], 'fable')
-        with self.assertRaises(ValueError):  # no free-text model names any more
-            self.app.update_settings({'claude_model': 'gemini-4-neon'})
+        self.assertEqual(updated['agy_chat'], {'label': 'Gemini 4 Neon', 'level': 'high'})
+        self.assertEqual(updated['models']['spot'], 'fable')
+        self.assertEqual(self.app.agy_model_id(), 'gemini-4-neon-high')
+        self.assertIn('gemini-4-neon-high', self.app.agy_chat_cmd({'session_id': 's', 'started': False}, 'hi'))
+        for bad in ({'models': {'spot': 'gemini-4-neon'}}, {'chat': {'tool': 'claude', 'model': 'fable', 'effort': 'max'}},
+                    {'chat': {'tool': 'agy', 'model': 'Gemini 9'}}):
+            with self.assertRaises(ValueError):  # only what the tools list
+                self.app.update_settings(bad)
+        self.assertEqual(server.model_flag('default'), [])
+        self.assertEqual(self.app.claude_model_for('chat'), 'default')
         self.assertFalse(updated['analysis_auto'])
         self.assertEqual(updated['analysis_interval'], 5)
         self.assertNotIn('elevenlabs_key', updated)
@@ -404,7 +422,8 @@ class WorkspaceLiveTests(unittest.TestCase):
         persisted = json.loads((self.client / 'settings.json').read_text(encoding='utf-8'))
         self.assertEqual(persisted['language'], 'en')
         self.assertEqual(persisted['agent_backend'], 'agy')
-        self.assertEqual(persisted['claude_model'], 'fable')
+        self.assertEqual(persisted['models']['spot'], 'fable')
+        self.assertEqual(persisted['agy_chat']['label'], 'Gemini 4 Neon')
 
     def test_suggested_questions_reads_prepared_and_gaps(self):
         qdir = self.client / 'questions'

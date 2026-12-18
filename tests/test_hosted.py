@@ -470,7 +470,7 @@ class HostedTests(unittest.TestCase):
         who = self.signed_in()
         self.assertEqual(self.post('/c/acme/api/goal', {'text': 'goal of acme'}, who).status, 200)
         self.assertFalse(self.clients.get('acme')[0].copilot.enabled)
-        settings = {'research': True, 'claude_model': 'fable'}
+        settings = {'research': True, 'models': {'research': 'fable'}}
         self.assertEqual(self.post('/c/acme/api/settings', settings, who).status, 200)
         acme, beta = (self.clients.get(c)[0] for c in ('acme', 'beta'))
         fact = acme.copilot.update('f1', term='Lantern Pier', status='done', fact='A fact.', main=False)
@@ -481,9 +481,9 @@ class HostedTests(unittest.TestCase):
         self.assertEqual([state[c]['copilot']['goal']['text'] for c in state], ['goal of acme', ''])
         self.assertEqual([state[c]['copilot']['research']['enabled'] for c in state], [True, False])
         self.assertEqual([len(state[c]['copilot']['research']['items']) for c in state], [1, 0])
-        self.assertEqual([state[c]['settings']['claude_model'] for c in state], ['fable', 'opus'])
+        self.assertEqual([state[c]['settings']['models']['research'] for c in state], ['fable', 'default'])
         self.assertIsNot(acme.copilot, beta.copilot)
-        self.assertEqual(hosted.HostedLive(acme.client, 0).get_settings()['claude_model'], 'fable')  # survives a restart
+        self.assertEqual(hosted.HostedLive(acme.client, 0).get_settings()['models']['research'], 'fable')  # survives a restart
         self.assertEqual(self.post('/c/acme/api/analysis/recordings/upload?name=visit.webm', b'audio', who).status, 201)
         recordings = {c: json.loads(self.ask('GET', f'/c/{c}/api/analysis/recordings', cookie=who[0]).text)['recordings'] for c in ('acme', 'beta')}
         rid = recordings['acme'][0]['id']

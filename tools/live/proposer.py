@@ -122,7 +122,7 @@ class Proposer:
         if app.supports('--permission-prompts'):
             cmd += ['--permission-prompts', 'none']
         model = app.claude_model_for('chat') if hasattr(app, 'claude_model_for') else os.environ.get('FDE_LIVE_MODEL', '')
-        return cmd + (['--model', model] if model else [])
+        return cmd + (['--model', model] if model and model != 'default' else [])
 
     def prompt(self, source):
         def part(title, text):
