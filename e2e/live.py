@@ -104,8 +104,10 @@ class LiveBrowser(unittest.TestCase):
         approve.click()
         undo = p.locator('#toast button')
         expect(undo).to_be_visible()
-        undo.click()
-        expect(approve).to_be_visible()
+        with p.expect_response(lambda r: r.url.endswith('/proposals/undo')) as saved:
+            undo.click()
+        self.assertTrue(saved.value.ok)
+        expect(approve).to_be_enabled()
         p.reload()
         p.locator('#anNav').get_by_text('Morning interview').click()
         expect(approve).to_be_visible()

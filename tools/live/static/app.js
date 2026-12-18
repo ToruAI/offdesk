@@ -363,15 +363,18 @@ const visibleText = (t) => String(t || '').replace(/```fde-question\s*\n([\s\S]*
 // ---------- sidebar view navigation ----------
 function show(p, auto = false) { // the analysis mode may answer instead: it keeps its own view in the middle
   if (!window.dispatchEvent(new CustomEvent('fde:show', { cancelable: true, detail: { pane: p, auto } }))) return;
-  document.body.classList.remove('mobile-trans');
+  if (!auto) document.body.classList.remove('mobile-trans');
   const was = current();
   if (was === 'chat' && p !== 'chat') S.chatAt = { scope: S.conv, place: chatPlace() };
   document.querySelectorAll('.ttab[data-p]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.p === p)));
   document.querySelectorAll('.pane[data-pane]').forEach((x) => { x.hidden = x.dataset.pane !== p; });
   $('form').hidden = p !== 'chat';
   document.querySelector(`.ttab[data-p="${CSS.escape(p)}"]`)?.classList.remove('fresh');
-  document.body.classList.remove('nav-open');
-  $('navBurger')?.setAttribute('aria-expanded', 'false');
+  // A background tab refresh can finish after the user opened the menu.
+  if (!auto) {
+    document.body.classList.remove('nav-open');
+    $('navBurger')?.setAttribute('aria-expanded', 'false');
+  }
   if (p === 'map' && $('mapFrame').src === 'about:blank') reloadMap();
   syncLive();
   if (p === 'chat' && was !== 'chat') toPlace(S.chatAt?.scope === S.conv ? S.chatAt.place : null);
