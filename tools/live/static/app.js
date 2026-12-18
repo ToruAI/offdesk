@@ -318,7 +318,9 @@ function inline(s) {
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g,
     (m, text, url, pre, bare) => (url ? link(url, text) : `${pre}${link(bare, bare.replace(/^https?:\/\/(www\.)?/, '').replace(/^([^/]+)\/.{24,}$/, '$1/…'))}`))
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
-  return String(s).split(/(`[^`]+`)/).map((part, n) => (n % 2 ? `<code>${esc(part.slice(1, -1))}</code>` : prose(part))).join('');
+  const codes = []; // code is set aside first, so **bold with `code` inside** still works and nothing inside code is touched
+  const held = String(s).replace(/`([^`]+)`/g, (m, c) => `\u0001${codes.push(c) - 1}\u0001`);
+  return prose(held).replace(/\u0001(\d+)\u0001/g, (m, n) => `<code>${esc(codes[n])}</code>`);
 }
 function md(src) {
   const lines = String(src || '').split('\n'), out = [], block = /^(```|#{1,4} |\s*[-*] |\s*\d+[.)] |\||\s*(?:-{3,}|\*{3,}|_{3,})\s*$)/;
