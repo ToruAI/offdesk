@@ -36,7 +36,9 @@ body[data-mode="analysis"] .toast { bottom: 88px; width: max-content; pointer-ev
 .an-steps4 { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
 .an-steps4 button { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 11px 6px 9px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--soft-fg); font: 500 var(--an-step, 13.5px) var(--font); cursor: pointer; }
 .an-steps4 button[aria-current] { color: var(--fg); font-weight: 600; border-color: var(--primary); }
-.an-steps4 button:disabled { opacity: .45; cursor: default; }
+.an-steps4 { display: flex; }
+.an-steps4 button { flex: 1 1 0; }
+.an-steps4 button:disabled { display: none; } /* a step with nothing to do yet is not shown */
 .an-body { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px; }
 .an-body h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 .an-body p { margin: 0 0 10px; }

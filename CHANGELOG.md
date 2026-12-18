@@ -6,6 +6,8 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Changed
 
+- A talk recorded on the live screen opens with its transcript at once, at no extra cost: the words heard during the call become the draft, and with two tracks the FDE and the other side are already apart. The paid transcription is a link, "Transcribe more exactly (paid)". Before, every recorded talk asked for a second, paid transcription.
+- A recording can be removed from its own screen, and steps with nothing to do yet are not shown.
 - A recording can be removed from the library (press and hold) until the map quotes it. Its audio, transcript, notes and analysis are moved to `raw/library/removed-recordings/`, not erased.
 - Record is one split button: the arrow opens a menu with what to record, and while recording the bars in the button follow the real sound level.
 - The screen shows the offdesk logo (light and dark) instead of the ToruAI one.

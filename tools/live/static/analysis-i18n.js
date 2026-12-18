@@ -27,7 +27,7 @@ export const TEXT = {
     failedH: 'Transcription failed', interruptedH: 'Transcription interrupted', interruptedP: 'The program stopped while waiting for the transcript. The service may have charged for it.',
     noAudioH: 'No audio file', noAudioP: 'Only the live transcript is left of this recording. Without audio it cannot be transcribed with speakers separated.',
     againH: 'This recording already has a transcript', again: 'Transcribe again', keep: 'Keep the current one',
-    againWhy: { transcribed: 'A second transcription costs again. Your corrections will be lost.', interrupted: 'The previous request may have been charged. A new one costs again.', same_file: 'The same file was already transcribed under another name. A second transcription costs again.', in_graph: 'This conversation is already saved. A second transcription costs again.' },
+    paidBetter: 'Transcribe more exactly (paid)', againWhy: { live: 'This transcript comes from the call itself and cost nothing more. A paid one tells more than two people apart and is usually more exact. Your corrections will be lost.', transcribed: 'A second transcription costs again. Your corrections will be lost.', interrupted: 'The previous request may have been charged. A new one costs again.', same_file: 'The same file was already transcribed under another name. A second transcription costs again.', in_graph: 'This conversation is already saved. A second transcription costs again.' },
     incompleteH: 'The recording is not complete', incompleteGo: 'Transcribe what is here',
     // transcript
     speaker: (n) => `Speaker ${n}`, newSpeaker: '+ New speaker', changeSpeaker: 'Change speaker', firstName: 'First name', role: 'Role', thatsMe: 'That’s me',
@@ -99,7 +99,7 @@ export const TEXT = {
     failedH: 'Transkrypcja się nie udała', interruptedH: 'Transkrypcja została przerwana', interruptedP: 'Program zatrzymał się w trakcie. Usługa mogła już policzyć opłatę.',
     noAudioH: 'Brak pliku audio', noAudioP: 'Z tego nagrania został tylko zapis na żywo. Bez dźwięku nie da się zrobić transkrypcji z podziałem na osoby.',
     againH: 'To nagranie ma już transkrypcję', again: 'Transkrybuj jeszcze raz', keep: 'Zostaw obecną',
-    againWhy: { transcribed: 'Druga transkrypcja znowu kosztuje. Twoje poprawki znikną.', interrupted: 'Poprzednia próba mogła zostać policzona. Nowa znowu kosztuje.', same_file: 'Ten sam plik ma już transkrypcję pod inną nazwą. Druga znowu kosztuje.', in_graph: 'Ta rozmowa jest już zapisana. Druga transkrypcja znowu kosztuje.' },
+    paidBetter: 'Transkrybuj dokładniej (płatne)', againWhy: { live: 'Ta transkrypcja pochodzi z samej rozmowy i nic więcej nie kosztowała. Płatna rozróżnia więcej niż dwie osoby i zwykle jest dokładniejsza. Twoje poprawki znikną.', transcribed: 'Druga transkrypcja znowu kosztuje. Twoje poprawki znikną.', interrupted: 'Poprzednia próba mogła zostać policzona. Nowa znowu kosztuje.', same_file: 'Ten sam plik ma już transkrypcję pod inną nazwą. Druga znowu kosztuje.', in_graph: 'Ta rozmowa jest już zapisana. Druga transkrypcja znowu kosztuje.' },
     incompleteH: 'Nagranie nie jest kompletne', incompleteGo: 'Transkrybuj to, co jest',
     speaker: (n) => `Mówca ${n}`, newSpeaker: '+ Nowy mówca', changeSpeaker: 'Zmień mówcę', firstName: 'Imię', role: 'Rola', thatsMe: 'To ja',
     edit: 'Popraw', remove: 'Usuń', restore: 'Przywróć', cut: { surname: 'Wytnij nazwisko', email: 'Wytnij adres', number: 'Wytnij numer' }, saveText: 'Zapisz', split: 'Podziel w miejscu kursora', original: 'Przywróć oryginał',

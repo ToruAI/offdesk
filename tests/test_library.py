@@ -173,6 +173,20 @@ class ListTests(Case):
         self.assertEqual(self.lib.listing()['threads'], {})
         self.assertEqual([i['ref'] for i in self.lib.listing()['items']].count(f'rec:{stamp}'), 1)
 
+    def test_a_talk_recorded_here_is_a_draft_without_a_second_transcription(self):
+        conv = self.app.create_conversation('Zwroty')['id']
+        stamp = self.record(conv, 'Mikrofon: Ile zwrotów?')
+        self.app.add_spans(stamp, [{'t0': 9000, 't1': 9500, 'text': 'Komputer: Sto w miesiącu.'}])
+        self.app.stop_recording(stamp)
+        rec = next(r for r in self.lib.recordings.list() if stamp in r['file'])
+        self.assertEqual(rec['status'], 'draft')  # no "Transcribe (paid)" step
+        draft = self.lib.recordings.draft(rec['id'])
+        self.assertEqual([(s['speaker'], s['text']) for s in draft['segments']][-1], ('speaker_1', 'Sto w miesiącu.'))
+        self.assertEqual((draft['live'], draft['speakers']['speaker_0']['me'], draft['speakers']['speaker_1']['me']), (True, True, False))
+        self.app.add_spans(stamp, [{'t0': 9900, 't1': 9990, 'text': 'Mikrofon: Dziękuję.'}])  # a late line still gets in
+        self.lib.recordings.list()
+        self.assertIn('Dziękuję.', [s['text'] for s in self.lib.recordings.draft(rec['id'])['segments']])
+
     def test_recording_is_removed_until_the_map_quotes_it(self):
         conv = self.app.create_conversation('Zwroty')['id']
         stamp = self.record(conv)

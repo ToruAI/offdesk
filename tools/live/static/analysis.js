@@ -367,7 +367,7 @@ function saveForm(e) {
     ${d.flags.map((f) => `<button type="button" class="an-tag w" data-an="seg" data-a="${f.segment}">${t.flag[f.kind]} ${t.at} ${clock(f.t0)}</button>`).join('')}
     ${removed ? `<span class="muted">${t.removedN(removed)}</span>` : ''}
     ${list && list.date !== d.date ? `<label class="an-ck"><input type="checkbox" id="used" data-keep>${esc(t.usedList(list.title.split(' — ')[1] || list.title))}</label>` : ''}
-    <label class="an-ck"><input type="checkbox" id="consent" data-keep>${t.consent}</label>${btn('save', '', t.saveTalk, 'primary')}${lnk('transcribe', 'again', t.again)}</div>`;
+    <label class="an-ck"><input type="checkbox" id="consent" data-keep>${t.consent}</label>${btn('save', '', t.saveTalk, 'primary')}${d.live ? (e.rec.file.endsWith('.jsonl') ? '' : lnk('transcribe', 'live', t.paidBetter)) : lnk('transcribe', 'again', t.again)}${e.rec.source_id ? '' : `${lnk('removeRec', V.askRemove ? 'go' : '', V.askRemove ? t.removeSure : t.removeRec, 'danger')}${V.askRemove ? lnk('removeRec', 'no', t.removeNo) : ''}`}</div>`;
 }
 function savedView(e) {
   const t = L(), free = e.rec?.draft && e.state === 'saved' && !listed(e.sid).length;
@@ -677,6 +677,7 @@ async function transcribe(confirm) {
 }
 function askAgain(err) {
   V.dlg = () => { const t = L(); return err.code === 'audio_incomplete' ? `<h3>${t.incompleteH}</h3><p>${esc(err.message)}</p><div class="an-row">${btn('transcribeGo', '', t.incompleteGo, 'no')}${btn('closeDlg', '', t.cancel, 'primary')}</div>`
+    : err.data.reason === 'live' ? `<h3>${t.paidBetter}</h3><p>${t.againWhy.live}</p><div class="an-row"><label class="an-lbl" for="people">${t.people}</label><select class="an-in" id="people" data-keep>${[2, 3, 4, 5, 6, 1].map((n) => `<option>${n}</option>`).join('')}<option value="">${t.unknown}</option></select></div><div class="an-row">${btn('transcribeGo', '', t.transcribe, 'no')}${btn('closeDlg', '', t.keep, 'primary')}</div>`
     : `<h3>${t.againH}</h3><p>${t.againWhy[err.data.reason] || ''}</p><div class="an-row">${btn('transcribeGo', '', t.again, 'no')}${btn('closeDlg', '', t.keep, 'primary')}</div>`; };
 }
 async function saveTalk(confirmFlags) {
@@ -734,7 +735,7 @@ const A = {
   play: (a) => { const [rid, ms] = a.split(':'), src = `${BASE}/api/analysis/recordings/${rid}/audio`, at = Number(ms) / 1000; if (!player.paused && player.dataset.at === a) { player.pause(); return; } if (!player.src.endsWith(src)) player.src = src; player.dataset.at = a; player.currentTime = at; player.play().catch(() => {}); },
   // recording
   upload: () => $('anFile').click(),
-  transcribe: (a) => (a === 'again' ? (askAgain({ code: 'already_transcribed', data: { reason: 'transcribed' } }), draw()) : act(() => transcribe(entry().rec.status === 'interrupted'))),
+  transcribe: (a) => (a === 'again' || a === 'live' ? (askAgain({ code: 'already_transcribed', data: { reason: a === 'live' ? 'live' : 'transcribed' } }), draw()) : act(() => transcribe(entry().rec.status === 'interrupted'))),
   transcribeGo: () => act(() => transcribe(true)),
   editSeg: (id) => { V.ed = id || null; draw(); $(`es-${id}`)?.focus(); },
   saveSeg: (id) => { const v = plain($(`es-${id}`).value); V.ed = null; if (v !== segment(id).text) editDraft([{ op: 'text', id, text: v }]); else draw(); },
