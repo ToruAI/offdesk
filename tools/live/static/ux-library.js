@@ -406,7 +406,7 @@ const A = {
   library: (a, x) => openLibrary(null, x.closest('#form') ? 0 : null), look: lookAt, reload: () => { D.error = ''; draw(); load(); },
   unlook: () => { P.look = null; drawPanel(); const l = $('srcPane').querySelector('.ux-list'); if (l) l.scrollTop = P.scroll; },
   analysis: (ref) => { const i = find(ref), go = () => openMeeting(i); if (lib.open) closeLibrary(go); else go(); },
-  add: (a, x) => openAdd(x), comeBack: () => { const ref = comeBack; comeBack = null; openLibrary(ref); drawTags(); },
+  add: (a, x) => openAdd(x.id === 'plusAttach' ? $('attachBtn') : x), // from the + by the message box: the same dialog, focus goes back to the + comeBack: () => { const ref = comeBack; comeBack = null; openLibrary(ref); drawTags(); },
   scope: (n) => { scope = Number(n); justOff.clear(); drawLib(); }, choose, list: listOnly,
   folder: () => { folderOpen = !folderOpen; drawLib(); if (folderOpen) openFolder().then(() => lib.querySelector('.lib-folder')?.scrollIntoView({ block: 'start', behavior: reduced.matches ? 'auto' : 'smooth' })); },
   showAll: () => { scope = 0; query = ''; kindOf = ''; $('findSource').value = ''; $('category').value = ''; drawLib(); },
