@@ -208,7 +208,7 @@ class Library:
             m = re.search(r'\d{4}-\d{2}-\d{2}-(\d{2})(\d{2})', Path(r['file']).name)
             items[ref] = {'ref': ref, 'kind': 'meeting', 'origin': 'recording', 'title': s['name'] if s else '', 'date': r['date'],
                           'time': f'{m[1]}:{m[2]}' if m else '', 'file': r['file'], 'recording_id': r['id'], 'source_id': r['source_id'],
-                          'status': r['status'], 'seconds': r['seconds'], 'removable': False, 'readable': r['status'] not in ('new', 'failed', 'interrupted')
+                          'status': r['status'], 'seconds': r['seconds'], 'removable': not r['source_id'] and r['status'] != 'running', 'cited': bool(r['source_id']), 'readable': r['status'] not in ('new', 'failed', 'interrupted')
                           or (self.raw / 'live' / f'{Path(r["file"]).stem}.jsonl').is_file()}
             if r['source_id']:
                 alias[f'source:{r["source_id"]}'] = ref
@@ -448,6 +448,18 @@ class Library:
         """Take away something added here that nothing quotes. It can come back for a day."""
         with self.lock:
             item = self._find(ref)
+            if item['origin'] == 'recording':  # a recording that is not a source of the map yet
+                if item.get('source_id'):
+                    raise ApiError(409, 'source_cited', 'The map quotes this source, so it stays.')
+                self.recordings.remove(item['recording_id'])
+                gone = item['ref']
+
+                def forget(state):
+                    state['threads'] = {s: left for s, refs in state['threads'].items() if (left := [r for r in refs if r != gone])}
+                    state['favourites'] = [r for r in state['favourites'] if r != gone]
+                self._change(forget)
+                self.notify('items')
+                return {'removed': gone, 'undo': False, **self.listing()}
             if item['origin'] != 'library':
                 raise ApiError(409, 'not_yours', 'This source cannot be removed, only detached from a thread.')
             if item['cited']:

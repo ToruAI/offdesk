@@ -6,6 +6,7 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ### Changed
 
+- A recording can be removed from the library (press and hold) until the map quotes it. Its audio, transcript, notes and analysis are moved to `raw/library/removed-recordings/`, not erased.
 - Record is one split button: the arrow opens a menu with what to record, and while recording the bars in the button follow the real sound level.
 - The screen shows the offdesk logo (light and dark) instead of the ToruAI one.
 - The chat header is one calm block: the title, the audio source as an icon by the record button, the goal as a quiet line, and waiting questions as a small tag that opens them. Today's cost sits by the model, and "Check on the web" is in the + menu of the message box.

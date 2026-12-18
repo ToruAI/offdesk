@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 import uuid
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime
 
 from tools import doctor, workspace
 from tools.live import audio_chunks
@@ -157,6 +157,26 @@ class Recordings:
         if f is None:
             raise ApiError(404, 'no_recording', 'This recording does not exist.')
         return f
+
+    def remove(self, rid):
+        """Take a recording nobody built on out of sight: its audio, transcript, notes and analysis go to
+        raw/library/removed-recordings/, which no list reads. Nothing is erased, so a mistake can be put back by hand."""
+        with self.lock:
+            f = self.file(rid)
+            if rid in self.running or (read_json(self.dir / rid / 'job.json', {}) or {}).get('status') == 'running':
+                raise ApiError(409, 'recording_busy', 'This recording is being transcribed. Try again when it is done.')
+            stem = f.stem
+            found = {p for folder in {f.parent, self.raw / 'live'} if folder.is_dir() for p in folder.iterdir()
+                     if p.is_file() and (p.name.startswith(f'{stem}.') or p.name.startswith(f'{stem}-TRANSKRYPCJA'))}
+            box = self.raw / 'library' / 'removed-recordings' / f'{datetime.now():%Y%m%d-%H%M%S}-{rid}'
+            for p in sorted(found | {f}):
+                to = box / p.relative_to(self.raw)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(p), str(to))
+            if (self.dir / rid).is_dir():
+                (box / 'analysis').mkdir(parents=True, exist_ok=True)
+                shutil.move(str(self.dir / rid), str(box / 'analysis' / rid))
+            return self.rel(box)
 
     def audio(self, rid):
         f = self.file(rid)

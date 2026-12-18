@@ -307,7 +307,7 @@ function drawPreview(fresh = false) {
   box.innerHTML = `<button type="button" class="lnk list-back" data-ux="list">${t.listBack}</button><div class="lib-row"><span class="muted">${esc([about(i), size(i.size)].filter(Boolean).join(' · '))}</span><button type="button" class="heart" id="libHeart" data-ux="heart" aria-label="${t.favourite}"><svg width="25" height="25" viewBox="0 0 24 24"><defs><clipPath id="inside"><path d="${HEART}"/></clipPath></defs><g clip-path="url(#inside)"><g class="liquid"><path class="wave" d="M-25 3q6-4 12 0t12 0t12 0t12 0t12 0t12 0v30h-72z" fill="currentColor"/></g></g><path d="${HEART}" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button></div>
     <h2>${esc(titleOf(i))}</h2><div class="ux-acts"><button type="button" class="btn small" id="libAttach" data-ux="attach"></button>${i.kind === 'meeting' && !live(i) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.openAnalysis}</button>` : ''}${i.kind !== 'meeting' && toDecide(i.source_id) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.decide(toDecide(i.source_id))}</button>` : ''}</div>
     ${i.file && i.origin === 'folder' ? `<p class="muted ux-path">${esc(i.file)}</p>` : ''}${i.kind === 'meeting' ? '' : '<div class="ux-body"></div>'}<h3>${t.relatedThreads}</h3><div id="relations"></div>${i.kind === 'meeting' ? `<h3>${t.fromTranscript}</h3><div class="ux-body"></div>` : ''}
-    ${i.removable ? `<p><button type="button" class="btn small" id="hold">${t.hold}</button></p>` : i.origin === 'library' ? `<p class="muted">${t.cited}</p>` : ''}`;
+    ${i.removable ? `<p><button type="button" class="btn small" id="hold">${t.hold}</button></p>` : i.origin === 'library' || i.cited ? `<p class="muted">${t.cited}</p>` : ''}`;
   fillBody(box.querySelector('.ux-body'), i.ref, () => open === i.ref && lib.open);
   syncRows();
   if (!fresh) animate(box, [{ opacity: 0.42 }, { opacity: 1 }], 110);
@@ -341,6 +341,7 @@ function startHold() {
     try {
       const d = await app.api('/api/library/remove', { ref });
       open = null; take(d); arrange(); lib.classList.remove('detail'); draw(); drawPreview(true);
+      if (d.undo === false) { toast(T().removedRec, 6000); return; } // a recording: moved aside on disk, no undo here
       toast(T().removed, 9000, T().undoLabel, async () => {
         try { const b = await app.api('/api/library/restore', { ref }); open = ref; take(b); arrange(); draw(); drawPreview(true); } catch (e) { toast(e.message); }
       });
