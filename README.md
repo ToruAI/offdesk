@@ -42,53 +42,15 @@ In **Client sources**, add a note or a document. Start a **New thread** and atta
 
 [Configure AI and transcription](#llm-provider-model-and-where-to-enter-your-key) · [Connect a coding agent](#connect-a-coding-agent) · [Self-host](docs/self-hosting.md) · [Contribute](#from-a-clone)
 
-## Try the demo
-
-With [uv](https://docs.astral.sh/uv/) installed, run
-
-```bash
-uvx offdesk demo
-```
-
-With Node 18+ and uv, you can also run `npx -y offdesk demo`. Both commands open a local copy of the **Southwest Airlines** case in `./offdesk-demo`. Exploring it requires no API key or database server.
-
-Open **Company map** and find **Disconnected aircraft and crew scheduling systems**. Follow the links to the affected teams, then check the evidence behind the loss estimate. Flight records confirm the cancellation count. The cost per cancellation is still an estimate.
-
-<details>
-<summary>Run the demo with a coding agent</summary>
-
-Paste this into Claude Code, Codex or Antigravity.
-
-```text
-Clone https://github.com/ToruAI/offdesk and read AGENTS.md.
-Run the demo in the background. Show me the most expensive problem,
-the quotes behind its numbers and what still needs verification.
-```
-
-For agent setup, see [AGENTS.md](AGENTS.md). Use a writable copy of the demo and leave `examples/demo-en/graph/` unchanged.
-
-</details>
-
 ## From a call to a decision
 
 1. **Start a thread.** Attach meetings, files, notes or links from **Client sources**. Each thread keeps its own selection. You can start without a meeting and add one later.
-2. **Record a conversation.** Confirm consent and select a microphone or call audio. Follow the live transcript with [transcription enabled](#recording-and-privacy). If you switch threads, the recording stays with the original thread.
-3. **Review the evidence.** Open a meeting and select **Proposals**. Compare each suggestion with the highlighted passage. Approve, correct or reject it. **Undo** reverses a decision.
-4. **Explore the map.** Select an item to inspect its connections and sources. **More links** reveals hidden connections. Ask the agent about an item or return to your thread.
+2. **Record a conversation.** Press **Record** after the other side agrees; the arrow next to it picks a microphone or call audio. With call audio, you and the other side are transcribed on two separate tracks. Follow the live transcript with [transcription enabled](#recording-and-privacy).
+3. **After the meeting.** When you stop, the meeting opens with a summary of the talk. Go through the analysis now, or let the agent prepare it while you go into the next meeting. The live transcript is already the draft, so nothing has to be transcribed again.
+4. **Review the evidence.** Under **Proposals**, compare each suggestion with the highlighted passage. Approve, correct or reject it. **Undo** reverses a decision. Nothing reaches the map without your approval. The **Debrief** lists what was agreed (who, what, by when), what worked in the conversation and what to do better, each with its quote.
+5. **Explore the map.** Select an item to inspect its connections and sources. **More links** reveals hidden connections. Ask the agent about an item or return to your thread.
 
 Read more about [threads and sources](docs/threads-and-sources.md).
-
-## How to read a loss estimate
-
-The [Southwest case](examples/demo-en/README.md) combines U.S. Senate testimony with U.S. Department of Transportation flight records. The sources answer different questions.
-
-| Question | Evidence | What it tells you |
-| --- | --- | --- |
-| Where did scheduling break down? | Senate testimony | Aircraft and crew scheduling relied on separate systems, affecting dispatch and crew reassignment. |
-| How many cancellations were coded as carrier-related? | BTS flight records | BTS lists 14,424 cancellations under carrier code A for the event. It does not attribute every cancellation to this one problem. |
-| What did each cancellation cost? | Analyst estimate | $45,000–$50,000 per flight, pending verification. |
-
-Offdesk checks each supporting quote against the source text. It multiplies frequency by cost per occurrence and gives the result the confidence of its weakest input. An event total stays separate from an annual loss. Here, verifying the cancellation count still leaves the cost per flight open.
 
 ## Setup and run
 
@@ -134,8 +96,8 @@ The live screen runs a coding agent CLI for chat and analysis. You can also use 
 
 | Feature | Provider | Setup |
 |---|---|---|
-| Local chat, live questions and meeting proposals | Claude Code (`claude`). Chat uses the CLI default. Live analysis defaults to `sonnet`. | Sign in with `claude` or set `ANTHROPIC_API_KEY`. Local **Settings** also accepts the key. |
-| Alternative local chat | Antigravity (`agy`) | Sign in with Google using `agy`, then select it under **Settings** or pass `--agent agy`. Meeting proposals require Claude Code. |
+| Local chat, live questions and meeting proposals | Claude Code (`claude`). Pick the chat model by the message box; the list comes from Claude Code itself. The **Models** page sets a model per task (chat, live questions, web checks) and shows today's cost. | Sign in with `claude` or set `ANTHROPIC_API_KEY`. Local **Settings** asks for the key only when Claude Code is not signed in. |
+| Alternative local chat | Antigravity (`agy`) | Sign in with Google using `agy`; its models then appear in the model picker. You can also pass `--agent agy`. Meeting proposals require Claude Code. |
 | Terminal skills and MCP only | **OpenAI** Codex (`codex`) can use the skills and the MCP server in the terminal. It is not a backend of the live screen chat. | Codex's own sign-in or `OPENAI_API_KEY`. |
 | Optional transcription | ElevenLabs Scribe | Set `ELEVENLABS_API_KEY` or use local **Settings**. The browser uses a short-lived token for live audio. |
 
@@ -150,6 +112,45 @@ When upgrading a hosted server, finish pending uploads first and reload browser 
 **Without any key** you still get: the Relate graph, Cypher/Python queries, the MCP server, maps, problems, gaps, stage and POC readiness, the YAML export and the test suite.
 
 **Semantic search** (optional, no key, runs locally): `uv sync --extra search`, then `uv run offdesk search ./offdesk-demo` builds the index. The first run downloads the pinned `BAAI/bge-m3` model (about 2.3 GB); on Linux, PyTorch may also pull several GB of CUDA libraries. Without the index, MCP queries fall back to literal matching and say so.
+
+## Try the demo
+
+With [uv](https://docs.astral.sh/uv/) installed, run
+
+```bash
+uvx offdesk demo
+```
+
+With Node 18+ and uv, you can also run `npx -y offdesk demo`. Both commands open a local copy of the **Southwest Airlines** case in `./offdesk-demo`. Exploring it requires no API key or database server.
+
+Open **Company map** and find **Disconnected aircraft and crew scheduling systems**. Follow the links to the affected teams, then check the evidence behind the loss estimate. Flight records confirm the cancellation count. The cost per cancellation is still an estimate.
+
+<details>
+<summary>Run the demo with a coding agent</summary>
+
+Paste this into Claude Code, Codex or Antigravity.
+
+```text
+Clone https://github.com/ToruAI/offdesk and read AGENTS.md.
+Run the demo in the background. Show me the most expensive problem,
+the quotes behind its numbers and what still needs verification.
+```
+
+For agent setup, see [AGENTS.md](AGENTS.md). Use a writable copy of the demo and leave `examples/demo-en/graph/` unchanged.
+
+</details>
+
+## How to read a loss estimate
+
+The [Southwest case](examples/demo-en/README.md) combines U.S. Senate testimony with U.S. Department of Transportation flight records. The sources answer different questions.
+
+| Question | Evidence | What it tells you |
+| --- | --- | --- |
+| Where did scheduling break down? | Senate testimony | Aircraft and crew scheduling relied on separate systems, affecting dispatch and crew reassignment. |
+| How many cancellations were coded as carrier-related? | BTS flight records | BTS lists 14,424 cancellations under carrier code A for the event. It does not attribute every cancellation to this one problem. |
+| What did each cancellation cost? | Analyst estimate | $45,000–$50,000 per flight, pending verification. |
+
+Offdesk checks each supporting quote against the source text. It multiplies frequency by cost per occurrence and gives the result the confidence of its weakest input. An event total stays separate from an annual loss. Here, verifying the cancellation count still leaves the cost per flight open.
 
 ---
 
