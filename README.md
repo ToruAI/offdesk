@@ -22,6 +22,10 @@
 
 You spend days interviewing people at a company. Everyone has a different idea of what is broken, few know what it costs, and the evidence is scattered across calls, notes and spreadsheets. offdesk turns them into one evidence-backed map, so you see where money is lost, what still needs checking and which fix is worth building.
 
+[![Problems ranked by annual loss, the numbers behind the first one with their quotes, the problem on the company map, the meeting where it came up, the debrief and the questions for the next visit.](assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
+
+*Northline Bakery is a fictional example with prepared meetings and numbers. Your new project starts empty.*
+
 - **Put a price on problems.** Losses are computed in code from how often something happens and what one occurrence costs, and each number shows whether someone said it or a document confirms it.
 - **Trace every problem to its source.** Click a problem and read the exact words from the conversation.
 - **See how the company works.** Processes in order, who owns them, which systems they use, and where the problems sit.
@@ -30,10 +34,6 @@ You spend days interviewing people at a company. Everyone has a different idea o
 - **Build one fix.** When a problem has a cost range, an owner and data access, your coding agent (Claude Code, Codex or Antigravity) builds a proof of concept and audits it against the map.
 
 Your client folder stays on your computer. The map, the gaps and the MCP server work without any API key.
-
-[![Problems ranked by annual loss, the numbers behind the first one with their quotes, the problem on the company map, the meeting where it came up, the debrief and the questions for the next visit.](assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
-
-*Northline Bakery is a fictional example with prepared meetings and numbers. Your new project starts empty.*
 
 ## Install and start a new project
 
