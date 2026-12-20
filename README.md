@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Find the problem worth fixing in a company, and show the evidence for it.</strong></p>
+<p align="center"><strong>Ask better questions in the meeting. Leave with a costed, evidence-backed map your coding agent can build from.</strong></p>
 
 <p align="center">
   <a href="#install-and-start-a-new-project"><strong>Install and start a new project</strong></a> &nbsp; · &nbsp;
@@ -20,18 +20,17 @@
   <a href="https://relatedb.ai/"><img alt="Built on Relate" src="https://img.shields.io/badge/graph-Relate%20(embedded)-4a3fab?style=flat-square"></a>
 </p>
 
-You spend days interviewing people at a company. Everyone has a different idea of what is broken, few know what it costs, and the evidence is scattered across calls, notes and spreadsheets. offdesk turns them into one evidence-backed map, so you see where money is lost, what still needs checking and which fix is worth building.
+You spend days interviewing people at a company. Everyone has a different idea of what is broken, few know what it costs, and what was said is gone by the next meeting. offdesk sits in the call with you, then turns what it heard into a map of the company where every problem has a price and a quote behind it.
 
-[![Problems ranked by annual loss, the numbers behind the first one with their quotes, the problem on the company map, the meeting where it came up, the debrief and the questions for the next visit.](assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
+[![A client call on the offdesk live screen: both sides transcribed, a suggested question, an answer from the agent with a web check. Then the proposal beside its quote, the debrief, the problem with its cost on the company map, and a coding agent answering from the same map.](assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
 
-*Northline Bakery is a fictional example with prepared meetings and numbers. Your new project starts empty.*
+*Northline Bakery is a fictional example. The call in the animation is staged on the real screen with prepared lines, and the terminal at the end is an illustration. Your new project starts empty.*
 
-- **Put a price on problems.** Losses are computed in code from how often something happens and what one occurrence costs, and each number shows whether someone said it or a document confirms it.
-- **Trace every problem to its source.** Click a problem and read the exact words from the conversation.
-- **See how the company works.** Processes in order, who owns them, which systems they use, and where the problems sit.
-- **Record a meeting and let the agent do the paperwork.** A live transcript during the call. Afterwards, a summary, proposals for the map with their quotes, and a debrief with what was agreed. Nothing enters the map until you approve it.
-- **Know what to ask next.** offdesk shows the missing numbers, owners and teams nobody has talked to, and turns them into questions for the next visit.
-- **Build one fix.** When a problem has a cost range, an owner and data access, your coding agent (Claude Code, Codex or Antigravity) builds a proof of concept and audits it against the map.
+- **Know what to ask during the meeting.** offdesk listens to both sides of the call, shows the transcript live and suggests the next question from what was just said and from what the map still lacks.
+- **Ask your agent and check facts while you talk.** Write to the agent mid-call, or let it look up a name or a claim on the web and show the source.
+- **Turn the conversation into proposals and agreed actions.** After every meeting: proposals for the map, each beside its quote, and a debrief with who agreed to do what, by when. Go through it right away or let the agent prepare it while you are in the next call. Nothing enters the map until you approve it.
+- **See the company and what its problems cost.** Processes in order, who owns them, which systems they use. Losses are computed in code from how often something happens and what one occurrence costs, and each number shows whether someone said it or a document confirms it.
+- **Build the fix with your own coding agent.** The map is open to Claude Code, Codex and Antigravity through MCP and skills: pick the problem worth solving, build a proof of concept and audit it against the evidence.
 
 Your client folder stays on your computer. The map, the gaps and the MCP server work without any API key.
 
