@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Map how a company works and trace each problem back to the evidence.</strong></p>
+<p align="center"><strong>Find the problem worth fixing in a company, and show the evidence for it.</strong></p>
 
 <p align="center">
   <a href="#install-and-start-a-new-project"><strong>Install and start a new project</strong></a> &nbsp; · &nbsp;
@@ -20,11 +20,20 @@
   <a href="https://relatedb.ai/"><img alt="Built on Relate" src="https://img.shields.io/badge/graph-Relate%20(embedded)-4a3fab?style=flat-square"></a>
 </p>
 
-Offdesk connects interviews, documents and operational data in a company map. Follow a problem to the people and systems involved, check the original quote and see which costs still need verification.
+You spend days interviewing people at a company. Everyone has a different idea of what is broken, few know what it costs, and the evidence is scattered across calls, notes and spreadsheets. offdesk turns them into one evidence-backed map, so you see where money is lost, what still needs checking and which fix is worth building.
 
-[![A reviewer opens duplicate order entry on the bakery map and checks the highlighted quote in the wholesale meeting.](assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
+- **Put a price on problems.** Losses are computed in code from how often something happens and what one occurrence costs, and each number shows whether someone said it or a document confirms it.
+- **Trace every problem to its source.** Click a problem and read the exact words from the conversation.
+- **See how the company works.** Processes in order, who owns them, which systems they use, and where the problems sit.
+- **Record a meeting and let the agent do the paperwork.** A live transcript during the call. Afterwards, a summary, proposals for the map with their quotes, and a debrief with what was agreed. Nothing enters the map until you approve it.
+- **Know what to ask next.** offdesk shows the missing numbers, owners and teams nobody has talked to, and turns them into questions for the next visit.
+- **Build one fix.** When a problem has a cost range, an owner and data access, your coding agent (Claude Code, Codex or Antigravity) builds a proof of concept and audits it against the map.
 
-*Northline Bakery is a fictional example with prepared interview notes and proposals. Your new project starts empty.*
+Your client folder stays on your computer. The map, the gaps and the MCP server work without any API key.
+
+[![Problems ranked by annual loss, the numbers behind the first one with their quotes, the problem on the company map, the meeting where it came up, the debrief and the questions for the next visit.](assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
+
+*Northline Bakery is a fictional example with prepared meetings and numbers. Your new project starts empty.*
 
 ## Install and start a new project
 
