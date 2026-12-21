@@ -4,6 +4,8 @@ Endpoints and payloads: tools/live/README.md, section "Analysis mode".
 """
 import json
 import re
+import threading
+import time
 from datetime import date
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -90,6 +92,12 @@ class AnalysisApi:
                 if body.get('questions_file'):  # the list used in this conversation gets its day
                     saved['questions_file'] = self.questions.set_date(body['questions_file'], saved['date'])['name']
                 return saved
+            case ['recordings', rid, 'auto']:
+                if not getattr(self.app, 'claude', None):
+                    raise ApiError(503, 'no_agent', 'Proposals need Claude Code: the command claude is not in PATH.')
+                saved = self.recordings.auto(rid)
+                threading.Thread(target=self._run_when_free, args=(saved['source_id'],), daemon=True).start()
+                return saved
             case ['run']:
                 return {'run': self.agent.start(body.get('source_id'), confirm=body.get('confirm') is True)}
             case ['run', 'stop']:
@@ -107,6 +115,17 @@ class AnalysisApi:
             case ['questions', name, 'date']:
                 return self.questions.set_date(name, body.get('date'))
         raise ApiError(404, 'not_found', 'not found')
+
+    def _run_when_free(self, source_id, wait=5, tries=720):
+        """The agent reads one conversation at a time: an automatic analysis waits for its turn."""
+        for _ in range(tries):
+            try:
+                return self.agent.start(source_id)
+            except ApiError as exc:
+                if exc.code != 'agent_running':
+                    return None  # already analysed, too long, no agent: the meeting screen says which
+            time.sleep(wait)
+        return None
 
     def chat_context(self, scope, body):
         """What a chat message carries, from the request that brings its text: the thread, the sources shown as attached

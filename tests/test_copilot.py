@@ -347,7 +347,7 @@ class CopilotTests(unittest.TestCase):
                 self.c.enqueue([term(n)], [])
             time.sleep(.1)
             self.assertEqual(sum(x['status'] == 'running' for x in self.c.items()), copilot.MAX_PARALLEL)
-            self.app.model_override, self.app.agent_backend, self.app.analysis_auto, self.app.analysis_interval = '', 'claude', True, 3
+            self.app.task_models, self.app.agent_backend, self.app.analysis_auto, self.app.analysis_interval = {}, 'claude', True, 3
             self.assertFalse(self.app.update_settings({'research': False})['research'])  # the switch stops everything at once
             gate.set()
             self.settle()

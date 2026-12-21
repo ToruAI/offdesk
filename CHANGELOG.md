@@ -4,6 +4,30 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Changed
+- Live screen: when a recording ends, its meeting opens at once with the summary of the talk and two ways on: go through the analysis now, or let the agent do it automatically. The automatic way saves the talk (only with the consent noted at the start, and with everything that looks like personal data cut out), prepares proposals for the map, a debrief and questions, and approves nothing; the meeting waits on the list, marked as analysed automatically.
+- Live screen: the debrief also lists what was agreed (who does what, by when) and up to three observations on the sales side of the talk, each with its quote.
+
+- A talk recorded on the live screen opens with its transcript at once, at no extra cost: the words heard during the call become the draft, and with two tracks the FDE and the other side are already apart. The paid transcription is a link, "Transcribe more exactly (paid)". Before, every recorded talk asked for a second, paid transcription.
+- A recording can be removed from its own screen, and steps with nothing to do yet are not shown.
+- A recording can be removed from the library (press and hold) until the map quotes it. Its audio, transcript, notes and analysis are moved to `raw/library/removed-recordings/`, not erased.
+- Record is one split button: the arrow opens a menu with what to record, and while recording the bars in the button follow the real sound level.
+- The screen shows the offdesk logo (light and dark) instead of the ToruAI one.
+- The chat header is one calm block: the title, the audio source as an icon by the record button, the goal as a quiet line, and waiting questions as a small tag that opens them. Today's cost sits by the model, and "Check on the web" is in the + menu of the message box.
+- The message box is one rounded field, like Claude's: attached sources on top only when the Sources panel is not on screen, the text grows with what you write, and + (attach), the model and a round send button sit inside it. Suggestions under an answer are quieter.
+- Code blocks in answers have a Copy button, wrap long lines, and a block over 12 lines starts folded with "Show more". An answer has Copy by its time and model.
+- The chat model is picked by the message box, the way the Claude app does it, with its effort level. The list comes from the tools themselves: Claude Code reports its models (the same list as `/model`, older ones under "More models") and Antigravity lists its own through `agy models`. No model name is typed in or built into offdesk.
+- A new **Models** page gives each task its own model (chat, live questions, spotting, web checks), offers ready-made sets (Quality, Balanced, Saving) and shows what each task cost today and how many calls it made. Before, spotting always ran on Haiku and live questions and web checks on Sonnet, set in three unlabelled text fields.
+- Settings lost the agent backend list and the free-text model field. The Anthropic key field shows only when Claude Code is not signed in or a key is already saved.
+
+### Fixed
+
+- The "Thinking…" line no longer shows as a wide framed bar; it is a quiet line with the current step and how long it has run.
+- Links in answers are clickable: `[text](https://…)` shows the text, a bare address shows its domain, and a link to a local file shows the file name instead of the raw path. `---` draws a line and a numbered list that continues after bullets keeps its numbers.
+- Antigravity in the chat may run the same read-only commands as Claude Code (`ls`, `git status`, the render tools). Before, it was denied every command, and a turn that needed one ended with no answer at all.
+- A chat turn that ends without an answer now says so, with the blocked command if there was one, instead of showing an empty message.
+- The ToruAI logo on the live screen shows again: 0.3.0 left `assets/toruai-logo.svg` out of the Python package.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

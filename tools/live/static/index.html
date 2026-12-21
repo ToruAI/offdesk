@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/copilot.css">
 <link rel="stylesheet" href="/static/ux-shell.css">
 <link rel="stylesheet" href="/static/ux-library.css">
+<link rel="stylesheet" href="/static/ux-models.css">
 <script src="/static/ux-theme.js"></script>
 </head>
 <body>
@@ -30,7 +31,7 @@
     <aside class="side-nav" id="sidebar" aria-label="Workspace navigation">
       <div class="side-brand">
         <div class="brand-row">
-          <img class="logo-img" src="/static/logo.svg" alt="ToruAI" width="68" height="23">
+          <img class="logo-img logo-light" src="/static/logo.svg" alt="offdesk" width="80" height="23"><img class="logo-img logo-dark" src="/static/logo-dark.svg" alt="" width="80" height="23">
           <button class="nav-collapse" id="navCollapse" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">«</button>
         </div>
         <div class="brand-meta">
@@ -46,6 +47,10 @@
         <button class="nav-item ttab" role="tab" data-p="map" aria-selected="false" title="Company map">
           <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="18" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8.4 10.8 15.6 7.2M8.4 13.2 15.6 16.8" stroke="currentColor" stroke-width="1.8"/></svg>
           <span class="lbl" data-i18n="tab_map">Company map</span>
+        </button>
+        <button class="nav-item ttab" role="tab" data-p="models" aria-selected="false" title="Models">
+          <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M9 4v16M4 9.5h5M4 14.5h5" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span class="lbl" data-i18n="tab_models">Models</span>
         </button>
         <button class="nav-item" id="openLibrary" type="button">
           <svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2.2 2.5h8.2A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-12Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
@@ -82,20 +87,20 @@
         <button class="lnk" id="midBack" type="button" hidden></button>
         <h2 id="midTitle"></h2>
         <span class="live-status" id="liveStatus" hidden><i class="dot" aria-hidden="true"></i><span id="clock">00:00:00</span><button class="lnk" id="recThread" type="button"></button></span>
+        <button type="button" class="q-chip" id="qChip" aria-expanded="false" hidden></button>
         <span class="rec-set">
-        <div class="rec-source pick" id="audioPick">
-          <svg class="src-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-          <select class="audio-mode" id="audioMode" aria-label="Audio source">
+          <button class="rec off" id="rec" type="button" aria-pressed="false">
+            <svg class="rec-mic-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span class="rec-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            <span id="recLabel">record</span>
+          </button>
+          <button type="button" class="rec-more" id="audioPick" popovertarget="audioMenu"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <select id="audioMode" hidden aria-label="Audio source">
             <option value="mic">Mic</option>
             <option value="call">Call: mic + PC</option>
             <option value="mic-raw">Mic (no AEC)</option>
           </select>
-        </div>
-          <button class="rec off" id="rec" type="button" aria-pressed="false">
-            <svg class="rec-mic-ic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <span class="rec-stop-ic" aria-hidden="true"></span>
-            <span id="recLabel">record</span>
-          </button>
+          <div id="audioMenu" popover class="origin-menu"></div>
         </span>
       </header>
       <div class="focus" id="focus">
@@ -131,6 +136,7 @@
         </div>
       </div>
 
+      <div class="pane pane-models" data-pane="models" hidden><div class="models-page" id="modelsPage"></div></div>
       <div class="pane pane-frame pane-map" data-pane="map" hidden>
         <div class="frame-wrap"><iframe id="mapFrame" title="Company map" sandbox="allow-scripts" src="about:blank"></iframe></div>
       </div>
@@ -138,14 +144,28 @@
       <div id="agentPanes"></div>
 
       <form class="composer" id="form">
+        <div class="composer-box">
         <div class="tags" id="tags"></div>
         <label for="msg" class="sr-only">Message to agent</label>
-        <textarea id="msg" rows="2" autocomplete="off"></textarea>
+        <textarea id="msg" rows="1" autocomplete="off"></textarea>
         <div class="composer-row">
-          <span class="hint" id="hint"></span>
-          <span class="agent-badge" id="agentBadge" hidden></span>
-          <button class="btn" id="stop" type="button" hidden>Stop</button>
-          <button class="btn primary" id="send" type="submit">Send</button>
+          <span class="plus-wrap">
+          <div class="plus-pop" id="plusPop" hidden>
+            <button type="button" class="plus-item" id="plusAttach" data-ux="add"></button>
+            <label class="plus-item web-switch" id="webSwitch"><input type="checkbox" id="webOn"><span></span></label>
+          </div>
+          <button type="button" class="attach-btn" id="attachBtn" aria-haspopup="menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          </span>
+          <span class="hint" id="hint" aria-live="polite"></span>
+          <span class="web-info" id="webInfo"></span>
+          <span class="model-pick" id="modelPick" hidden>
+            <button type="button" class="model-pill" id="modelPill" aria-haspopup="listbox" aria-expanded="false"></button>
+            <span class="effort-seg" id="effortSeg" role="group"></span>
+            <div class="model-pop" id="modelPop" role="listbox" hidden></div>
+          </span>
+          <button class="round-btn stop" id="stop" type="button" hidden><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2.5" fill="currentColor"/></svg></button>
+          <button class="round-btn send" id="send" type="submit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+        </div>
         </div>
       </form>
     </section>
@@ -242,18 +262,6 @@
           <label class="chk"><span data-i18n="setTransSize">Size of the transcript text</span> <select id="setTransSize"><option value="13.5"></option><option value="16"></option><option value="19"></option></select></label>
         </div>
         <div class="set-row">
-          <label for="setAgent" id="setAgentLbl">Agent CLI backend</label>
-          <select id="setAgent"></select>
-        </div>
-        <div class="set-row">
-          <label for="setModel" id="setModelLbl">Model override (optional)</label>
-          <input id="setModel" type="text" placeholder="default">
-        </div>
-        <div class="set-row">
-          <label for="setAnalysisModel" id="setModelsLbl">Models: questions / spotting / web checks</label>
-          <div class="set-models"><input id="setAnalysisModel" type="text"><input id="setSpotModel" type="text" aria-labelledby="setModelsLbl"><input id="setResearchModel" type="text" aria-labelledby="setModelsLbl"></div>
-        </div>
-        <div class="set-row">
           <label id="setAnalysisLbl">Live transcript analysis</label>
           <div class="set-inline">
             <label class="chk"><input type="checkbox" id="auto" checked> <span id="setAutoLbl">auto every</span></label>
@@ -261,7 +269,7 @@
             <span id="setMinLbl">min</span>
           </div>
         </div>
-        <div class="set-row">
+        <div class="set-row" id="anthropicRow">
           <label for="setAnthropicKey" id="setAnthropicLbl">Anthropic API key (Claude Code) <span class="key-pill" id="anthropicKeyStatus"></span></label>
           <input id="setAnthropicKey" type="password" autocomplete="new-password" placeholder="sk-ant-… (optional if signed into claude)">
         </div>
@@ -286,5 +294,6 @@
 <script type="module" src="/static/analysis.js"></script>
 <script type="module" src="/static/ux-library.js"></script>
 <script type="module" src="/static/ux-shell.js"></script>
+<script type="module" src="/static/ux-models.js"></script>
 </body>
 </html>

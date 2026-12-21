@@ -16,7 +16,6 @@ export const COPILOT_I18N = {
     factState: { queued: 'waiting', running: 'checking…', none: 'not found', timeout: 'ran out of time', error: 'failed', stopped: 'stopped' },
     factHide: 'Move to the list', factShow: 'Show above', factMissed: (t) => `Not found on the web: ${t}`,
     checkStarted: (t) => `Checking in the background: ${t}`, checkNotWeb: 'The agent is still answering. Send this again in a moment.',
-    setModels: 'Models: questions / spotting / web checks',
   },
   pl: {
     goalLbl: 'Cel', goalPh: 'Co chcesz wynieść z tej rozmowy? Pod to idą pytania i sprawdzanie w internecie.',
@@ -32,7 +31,6 @@ export const COPILOT_I18N = {
     factState: { queued: 'czeka', running: 'sprawdzam…', none: 'nie znalazłem', timeout: 'zabrakło czasu', error: 'błąd', stopped: 'przerwane' },
     factHide: 'Przenieś na listę', factShow: 'Pokaż wyżej', factMissed: (t) => `Nie znalazłem w internecie: ${t}`,
     checkStarted: (t) => `Sprawdzam w tle: ${t}`, checkNotWeb: 'Agent jeszcze odpowiada. Wyślij to za chwilę jeszcze raz.',
-    setModels: 'Modele: pytania / wyłapywanie / sprawdzanie',
   },
 };
 
@@ -46,9 +44,7 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
   $('goalBar').innerHTML = `
     <label class="goal-lbl" for="goalText"></label>
     <input id="goalText" type="text" maxlength="400" autocomplete="off">
-    <span class="goal-src" id="goalSrc" hidden><span></span> <button type="button" id="goalUndo"></button></span>
-    <span class="web-info" id="webInfo"></span>
-    <label class="web-switch" id="webSwitch"><input type="checkbox" id="webOn"><span></span></label>`;
+    <span class="goal-src" id="goalSrc" hidden><span></span> <button type="button" id="goalUndo"></button></span>`; // the cost and the web switch live by the message box (index.html)
   const input = $('goalText');
 
   const saveGoal = () => {
@@ -76,6 +72,11 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
     $('goalSrc').firstElementChild.textContent = src || '';
     $('goalUndo').textContent = L.goalUndo;
     $('goalUndo').hidden = goal.source !== 'chat';
+    const key = `${goal.source}|${goal.text}`; // "changed from your message · undo" shows for a moment after a change, later only on hover
+    if (renderGoal.was !== undefined && renderGoal.was !== key && goal.source === 'chat') {
+      $('goalBar').classList.add('fresh'); clearTimeout(renderGoal.t); renderGoal.t = setTimeout(() => $('goalBar').classList.remove('fresh'), 9000);
+    }
+    renderGoal.was = key;
   }
 
   const link = (x) => (/^https?:\/\//i.test(x.url || '') ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.source || x.url)}</a>` : '');
@@ -165,10 +166,5 @@ export function createCopilot({ $, T, S, esc, api, toast }) {
       return !!r.terms?.length;
     },
     isCheck: (text) => research.enabled && !research.unavailable && /^\s*(sprawd[zź](cie|my)?|zweryfikuj|check|verify|look up)[\s:,–-]/i.test(text),
-    fillSettings(st) {
-      $('setModelsLbl').textContent = T().setModels;
-      for (const [id, key] of [['setAnalysisModel', 'analysis_model'], ['setSpotModel', 'spot_model'], ['setResearchModel', 'research_model']]) $(id).value = st[key] || '';
-    },
-    settings: () => ({ analysis_model: $('setAnalysisModel').value.trim(), spot_model: $('setSpotModel').value.trim(), research_model: $('setResearchModel').value.trim() }),
   };
 }

@@ -133,7 +133,7 @@ class LiveBrowser(unittest.TestCase):
 
         p.route('**/api/recording/audio?*', interrupt)
         p.reload()
-        p.locator('#audioMode').select_option('mic')
+        p.click('#audioPick'); p.click('#audioMenu [data-v="mic"]')  # the source is chosen in the menu by Record
         rec = p.locator('#rec')
         rec.click()
         expect(p.locator('#consentPrivacy')).to_be_visible()

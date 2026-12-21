@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 import uuid
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime
 
 from tools import doctor, workspace
 from tools.live import audio_chunks
@@ -158,6 +158,26 @@ class Recordings:
             raise ApiError(404, 'no_recording', 'This recording does not exist.')
         return f
 
+    def remove(self, rid):
+        """Take a recording nobody built on out of sight: its audio, transcript, notes and analysis go to
+        raw/library/removed-recordings/, which no list reads. Nothing is erased, so a mistake can be put back by hand."""
+        with self.lock:
+            f = self.file(rid)
+            if rid in self.running or (read_json(self.dir / rid / 'job.json', {}) or {}).get('status') == 'running':
+                raise ApiError(409, 'recording_busy', 'This recording is being transcribed. Try again when it is done.')
+            stem = f.stem
+            found = {p for folder in {f.parent, self.raw / 'live'} if folder.is_dir() for p in folder.iterdir()
+                     if p.is_file() and (p.name.startswith(f'{stem}.') or p.name.startswith(f'{stem}-TRANSKRYPCJA'))}
+            box = self.raw / 'library' / 'removed-recordings' / f'{datetime.now():%Y%m%d-%H%M%S}-{rid}'
+            for p in sorted(found | {f}):
+                to = box / p.relative_to(self.raw)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(p), str(to))
+            if (self.dir / rid).is_dir():
+                (box / 'analysis').mkdir(parents=True, exist_ok=True)
+                shutil.move(str(self.dir / rid), str(box / 'analysis' / rid))
+            return self.rel(box)
+
     def audio(self, rid):
         f = self.file(rid)
         if f.suffix == '.jsonl':
@@ -214,8 +234,48 @@ class Recordings:
                 'AND s.purpose IS NULL RETURN s.id AS id, s.name AS name, s.kind AS kind, s.date AS date, '
                 's.provenance AS provenance ORDER BY s.date DESC, s.name')]
 
+    def from_live(self, rid, f):
+        """The transcript made during the call becomes the draft, so nobody pays to transcribe the same talk twice.
+        With two tracks the sides are already apart: the microphone is the FDE, the computer the other side."""
+        try:
+            lines = [json.loads(x) for x in (self.raw / 'live' / f'{f.stem}.jsonl').read_text(encoding='utf-8').splitlines() if x.strip()]
+        except (OSError, json.JSONDecodeError):
+            return False
+        sides, out = {'Mikrofon': 'speaker_0', 'Komputer': 'speaker_1'}, []
+        spans = sorted((x for x in lines if x.get('type') == 'span' and str(x.get('text') or '').strip()), key=lambda x: x.get('t0') or 0)
+        folder = self.dir / rid
+        old = read_json(folder / 'draft.json')
+        # the last lines of a talk can arrive after it stopped: a draft nobody touched yet takes them in
+        if (folder / 'job.json').is_file() or (old and not (old.get('live') and old.get('rev') == 1 and old.get('live_spans') != len(spans))):
+            return False
+        for span in spans:
+            who, _, said = span['text'].partition(': ')
+            speaker, text = (sides[who], said) if who in sides and said.strip() else ('speaker_0', span['text'])
+            text = re.sub(r'\s+', ' ', text).strip()
+            if out and out[-1]['speaker'] == speaker and len(out[-1]['text']) <= TURN_CHARS:
+                out[-1].update(text=f"{out[-1]['text']} {text}", t1=int(span.get('t1') or 0))
+            else:
+                out.append({'speaker': speaker, 't0': int(span.get('t0') or 0), 't1': int(span.get('t1') or 0), 'text': text})
+        if not out:
+            return False
+        segments = [{'id': f's{i}', **s, 'original': s['text'], 'removed': False} for i, s in enumerate(out, 1)]
+        two = {s['speaker'] for s in segments} == set(sides.values()) or any(s['speaker'] == 'speaker_1' for s in segments)
+        other = 'Rozmówca' if self.language == 'pl' else 'Other side'
+        roles = {'speaker_0': {'name': '', 'role': 'FDE' if two else '', 'me': two}, 'speaker_1': {'name': '', 'role': other, 'me': False}}
+        m = workspace.DATE_RE.search(f.name)
+        with self.lock:
+            write_json(folder / 'draft.json', {
+                'id': rid, 'file': self.rel(f), 'sha256': '', 'model': 'live', 'live': True, 'live_spans': len(spans), 'language': self.language, 'created': now_iso(), 'rev': 1,
+                'date': m.group(1) if m else date.fromtimestamp(f.stat().st_mtime).isoformat(),
+                'speakers': {k: v for k, v in roles.items() if any(s['speaker'] == k for s in segments)}, 'segments': segments,
+                'next': len(segments) + 1, 'consent_live': self._live_consent(f), 'source_id': None})
+        return True
+
     # ---------- read ----------
     def list(self):
+        for rid, f in self._files().items():  # a talk recorded here already has its words: no second, paid transcription by default
+            if rid not in self.running:
+                self.from_live(rid, f)
         sources = self._sources()
         known = {s['id'] for s in sources}
         out = []
@@ -242,6 +302,8 @@ class Recordings:
                 'seconds': self.duration(f) if f.suffix != '.jsonl' else None, 'status': status,
                 'error': job.get('error') if status == 'failed' else None, 'draft': bool(draft),
                 'source_id': saved or None, 'consent_live': self._live_consent(f),
+                'auto': bool((draft or {}).get('auto')), 'live': bool((draft or {}).get('live')),
+                'summary': str(read_json(self.raw / 'live' / f'{f.stem}.analysis.json', {}).get('summary') or ''),
                 'already_paid': bool(self._sidecar(f)), 'audio_complete': audio_chunks.complete(self.app, f.stem),
                 'same_day_source': next(({'id': s['id'], 'name': s['name']} for s in sources
                                          if s['date'] == day and s['kind'] == 'interview' and not saved), None),
@@ -486,6 +548,32 @@ class Recordings:
             write_json(self.dir / rid / 'draft.json', stored)
         self.notify()
         return {'ok': True, 'source_id': source, 'name': title, 'date': draft['date']}
+
+    def auto(self, rid):
+        """Save a talk recorded here without the FDE reading it first, for a day with one meeting after another.
+
+        Only with the consent noted when the recording started, and with every fragment that looks like personal
+        data cut out. Nothing is approved beyond the source itself: what the agent derives from it waits for a decision.
+        """
+        f = self.file(rid)
+        if not self._live_consent(f):
+            raise ApiError(400, 'consent', 'This recording has no consent noted at its start: read it and save it yourself.')
+        draft = self.draft(rid)
+        if draft.get('source_id'):
+            return {'ok': True, 'source_id': draft['source_id'], 'date': draft['date'], 'cut': 0}
+        cuts = list({(x['segment'], x['text']): {'op': 'cut', 'id': x['segment'], 'fragment': x['text']} for x in draft['flags']}.values())
+        for op in cuts:  # one by one: a fragment cut with another one is no longer there
+            try:
+                draft = self.edit(rid, draft['rev'], [op])
+            except ApiError as exc:
+                if exc.code != 'fragment':
+                    raise
+        saved = self.save(rid, draft['rev'], consent=True, confirm_flags=True)
+        with self.lock:
+            stored = read_json(self.dir / rid / 'draft.json')
+            stored['auto'] = now_iso()
+            write_json(self.dir / rid / 'draft.json', stored)
+        return {**saved, 'cut': len(cuts)}
 
     # ---------- upload ----------
     def upload(self, filename, data):

@@ -1,7 +1,7 @@
 // The page around a thread: the bar over the middle column (where am I, the recording), the two tabs of the right panel,
 // the theme, the end of a recording and what the quick search finds. Everything here only shows state kept elsewhere.
 import * as app from './app.js';
-import { openMeeting, openWaiting, isOpen, backTo, meetings } from './analysis.js';
+import { openMeeting, openRecorded, openWaiting, isOpen, backTo, meetings } from './analysis.js';
 import { library, openLibrary, redraw, titleOf } from './ux-library.js';
 import { screen } from './storage.js';
 
@@ -26,7 +26,7 @@ function fillSettings() {
   $('setTheme').value = document.documentElement.dataset.theme || '';
   $('setTransOpen').checked = prefs().open; $('setTransSize').value = String(prefs().size);
 }
-for (const id of ['openSettings', 'agentBadge']) $(id).addEventListener('click', fillSettings);
+$('openSettings').addEventListener('click', fillSettings);
 $('settingsForm').addEventListener('submit', () => {
   setTheme($('setTheme').value);
   screen.set('fde-trans-open', $('setTransOpen').checked); screen.set('fde-trans-size', $('setTransSize').value);
@@ -95,7 +95,9 @@ window.addEventListener('fde:rec', () => {
 window.addEventListener('fde:recorded', (e) => {
   const { stamp, scope, waiting } = e.detail, t = T();
   store.set('fde-finished', { scope, stamp }); finished();
-  if (waiting || $('finished').hidden) toast(waiting ? t.recordedWaiting(waiting) : t.recorded, 12000, t.showMeeting, () => openRecording(stamp));
+  if (waiting) return toast(t.recordedWaiting(waiting), 12000, t.showMeeting, () => openRecording(stamp));
+  // the analysis follows the talk at once; whoever has the next meeting leaves it there and it waits
+  openRecorded(stamp).then((ok) => { if (ok) { store.set('fde-finished', null); finished(); } else if ($('finished').hidden) toast(t.recorded, 12000, t.showMeeting, () => openRecording(stamp)); });
 });
 function openRecording(stamp) {
   store.set('fde-finished', null); $('toast').hidden = true;

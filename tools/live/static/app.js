@@ -16,7 +16,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const I18N = {
   en: {
     appTitle: 'FDE Live',
-    tab_chat: 'Agent', tab_map: 'Company map', tab_trans: 'Transcript', newViewTitle: 'New view',
+    tab_chat: 'Agent', tab_map: 'Company map', tab_models: 'Models', tab_trans: 'Transcript', newViewTitle: 'New view',
     audioMic: 'Mic', audioCall: 'Call: mic + PC', audioRaw: 'Mic (no AEC)',
     recStart: 'record', recStop: 'stop', recOther: 'recording elsewhere', recStopping: 'stopping…',
     analyze: 'Analyze', analyzing: 'Analyzing…', settings: 'Settings',
@@ -24,7 +24,7 @@ const I18N = {
     mainConv: 'Main conversation', topic: 'Rename', delConv: 'Delete conversation', clearConv: 'Clear conversation',
     confirmDelConv: 'Delete this conversation and its history?', confirmClearConv: 'Clear all messages in the main conversation?',
     clearTrans: 'Clear transcript', confirmClearTrans: 'Clear the live transcript and start fresh?',
-    stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel',
+    stop: 'Stop', send: 'Send', save: 'Save', cancel: 'Cancel', copy: 'Copy', copied: 'Copied', showMore: 'Show more', showLess: 'Show less', attach: 'Attach a source', more: 'Attach, web checks',
     convTitlePh: 'Conversation title (optional — auto-set from 1st message)',
     convDescPh: 'Short description / context (optional)',
     welcomeTitle: 'How can I help?',
@@ -51,7 +51,7 @@ const I18N = {
     newTabP: 'Ask the agent in chat what you want to see. It generates a self-contained tab from the client Relate graph in <code>view/tabs/</code>. Every number cites its quote and basis.',
     newTabSugg: ['Show the order path', 'Compare the top 3 problems', 'Show who decides on what', 'Show what we still do not know'],
     palPh: 'Jump to… conversation, map, view', palFoot: '↑↓ navigate · Enter open · Esc close', palNone: 'No matches',
-    setLang: 'Interface language', setAgent: 'Agent CLI backend', setModel: 'Model override (optional)', setModelPh: 'default',
+    setLang: 'Interface language', 
     confirmStopRec: 'Stop active recording?',
     setAnalysis: 'Live transcript analysis', setAuto: 'auto every', setMin: 'min',
     setAnthropicKey: 'Anthropic API key (Claude Code)', setAnthropicKeyPh: 'sk-ant-… (optional if signed into claude)',
@@ -88,7 +88,7 @@ const I18N = {
   },
   pl: {
     appTitle: 'FDE na żywo',
-    tab_chat: 'Agent', tab_map: 'Mapa firmy', tab_trans: 'Transkrypcja', newViewTitle: 'Nowy widok',
+    tab_chat: 'Agent', tab_map: 'Mapa firmy', tab_models: 'Modele', tab_trans: 'Transkrypcja', newViewTitle: 'Nowy widok',
     audioMic: 'Mikrofon', audioCall: 'Call: mikr. + PC', audioRaw: 'Mikrofon (bez echa)',
     recStart: 'nagrywaj', recStop: 'stop', recOther: 'nagrywa inne okno', recStopping: 'kończę…',
     analyze: 'Analizuj', analyzing: 'Analizuję…', settings: 'Ustawienia',
@@ -96,7 +96,7 @@ const I18N = {
     mainConv: 'Rozmowa główna', topic: 'Zmień nazwę', delConv: 'Usuń rozmowę', clearConv: 'Wyczyść rozmowę',
     confirmDelConv: 'Usunąć tę rozmowę i jej historię?', confirmClearConv: 'Wyczyścić wszystkie wiadomości z rozmowy głównej?',
     clearTrans: 'Wyczyść transkrypcję', confirmClearTrans: 'Wyczyścić transkrypcję na żywo i zacząć od nowa?',
-    stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj',
+    stop: 'Zatrzymaj', send: 'Wyślij', save: 'Zapisz', cancel: 'Anuluj', copy: 'Kopiuj', copied: 'Skopiowano', showMore: 'Pokaż więcej', showLess: 'Zwiń', attach: 'Dołącz źródło', more: 'Dołącz źródło, internet',
     convTitlePh: 'Nazwa rozmowy (opcjonalnie — domyślnie z 1. wiadomości)',
     convDescPh: 'Krótki opis / kontekst rozmowy (opcjonalnie)',
     welcomeTitle: 'W czym pomóc?',
@@ -123,7 +123,7 @@ const I18N = {
     newTabP: 'Napisz w czacie, co chcesz zobaczyć. Agent wygeneruje zakładkę z danych w grafie Relate (<code>view/tabs/</code>). Każda liczba ma cytat i źródło.',
     newTabSugg: ['Pokaż ścieżkę zamówienia', 'Porównaj trzy największe problemy', 'Pokaż, kto decyduje o czym', 'Pokaż, czego jeszcze nie wiemy'],
     palPh: 'Przejdź do… rozmowa, mapa, widok', palFoot: '↑↓ wybór · Enter otwiera · Esc zamyka', palNone: 'Nic nie pasuje',
-    setLang: 'Język interfejsu', setAgent: 'Backend agenta CLI', setModel: 'Nadpisanie modelu (opcjonalnie)', setModelPh: 'domyślny',
+    setLang: 'Język interfejsu', 
     confirmStopRec: 'Zatrzymać aktywne nagrywanie?',
     setAnalysis: 'Analiza transkrypcji na żywo', setAuto: 'automatycznie co', setMin: 'min',
     setAnthropicKey: 'Klucz API Anthropic (Claude Code)', setAnthropicKeyPh: 'sk-ant-… (opcjonalnie, jeśli zalogowany w claude)',
@@ -274,21 +274,18 @@ function applyLang() {
   $('welcomeTitle').textContent = L.welcomeTitle;
   $('welcomeSub').textContent = L.welcomeSub;
   $('msg').placeholder = L.msgPh;
-  $('stop').textContent = L.stop;
-  $('send').textContent = L.send;
+  for (const [id, k] of [['stop', 'stop'], ['send', 'send'], ['attachBtn', 'more']]) { $(id).title = L[k]; $(id).setAttribute('aria-label', L[k]); }
+  $('plusAttach').textContent = L.attach;
   $('liveTitle').textContent = L.liveTitle;
   $('liveStripLbl').textContent = L.liveStrip;
   $('clearTranscript').title = L.clearTrans;
   $('clearTranscript').setAttribute('aria-label', L.clearTrans);
   $('liveFoot').innerHTML = L.liveFoot;
-  $('audioMode').parentElement.title = L.audioPick;
+  $('audioPick').title = L.audioPick; $('audioPick').setAttribute('aria-label', L.audioPick);
   $('palInput').placeholder = L.palPh;
   $('palFoot').textContent = L.palFoot;
   $('setTitle').textContent = L.settings;
   $('setLangLbl').textContent = L.setLang;
-  $('setAgentLbl').textContent = L.setAgent;
-  $('setModelLbl').textContent = L.setModel;
-  $('setModel').placeholder = L.setModelPh;
   $('setAnalysisLbl').textContent = L.setAnalysis;
   $('setAutoLbl').textContent = L.setAuto;
   $('setMinLbl').textContent = L.setMin;
@@ -315,22 +312,32 @@ function applyLang() {
 
 // ---------- markdown ----------
 function inline(s) {
-  return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
+  // links: [text](https://…) and a bare https://… become short clickable links instead of a wall of address; never inside `code`
+  const link = (url, text) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  const prose = (t) => esc(t).replace(/\[([^\]\n]+)\]\(((?:file|vscode):\/\/[^\s)]+)\)/g, '<span class="file-ref" title="$2">$1</span>') // a local file: its name, the path on hover (a browser will not open file:// from a page)
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g,
+    (m, text, url, pre, bare) => (url ? link(url, text) : `${pre}${link(bare, bare.replace(/^https?:\/\/(www\.)?/, '').replace(/^([^/]+)\/.{24,}$/, '$1/…'))}`))
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
+  const codes = []; // code is set aside first, so **bold with `code` inside** still works and nothing inside code is touched
+  const held = String(s).replace(/`([^`]+)`/g, (m, c) => `\u0001${codes.push(c) - 1}\u0001`);
+  return prose(held).replace(/\u0001(\d+)\u0001/g, (m, n) => `<code>${esc(codes[n])}</code>`);
 }
 function md(src) {
-  const lines = String(src || '').split('\n'), out = [], block = /^(```|#{1,4} |\s*[-*] |\s*\d+[.)] |\|)/;
+  const lines = String(src || '').split('\n'), out = [], block = /^(```|#{1,4} |\s*[-*] |\s*\d+[.)] |\||\s*(?:-{3,}|\*{3,}|_{3,})\s*$)/;
   let i = 0;
   while (i < lines.length) {
     const l = lines[i];
     if (l.startsWith('```')) {
       const buf = []; i += 1; while (i < lines.length && !lines[i].startsWith('```')) buf.push(lines[i++]); i += 1;
-      out.push(`<pre>${esc(buf.join('\n'))}</pre>`);
+      const L = T(), long = buf.length > 12; // a long block starts folded, like a pasted one in Claude
+      out.push(`<div class="code${long ? ' long' : ''}"><button type="button" class="code-copy">${esc(L.copy)}</button><pre>${esc(buf.join('\n'))}</pre>${long ? `<button type="button" class="code-more">${esc(L.showMore)}</button>` : ''}</div>`);
     } else if (/^\s*[-*] /.test(l)) {
       const items = []; while (i < lines.length && /^\s*[-*] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*[-*] /, ''))}</li>`);
       out.push(`<ul>${items.join('')}</ul>`);
     } else if (/^\s*\d+[.)] /.test(l)) {
+      const first = parseInt(l, 10) || 1; // "3." after a bullet list goes on from 3, not from 1
       const items = []; while (i < lines.length && /^\s*\d+[.)] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*\d+[.)] /, ''))}</li>`);
-      out.push(`<ol>${items.join('')}</ol>`);
+      out.push(`<ol${first > 1 ? ` start="${first}"` : ''}>${items.join('')}</ol>`);
     } else if (/^#{1,4} /.test(l)) { out.push(`<h4>${inline(l.replace(/^#+ /, ''))}</h4>`); i += 1;
     } else if (l.startsWith('|')) {
       const rows = []; while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++]);
@@ -348,6 +355,7 @@ function md(src) {
         const trs = body.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('');
         out.push(`<div class="md-table-wrap"><table class="md-table"><tbody>${trs}</tbody></table></div>`);
       }
+    } else if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { out.push('<hr>'); i += 1;
     } else if (!l.trim()) { i += 1; } else {
       const para = []; while (i < lines.length && lines[i].trim() && !block.test(lines[i])) para.push(inline(lines[i++]));
       out.push(`<p>${para.join('<br>')}</p>`);
@@ -677,7 +685,8 @@ function setDraft(scope, text) {
   if (text) drafts[scope] = text; else delete drafts[scope];
   store.set('fde-drafts', drafts);
 }
-function saveDraft() { setDraft(S.conv, $('msg').value); }
+function growMsg() { const t = $('msg'); t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight + 2, 220)}px`; } // the box grows with the text, like Claude's
+function saveDraft() { setDraft(S.conv, $('msg').value); growMsg(); }
 $('msg').addEventListener('input', saveDraft);
 
 async function switchConversation(id) {
@@ -685,7 +694,7 @@ async function switchConversation(id) {
   if (id !== S.conv) {
     saveDraft(); places.set(S.conv, chatPlace());
     S.conv = id; store.set('fde-active-conv', id);
-    $('msg').value = drafts[id] || '';
+    $('msg').value = drafts[id] || ''; growMsg();
     chat.querySelectorAll('.msg, .card, .sys').forEach((x) => x.remove()); // never the old thread under the new name
     pending = null; setBusy(outbox.has(id)); syncWelcome();
   }
@@ -717,22 +726,16 @@ function syncSettingsUi(st) {
   S.sttOk = !!st.has_elevenlabs_key;
   $('auto').checked = !!st.analysis_auto;
   $('interval').value = String(st.analysis_interval || 3);
-  const badge = $('agentBadge');
-  badge.hidden = !S.agentBackends.length;
-  badge.textContent = `${S.agentBackend} -p`;
   if (!S.sttOk) { $('sttStatus').textContent = T().sttNoKey; $('sttStatus').className = 'bad'; }
   else if ($('sttStatus').className === 'bad') { $('sttStatus').textContent = T().sttReady; $('sttStatus').className = ''; }
   applyLang();
+  window.dispatchEvent(new CustomEvent('fde:settings', { detail: st }));
 }
 function openSettings() {
   const st = S.settings || { language: S.lang, analysis_auto: true, analysis_interval: 3, agent_backend: S.agentBackend, agent_backends: S.agentBackends, model: '', has_elevenlabs_key: S.sttOk, client_folder: '' };
   modalLang = st.language || S.lang;
   $('setLangSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === modalLang)));
-  const backends = st.agent_backends?.length ? st.agent_backends : ['claude'];
-  $('setAgent').innerHTML = backends.map((b) => `<option value="${esc(b)}">${b === 'agy' ? 'agy -p (Antigravity)' : 'claude -p (Claude Code)'}</option>`).join('');
-  $('setAgent').value = st.agent_backend || backends[0];
-  $('setModel').value = st.model || '';
-  copilot.fillSettings(st);
+  $('anthropicRow').hidden = !st.has_anthropic_key && !(S.setup || []).some((r) => r.id === 'claude-login');
   $('auto').checked = !!st.analysis_auto;
   $('interval').value = String(st.analysis_interval || 3);
   $('setAnthropicKey').value = '';
@@ -748,7 +751,6 @@ function openSettings() {
 }
 function closeSettings() { $('settingsModal').hidden = true; }
 $('openSettings').addEventListener('click', openSettings);
-$('agentBadge').addEventListener('click', openSettings);
 $('closeSettings').addEventListener('click', closeSettings);
 $('cancelSettings').addEventListener('click', closeSettings);
 $('settingsModal').addEventListener('click', (e) => { if (e.target === $('settingsModal')) closeSettings(); });
@@ -766,11 +768,8 @@ $('settingsForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const payload = {
     language: modalLang,
-    agent_backend: $('setAgent').value,
-    model: $('setModel').value.trim(),
     analysis_auto: $('auto').checked,
     analysis_interval: Number($('interval').value),
-    ...copilot.settings(),
   };
   const akey = $('setAnthropicKey').value.trim();
   if (akey) payload.anthropic_key = akey;
@@ -826,6 +825,13 @@ function foldQuestions() {
   $('qBar').classList.toggle('collapsed', v);
   $('qToggle').setAttribute('aria-expanded', String(!v));
 }
+$('qChip').addEventListener('click', () => { $('qToggle').click(); $('qChip').setAttribute('aria-expanded', String(!$('qBar').classList.contains('collapsed'))); });
+{ // the + by the message box: attach a source, web checks
+  const pop = $('plusPop'), btn = $('attachBtn'), open = (v) => { pop.hidden = !v; btn.setAttribute('aria-expanded', String(v)); };
+  btn.addEventListener('click', (e) => { e.stopPropagation(); open(pop.hidden); });
+  document.addEventListener('click', (e) => { if (!pop.hidden && (!e.target.closest('#plusPop') || e.target.closest('#plusAttach'))) open(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { open(false); btn.focus(); } });
+}
 $('qToggle').addEventListener('click', () => {
   const folded = $('qBar').classList.contains('collapsed');
   if (talking()) screen.set('fde-qbar-collapsed', !folded); else screen.set('fde-plan-open', folded);
@@ -848,6 +854,9 @@ function renderLiveQuestions(list) {
   qVisible = page;
   copilot.renderMore(during ? page : S.suggestions);
   bar.hidden = !qQueue.length && !S.recording && !$('qMore').children.length;
+  const chip = $('qChip'); // outside a call the questions wait as one small tag in the header, not as a bar of their own
+  chip.hidden = bar.hidden || recording; chip.textContent = `${L.qBarTitle} · ${qQueue.length}`;
+  chip.setAttribute('aria-expanded', String(!bar.classList.contains('collapsed')));
   if (bar.hidden) return;
   bar.classList.toggle('talk', recording);
 
@@ -1098,12 +1107,12 @@ function prettyToolName(name) {
 function buildThinkEl({ live = false, steps = [], thinking = '', seconds = null, open = false } = {}) {
   const L = T();
   const det = document.createElement('details');
-  det.className = `think${live ? ' live' : ''}`;
+  det.className = `think${live ? ' working' : ''}`; // not "live": that class is the transcript panel, with a border and a shadow
   if (open) det.open = true;
   const summaryLabel = live
     ? (steps.length ? L.thinkWorkingStep(prettyToolName(steps[steps.length - 1].name), steps.length) : L.thinkWorking)
     : L.thinkDone(steps.length, seconds);
-  det.innerHTML = `<summary>${live ? '<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : '<span class="think-done-ic" aria-hidden="true">✦</span>'}<span class="think-lbl">${esc(summaryLabel)}</span><span class="think-chev" aria-hidden="true">▸</span></summary><div class="think-body"><div class="think-text"></div><div class="think-steps"></div></div>`;
+  det.innerHTML = `<summary>${live ? '<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : '<span class="think-done-ic" aria-hidden="true">✦</span>'}<span class="think-lbl">${esc(summaryLabel)}</span><span class="think-time"></span><span class="think-chev" aria-hidden="true">›</span></summary><div class="think-body"><div class="think-text"></div><div class="think-steps"></div></div>`;
   const txt = det.querySelector('.think-text');
   txt.textContent = thinking || '';
   txt.hidden = !thinking;
@@ -1132,6 +1141,7 @@ function agentMsg(entry, keepOpen = false) {
   const parts = entry.parts || [{ text: entry.text }, ...(entry.cards || []).map((card) => ({ card }))];
   const hasTrace = (entry.steps && entry.steps.length) || entry.thinking;
   let last = null, tracePlaced = false;
+  const said = parts.filter((p) => !p.card && p.text).map((p) => p.text).join('\n\n').trim();
   for (const p of parts) {
     if (p.card) { if (S.cards.has(p.card)) { add(cardEl(S.cards.get(p.card))); last = null; } }
     else {
@@ -1147,9 +1157,32 @@ function agentMsg(entry, keepOpen = false) {
   last = last || add(el('msg agent', ''));
   if (hasTrace && !tracePlaced) last.prepend(buildThinkEl({ live: false, steps: entry.steps || [], thinking: entry.thinking || '', seconds: entry.seconds, open: keepOpen }));
   if (entry.error) last.appendChild(el('err', esc(entry.error)));
-  const bits = [hhmm(entry.at), entry.backend || '', entry.cost != null ? T().costLabel(entry.cost) : ''].filter(Boolean);
-  if (bits.length && (entry.cost != null || entry.backend === 'agy')) last.appendChild(el('foot', esc(bits.join(' · '))));
+  const bits = [hhmm(entry.at), entry.model && entry.model !== 'default' ? entry.model : entry.backend || '', entry.cost != null ? T().costLabel(entry.cost) : ''].filter(Boolean);
+  if (bits.length && (entry.cost != null || entry.backend === 'agy')) {
+    const foot = last.appendChild(el('foot', `<span>${esc(bits.join(' · '))}</span>`));
+    if (said) { // icons before the time, like Claude's row under an answer
+      const b = foot.insertBefore(document.createElement('button'), foot.firstChild); b.type = 'button'; b.className = 'msg-copy';
+      b.title = T().copy; b.setAttribute('aria-label', T().copy); b.innerHTML = ICON_COPY; b.copyText = said;
+    }
+  }
 }
+const ICON_COPY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg>';
+const ICON_DONE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    const t = Object.assign(document.createElement('textarea'), { value: text }); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok;
+  }
+}
+document.addEventListener('click', async (e) => { // copy and unfold in any agent answer, main chat or a side thread
+  const b = e.target.closest('.code-copy, .msg-copy, .code-more'); if (!b) return;
+  const L = T();
+  if (b.classList.contains('code-more')) { const open = b.closest('.code').classList.toggle('open'); b.textContent = open ? L.showLess : L.showMore; return; }
+  const text = b.copyText ?? b.closest('.code').querySelector('pre').textContent;
+  if (!(await copyText(text))) return;
+  const icon = b.classList.contains('msg-copy'), show = (done) => { if (icon) { b.innerHTML = done ? ICON_DONE : ICON_COPY; b.title = done ? L.copied : L.copy; } else b.textContent = done ? L.copied : L.copy; b.classList.toggle('done', done); };
+  show(true); clearTimeout(b.reset); b.reset = setTimeout(() => show(false), 1600);
+});
 function cardEl(c) { const d = el(`card ${c.kind}`, ''); d.dataset.id = c.id; fillCard(d, c); return d; }
 function fillCard(d, c) {
   const L = T(), meta = [c.rule, c.t].filter(Boolean).join(' · ') || (L.cardKind[c.kind] || c.kind);
@@ -1179,6 +1212,10 @@ function upsertCard(c) {
 function startPending(mid = null) {
   const d = add(el('msg agent', '<div class="text"></div>'));
   const thinkEl = buildThinkEl({ live: true, steps: [], thinking: '', open: false });
+  const t0 = Date.now(), tick = setInterval(() => { // how long it has been working, like Claude's "Running a command 50s"
+    if (!thinkEl.isConnected) return clearInterval(tick);
+    const sec = Math.round((Date.now() - t0) / 1000); thinkEl.querySelector('.think-time').textContent = sec >= 3 ? `${sec}s` : '';
+  }, 1000);
   d.prepend(thinkEl);
   pending = { el: d, thinkEl, text: '', thinking: '', steps: [], mid };
   setBusy(true);
@@ -1198,7 +1235,7 @@ function updatePendingThink() {
     stBox.hidden = !pending.steps.length;
   }
 }
-function setBusy(b) { S.busy = b; $('send').disabled = b; $('stop').hidden = !b; $('hint').textContent = b ? T().hintBusy : T().hintIdle; }
+function setBusy(b) { S.busy = b; $('send').disabled = b; $('send').hidden = b; $('stop').hidden = !b; $('hint').textContent = b ? T().hintBusy : ''; }
 const outbox = new Map(); // scope -> the message on its way; one thread sends one message at a time
 /** Everything one message carries, read once at the click. Nothing that happens later on the screen can change it. */
 function compose(text) {
@@ -1325,6 +1362,28 @@ if (!canRecordCalls()) $('audioMode').querySelector('[value="call"]').remove();
 $('audioMode').value = store.get('fde-audio-mode', 'call');
 if (!$('audioMode').value) $('audioMode').value = 'mic';
 $('audioMode').addEventListener('change', () => store.set('fde-audio-mode', $('audioMode').value));
+{ // the arrow by Record: a menu that grows from it (toruai-ux 7) with what to record
+  const menu = $('audioMenu'), mode = $('audioMode'), close = () => menu.hidePopover();
+  menu.addEventListener('beforetoggle', (e) => {
+    if (e.newState !== 'open') return removeEventListener('scroll', close);
+    menu.innerHTML = `<p class="om-h">${esc(T().audioPick)}</p>${[...mode.options].map((o) => `<button type="button" role="menuitemradio" aria-checked="${o.value === mode.value}" data-v="${esc(o.value)}"><span class="om-chk" aria-hidden="true">${o.value === mode.value ? '✓' : ''}</span>${esc(o.textContent)}</button>`).join('')}`;
+    const r = $('audioPick').getBoundingClientRect();
+    Object.assign(menu.style, { left: 'auto', right: `${document.documentElement.clientWidth - r.right}px`, top: `${r.bottom + 6}px`, transformOrigin: `calc(100% - ${r.width / 2}px) 0` });
+    addEventListener('scroll', close, { once: true, passive: true });
+  });
+  menu.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; mode.value = b.dataset.v; mode.dispatchEvent(new Event('change')); close(); });
+}
+{ // while recording the bars in the button follow the real level (toruai-ux 24): flat bars = the microphone hears nothing
+  const bars = [...$('rec').querySelectorAll('.rec-bars i')], weight = [0.5, 0.8, 1, 0.75, 0.45], calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let level = 0;
+  const loop = (t) => {
+    const raw = local?.stt ? Math.min(1, Math.sqrt(Math.max(0, local.stt.level())) * 2.2) : 0;
+    level += (raw - level) * 0.3;
+    bars.forEach((b, i) => b.style.setProperty('--l', (calm.matches ? Math.round(level * 2) / 2 : level * weight[i] * (0.75 + 0.25 * Math.sin(t / 90 + i * 1.7))).toFixed(3)));
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
 
 function setRecUi() {
   const L = T(), on = !!local, elsewhere = !local && !!S.recording;
@@ -1526,6 +1585,7 @@ setInterval(() => {
 }, 10000);
 
 function renderSetup(all) {
+  S.setup = all;
   const list = all.filter((r) => r.level === 'error'), box = $('setup');
   box.replaceChildren(); box.hidden = !list.length;
   if (!list.length) return;
@@ -1561,7 +1621,7 @@ async function load() {
   renderSetup(st.setup || []);
   const first = !S.loaded, place = first ? null : chatPlace(); // a lost connection that came back must not move the reader
   S.loaded = true;
-  if (first && drafts[S.conv] && !$('msg').value) $('msg').value = drafts[S.conv];
+  if (first && drafts[S.conv] && !$('msg').value) { $('msg').value = drafts[S.conv]; growMsg(); }
   if (S.conv !== 'main') { places.set(S.conv, place); await switchConversation(S.conv); } else renderMainChat(st.chat || [], st.busy, place);
   if (first || st.transcript.stamp !== S.transcriptStamp || $('lines').querySelectorAll('.line:not(.partial)').length !== st.transcript.spans.length) {
     const box = $('lines'), at = !first && st.transcript.stamp === S.transcriptStamp && !atTail(box) ? box.scrollTop : null, clock = $('clock').textContent;

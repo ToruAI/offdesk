@@ -335,12 +335,22 @@ const bar = (n) => `<div class="an-bar${n ? '' : ' any'}">${n ? [1, 2, 3].map((i
 function recordingView(e) {
   const t = L(), r = e.rec, key = app.S.settings ? app.S.settings.has_elevenlabs_key : true, file = `<p class="muted">${esc(r.file.split('/').pop())}${r.seconds ? ` · ${length(r.seconds)}` : ''}</p>`;
   if (r.status === 'transcribing') return one(`<h3>${t.transcribingH}</h3>${file}${bar()}<p class="muted">${t.transcribingP}</p>`);
-  if (r.status === 'no_audio') return one(`<h3>${t.noAudioH}</h3><p>${t.noAudioP}</p>${file}`);
+  const remove = `<p class="an-remove">${lnk('removeRec', V.askRemove ? 'go' : '', V.askRemove ? t.removeSure : t.removeRec, 'danger')}${V.askRemove ? ` ${lnk('removeRec', 'no', t.removeNo)}` : ''}</p>`; // a recording the map does not quote yet can go
+  if (r.status === 'no_audio') return one(`<h3>${t.noAudioH}</h3><p>${t.noAudioP}</p>${file}${remove}`);
   const head = r.status === 'failed' ? `<h3>${t.failedH}</h3>${file}<p class="an-note bad">${esc(r.error || '')}</p>` : r.status === 'interrupted' ? `<h3>${t.interruptedH}</h3>${file}<p>${t.interruptedP}</p>` : `<h3>${t.newH}</h3>${file}`;
   const blocked = !key && !r.already_paid;
   return one(`${head}${r.same_day_source ? `<p class="an-note">${esc(t.sameDay(shortName(r.same_day_source.name)))}</p>` : ''}
     ${blocked ? `<p class="an-note bad">${t.noKey}</p><div class="an-row">${btn('settings', '', t.openSettings, 'primary')}</div>` : `<div class="an-row"><label class="an-lbl" for="people">${t.people}</label><select class="an-in" id="people" data-keep>${[2, 3, 4, 5, 6, 1].map((n) => `<option>${n}</option>`).join('')}<option value="">${t.unknown}</option></select></div>
-    <div class="an-row">${btn('transcribe', '', t.transcribe, 'primary big')}<span class="muted">${r.already_paid ? t.alreadyPaid : t.paid}</span></div>`}`);
+    <div class="an-row">${btn('transcribe', '', t.transcribe, 'primary big')}<span class="muted">${r.already_paid ? t.alreadyPaid : t.paid}</span></div>`}${remove}`);
+}
+/** Right after a talk recorded here: go through it now, or let the agent prepare everything and decide later. */
+const fresh = (e) => !e.sid && !e.loose && e.rec?.live && e.rec.status === 'draft' && V.walk !== e.key;
+function afterView(e) {
+  const t = L(), r = e.rec, can = !!r.consent_live;
+  return one(`<h3>${t.afterH}</h3>${r.summary ? `<p class="an-lead">${esc(r.summary)}</p>` : ''}
+    <div class="an-row an-after">${btn('walk', e.key, t.walkGo, 'primary big')}${can ? btn('auto', r.id, t.autoGo, 'big') : ''}</div>
+    <p class="muted">${can ? t.autoP : t.autoNoConsent}</p>
+    <p class="an-remove">${lnk('removeRec', V.askRemove ? 'go' : '', V.askRemove ? t.removeSure : t.removeRec, 'danger')}${V.askRemove ? ` ${lnk('removeRec', 'no', t.removeNo)}` : ''}</p>`);
 }
 const speakerName = (d, id) => d.speakers[id]?.name || d.speakers[id]?.role || L().speaker(Object.keys(d.speakers).indexOf(id) + 1);
 function draftView(e) {
@@ -366,11 +376,11 @@ function saveForm(e) {
     ${d.flags.map((f) => `<button type="button" class="an-tag w" data-an="seg" data-a="${f.segment}">${t.flag[f.kind]} ${t.at} ${clock(f.t0)}</button>`).join('')}
     ${removed ? `<span class="muted">${t.removedN(removed)}</span>` : ''}
     ${list && list.date !== d.date ? `<label class="an-ck"><input type="checkbox" id="used" data-keep>${esc(t.usedList(list.title.split(' — ')[1] || list.title))}</label>` : ''}
-    <label class="an-ck"><input type="checkbox" id="consent" data-keep>${t.consent}</label>${btn('save', '', t.saveTalk, 'primary')}${lnk('transcribe', 'again', t.again)}</div>`;
+    <label class="an-ck"><input type="checkbox" id="consent" data-keep>${t.consent}</label>${btn('save', '', t.saveTalk, 'primary')}${d.live ? (e.rec.file.endsWith('.jsonl') ? '' : lnk('transcribe', 'live', t.paidBetter)) : lnk('transcribe', 'again', t.again)}${e.rec.source_id ? '' : `${lnk('removeRec', V.askRemove ? 'go' : '', V.askRemove ? t.removeSure : t.removeRec, 'danger')}${V.askRemove ? lnk('removeRec', 'no', t.removeNo) : ''}`}</div>`;
 }
 function savedView(e) {
   const t = L(), free = e.rec?.draft && e.state === 'saved' && !listed(e.sid).length;
-  return `<div class="an-body" data-sc="t-${e.sid}"><div class="an-text"><p class="an-row"><span class="an-tag n">${free ? t.canFix : t.fixed}</span>${free ? lnk('redo', e.key, t.fixAgain) : ''}</p>${transcript(e.sid, V.hl)}</div></div>`;
+  return `<div class="an-body" data-sc="t-${e.sid}"><div class="an-text"><p class="an-row"><span class="an-tag n">${free ? t.canFix : t.fixed}</span>${free ? lnk('redo', e.key, t.fixAgain) : ''}</p>${e.rec?.auto ? `<p class="an-note">${t.autoNote}</p>` : ''}${transcript(e.sid, V.hl)}</div></div>`;
 }
 function runView(e) {
   const t = L(), run = D.run[e.sid], claude = !app.S.agentBackends.length ? false : app.S.agentBackends.includes('claude');
@@ -388,7 +398,9 @@ function debriefView(e) {
   if (!d.debrief) return one(`<h3>${t.noDebriefH}</h3><p class="muted">${t.noDebriefP}</p>`);
   const item = (x, good, n) => `<div class="an-deb"><div><span class="an-tag ${good ? 'g' : 'w'}">${good ? t.worked : t.improve}</span></div><p>${esc(x.text)}</p>${x.quote ? `<blockquote class="an-cit${V.hl?.text === x.quote ? ' on' : ''}" data-an="debQuote" data-a="${n}">${quoted(esc(x.quote))}<small>${esc([x.place?.time, x.place?.speaker].filter(Boolean).join(', '))} ${lnk('debTalk', n, t.inTalk, 'an-m')}</small></blockquote>` : ''}</div>`;
   const ready = d.prepared || [];
-  return `<div class="an-body" data-sc="b"><div class="an-text"><p class="an-lead">${esc(d.debrief.summary)}</p>${d.debrief.worked ? item(d.debrief.worked, true, -1) : ''}${d.debrief.improve.map((x, n) => item(x, false, n)).join('')}
+  const more = (x, n, tag, cls) => `<div class="an-deb"><div><span class="an-tag ${cls}">${esc(tag)}</span>${x.technique ? ` <small class="muted">${esc(x.technique)}</small>` : ''}</div><p>${esc(x.text)}${x.who || x.when ? ` <span class="muted">(${esc([x.who, x.when].filter(Boolean).join(', '))})</span>` : ''}</p>${x.quote ? `<blockquote class="an-cit${V.hl?.text === x.quote ? ' on' : ''}" data-an="debQuote" data-a="${n}">${quoted(esc(x.quote))}<small>${esc([x.place?.time, x.place?.speaker].filter(Boolean).join(', '))} ${lnk('debTalk', n, t.inTalk, 'an-m')}</small></blockquote>` : ''}</div>`;
+  const agreed = (d.debrief.agreed || []).map((x, n) => more(x, `a${n}`, t.agreed, 'n')).join(''), sales = (d.debrief.sales || []).map((x, n) => more(x, `s${n}`, t.sales, 'n')).join('');
+  return `<div class="an-body" data-sc="b"><div class="an-text"><p class="an-lead">${esc(d.debrief.summary)}</p>${agreed}${d.debrief.worked ? item(d.debrief.worked, true, -1) : ''}${d.debrief.improve.map((x, n) => item(x, false, n)).join('')}${sales}
     ${ready.length ? `<details class="an-more"><summary>${t.prepared} (${ready.length})</summary>${ready.map((q) => { const s = (q.fields.status || '').match(/^(answered|partly|not asked)(?:\s+[—-]\s+(.*))?/); return `<div class="an-q"><p>${esc(q.text)}</p>${s ? `<span class="an-tag ${s[1] === 'answered' ? 'g' : s[1] === 'partly' ? 'w' : 'n'}">${t.qStatus[s[1]]}</span>${s[2] ? `<small class="muted">${esc(s[2])}</small>` : ''}` : ''}</div>`; }).join('')}</details>` : ''}
     <div class="an-row an-end">${btn('step', 'questions', t.toQuestions, 'primary')}</div></div></div>`;
 }
@@ -415,8 +427,8 @@ function homeView() {
   const go = (e, text) => { const b = btn('conv', e.key, text, first ? 'primary' : ''); first = false; return b; };
   for (const e of es) {
     if (e.state === 'running') row(e.title, t.rowRunning, go(e, t.open));
-    else if (e.left.length) row(e.title, t.proposalsN(e.left.length), go(e, t.review));
-    else if (!isSaved(e) && e.state !== 'no_audio') row(e.title, { new: t.rowNew, draft: t.rowDraft }[e.state] || t.status[e.state], go(e, e.state === 'draft' ? t.check : t.open));
+    else if (e.left.length) row(e.title, t.proposalsN(e.left.length) + (e.rec?.auto ? ` · ${t.rowAuto}` : ''), go(e, t.review));
+    else if (!isSaved(e) && e.state !== 'no_audio') row(e.title, e.state === 'draft' && e.rec.live ? t.rowLive : { new: t.rowNew, draft: t.rowDraft }[e.state] || t.status[e.state], go(e, e.state === 'draft' && !e.rec.live ? t.check : t.open));
     else if (['stopped', 'error', 'cut'].includes(e.state) || (e.state === 'saved' && e.rec?.draft)) row(e.title, e.state === 'saved' ? t.rowSaved : t.status[e.state], go(e, t.open));
   }
   const empty = es.length ? '' : `<h3>${t.emptyH}</h3><p class="muted">${t.emptyP}</p><div class="an-row">${btn('upload', '', V.uploading ? t.uploading : t.addRecording, 'primary', V.uploading)}</div>`;
@@ -432,7 +444,7 @@ function nav() {
   const item = (name, a, text, sub, n, on) => `<button type="button" class="nav-item" data-an="${name}" data-a="${esc(a)}"${on ? ' aria-current="page"' : ''}><span class="lbl">${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${n ? `<span class="an-cnt">${n}</span>` : ''}</button>`;
   const todo = D.props.filter((p) => !decided.has(p.id)).length + es.filter((e) => !isSaved(e) && !['no_audio', 'transcribing'].includes(e.state)).length + es.filter((e) => e.state === 'saved' && e.rec?.draft).length;
   const inConv = V.mode === 'analysis' && V.view === 'conv', cur = entry();
-  const sub = (e) => (isSaved(e) ? (['running', 'stopped', 'error', 'cut'].includes(e.state) ? t.status[e.state] : e.state === 'done' && !e.left.length ? `${day(e.date)}${e.date ? ' · ' : ''}${t.allDone}` : day(e.date)) : t.status[e.state]);
+  const sub = (e) => (isSaved(e) ? (['running', 'stopped', 'error', 'cut'].includes(e.state) ? t.status[e.state] : e.state === 'done' && !e.left.length ? `${day(e.date)}${e.date ? ' · ' : ''}${t.allDone}` : day(e.date)) : e.state === 'draft' && e.rec.live ? t.rowLive : t.status[e.state]);
   const talks = es.filter((e) => !e.other); // proposals of documents are under What is waiting and at the document in the library
   const some = allMeetings || talks.length <= 6 ? talks : talks.filter((e, i) => i < 5 || (inConv && cur?.key === e.key));
   return `${item('home', '', t.waiting, '', todo, V.mode === 'analysis' && V.view === 'home' && !V.full)}<p class="nav-h">${app.T().meetings}</p>${some.map((e) => item('conv', e.key, e.title, sub(e), e.left.length, inConv && cur?.key === e.key)).join('') || `<p class="an-none">${D.ready ? app.T().noMeetings : t.loading}</p>`}${some.length < talks.length ? lnk('allMeetings', '', app.T().allMeetings(talks.length), 'an-all') : ''}
@@ -445,7 +457,7 @@ function main() {
   const open = !isSaved(e);
   const steps = `<div class="an-steps4">${Object.entries(t.steps).map(([k, name]) => `<button type="button" data-an="step" data-a="${k}"${V.step === k ? ' aria-current="step"' : ''}${(open && (k === 'props' || k === 'debrief')) || (e.loose && k !== 'props') ? ' disabled' : ''}>${name}${k === 'props' && e.left.length ? `<span class="an-cnt">${e.left.length}</span>` : ''}</button>`).join('')}</div>`;
   const body = V.step === 'questions' ? questionsView()
-    : V.step === 'talk' ? (editingDraft(e) ? draftView(e) : open ? recordingView(e) : savedView(e))
+    : V.step === 'talk' ? (fresh(e) ? afterView(e) : editingDraft(e) ? draftView(e) : open ? recordingView(e) : savedView(e))
       : e.state === 'running' ? runView(e) : V.step === 'debrief' ? debriefView(e)
         : listed(e.sid).length || e.state === 'done' ? proposalView(e) : runView(e);
   return head(e.title, [day(e.date), length(e.rec?.seconds)].filter(Boolean).join(' · ')) + steps + body;
@@ -454,7 +466,7 @@ const editingDraft = (e) => !!e.rec?.draft && e.state === (e.sid ? 'saved' : 'dr
 function context() { // the first tab of the panel: what belongs to the open step
   const e = entry();
   if (V.view !== 'conv' || !e || V.step === 'questions') return null;
-  if (V.step === 'talk') return editingDraft(e) ? 'save' : null;
+  if (V.step === 'talk') return editingDraft(e) && !fresh(e) ? 'save' : null;
   return e.sid && (V.step === 'debrief' || openProposal() || D.src[e.sid]) ? 'talk' : null;
 }
 const tab = () => { const want = V.sheet || V.panel; return want === 'ctx' && !context() ? 'agent' : want === 'map' && V.full === 'map' ? 'agent' : want; };
@@ -612,6 +624,14 @@ export function openMeeting(item) {
   const key = item.source_id || item.recording_id;
   goto({ view: 'conv', key, step: item.source_id ? 'props' : 'talk', prop: null, panel: 'ctx' });
 }
+/** The talk that just ended opens on its own: the summary, and the choice between going through it now and later. */
+export async function openRecorded(stamp) {
+  await refresh();
+  const r = D.recs.find((x) => x.id.startsWith(stamp));
+  if (!r) return false;
+  V.walk = null; goto({ view: 'conv', key: r.source_id || r.id, step: r.source_id ? 'props' : 'talk', prop: null, panel: 'ctx' });
+  return true;
+}
 export const isOpen = () => V.mode === 'analysis';
 export const backTo = () => origin;
 export const meetings = () => entries().filter((e) => !e.other);
@@ -676,6 +696,7 @@ async function transcribe(confirm) {
 }
 function askAgain(err) {
   V.dlg = () => { const t = L(); return err.code === 'audio_incomplete' ? `<h3>${t.incompleteH}</h3><p>${esc(err.message)}</p><div class="an-row">${btn('transcribeGo', '', t.incompleteGo, 'no')}${btn('closeDlg', '', t.cancel, 'primary')}</div>`
+    : err.data.reason === 'live' ? `<h3>${t.paidBetter}</h3><p>${t.againWhy.live}</p><div class="an-row"><label class="an-lbl" for="people">${t.people}</label><select class="an-in" id="people" data-keep>${[2, 3, 4, 5, 6, 1].map((n) => `<option>${n}</option>`).join('')}<option value="">${t.unknown}</option></select></div><div class="an-row">${btn('transcribeGo', '', t.transcribe, 'no')}${btn('closeDlg', '', t.keep, 'primary')}</div>`
     : `<h3>${t.againH}</h3><p>${t.againWhy[err.data.reason] || ''}</p><div class="an-row">${btn('transcribeGo', '', t.again, 'no')}${btn('closeDlg', '', t.keep, 'primary')}</div>`; };
 }
 async function saveTalk(confirmFlags) {
@@ -717,6 +738,15 @@ const A = {
   step: (step) => { const same = V.prop; goto({ step, panel: 'ctx', prop: same }); },
   reload: () => { D.ready = false; D.error = null; draw(); refresh(); },
   settings: () => app.openSettings(),
+  walk: (key) => { V.walk = key; draw(); },
+  auto: (rid) => act(async () => { const r = await req(`recordings/${rid}/auto`, {}); delete D.draft[rid]; Object.assign(V, { key: r.source_id, step: 'props', prop: null, ed: null }); toast(L().autoStarted(r.cut)); await refresh(); }),
+  removeRec: (a) => {
+    if (a !== 'go') { V.askRemove = a !== 'no'; draw(); return; }
+    const file = entry().rec.file, stem = file.split('/').pop().replace(/\.[^.]+$/, ''); // the library's name for it (library.py rec_key)
+    const ref = `rec:${/^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$/.test(stem) ? stem : file.replace(/^raw\//, '')}`;
+    V.askRemove = false;
+    act(async () => { await app.api('/api/library/remove', { ref }); app.toast(L().removedRec); window.dispatchEvent(new CustomEvent('fde:leave')); app.show('chat'); await refresh(); });
+  },
   panel: (k) => { if (V.sheet) { V.sheet = k; draw(); } else openPanel(k); },
   fold: () => { if (V.full) V.fullPanel = false; else V.panelOpen = false; draw(); },
   sheet: (k) => openPanel(k), closeSheet: () => { V.sheet = null; draw(); },
@@ -726,7 +756,7 @@ const A = {
   play: (a) => { const [rid, ms] = a.split(':'), src = `${BASE}/api/analysis/recordings/${rid}/audio`, at = Number(ms) / 1000; if (!player.paused && player.dataset.at === a) { player.pause(); return; } if (!player.src.endsWith(src)) player.src = src; player.dataset.at = a; player.currentTime = at; player.play().catch(() => {}); },
   // recording
   upload: () => $('anFile').click(),
-  transcribe: (a) => (a === 'again' ? (askAgain({ code: 'already_transcribed', data: { reason: 'transcribed' } }), draw()) : act(() => transcribe(entry().rec.status === 'interrupted'))),
+  transcribe: (a) => (a === 'again' || a === 'live' ? (askAgain({ code: 'already_transcribed', data: { reason: a === 'live' ? 'live' : 'transcribed' } }), draw()) : act(() => transcribe(entry().rec.status === 'interrupted'))),
   transcribeGo: () => act(() => transcribe(true)),
   editSeg: (id) => { V.ed = id || null; draw(); $(`es-${id}`)?.focus(); },
   saveSeg: (id) => { const v = plain($(`es-${id}`).value); V.ed = null; if (v !== segment(id).text) editDraft([{ op: 'text', id, text: v }]); else draw(); },
@@ -781,7 +811,7 @@ const A = {
   inTalk: (i) => { V.hl = quotesOf(openProposal())[i]; openPanel('ctx'); sourceOfQuote().then(draw); },
   linkQuote: (id) => { const all = alike(id).map((l) => l.quote); V.hl = all[(all.indexOf(V.hl) + 1) % all.length]; // again: the next quote
     openPanel('ctx'); sourceOfQuote().then(draw); },
-  debQuote: (i) => { const d = D.deb[entry().sid].debrief, x = i === '-1' ? d.worked : d.improve[i]; V.hl = { text: x.quote, place: x.place, source_id: entry().sid }; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); },
+  debQuote: (i) => { const d = D.deb[entry().sid].debrief, x = i === '-1' ? d.worked : i[0] === 'a' ? d.agreed[i.slice(1)] : i[0] === 's' ? d.sales[i.slice(1)] : d.improve[i]; V.hl = { text: x.quote, place: x.place, source_id: entry().sid }; if (!phone()) { V.panel = 'ctx'; V.panelOpen = true; } draw(); },
   debTalk: (i) => { A.debQuote(i); openPanel('ctx'); },
   unlink: (id) => { const l = openProposal().links.find((x) => x.id === id); V.dlg = () => { const t = L(); return `<h3>${t.unlinkH}</h3><p>${esc((l.outgoing ? t.rel : t.relIn)[l.relation] || l.relation)}: <b>${esc(l.other.name)}</b></p>${unlinkQuotes(id)}${whyForm(id)}<div class="an-row">${btn('unlinkGo', id, t.reject, 'no')}${btn('closeDlg', '', t.cancel, 'ghost')}</div>`; }; draw(); document.querySelector('.an-dlg [data-why]').focus(); },
   unlinkGo: (id) => { const x = document.querySelector('.an-dlg [data-why]'), reason = x.value.trim(); if (!reason) { toast(L().needWhy); x.focus(); return; } act(async () => { const done = await settle('proposals/reject-link', { ids: openOf(id).map((l) => l.id), reason }); V.dlg = null; V.hl = null; await refresh(); toast(L().unlinked, 7000, L().undo, () => A.undo(`d:${done.decision_id}`)); }); },

@@ -173,6 +173,57 @@ class ListTests(Case):
         self.assertEqual(self.lib.listing()['threads'], {})
         self.assertEqual([i['ref'] for i in self.lib.listing()['items']].count(f'rec:{stamp}'), 1)
 
+    def test_a_talk_recorded_here_is_a_draft_without_a_second_transcription(self):
+        conv = self.app.create_conversation('Zwroty')['id']
+        stamp = self.record(conv, 'Mikrofon: Ile zwrotów?')
+        self.app.add_spans(stamp, [{'t0': 9000, 't1': 9500, 'text': 'Komputer: Sto w miesiącu.'}])
+        self.app.stop_recording(stamp)
+        rec = next(r for r in self.lib.recordings.list() if stamp in r['file'])
+        self.assertEqual(rec['status'], 'draft')  # no "Transcribe (paid)" step
+        draft = self.lib.recordings.draft(rec['id'])
+        self.assertEqual([(s['speaker'], s['text']) for s in draft['segments']][-1], ('speaker_1', 'Sto w miesiącu.'))
+        self.assertEqual((draft['live'], draft['speakers']['speaker_0']['me'], draft['speakers']['speaker_1']['me']), (True, True, False))
+        self.app.add_spans(stamp, [{'t0': 9900, 't1': 9990, 'text': 'Mikrofon: Dziękuję.'}])  # a late line still gets in
+        self.lib.recordings.list()
+        self.assertIn('Dziękuję.', [s['text'] for s in self.lib.recordings.draft(rec['id'])['segments']])
+
+    def test_a_talk_is_saved_automatically_without_personal_data(self):
+        conv = self.app.create_conversation('Zwroty')['id']
+        stamp = self.record(conv, 'Mikrofon: Ile zwrotów?')
+        self.app.add_spans(stamp, [{'t0': 9000, 't1': 9500, 'text': 'Komputer: Sto w miesiącu, pisz na jan@example.com albo 600 700 800.'}])
+        self.app.stop_recording(stamp)
+        rec = next(r for r in self.lib.recordings.list() if stamp in r['file'])
+        self.assertTrue(self.lib.recordings.draft(rec['id'])['flags'])
+        saved = self.lib.recordings.auto(rec['id'])
+        self.assertEqual(saved['cut'], 2)
+        with Graph(workspace.graph_path(self.client), read_only=True) as g:
+            row = g.query('MATCH (s:source {id: $id}) RETURN s.body AS body, s.consent AS consent, s.review AS review', {'id': saved['source_id']})[0]
+        self.assertIn('Sto w miesiącu', row['body'])
+        self.assertNotIn('example.com', row['body'])
+        self.assertNotIn('600 700 800', row['body'])
+        self.assertEqual((row['consent'], row['review']), (True, 'approved'))
+        rec = next(r for r in self.lib.recordings.list() if stamp in r['file'])
+        self.assertEqual((rec['status'], rec['auto'], rec['source_id']), ('saved', True, saved['source_id']))
+        self.assertEqual(self.lib.recordings.auto(rec['id'])['source_id'], saved['source_id'])  # a second click saves nothing twice
+
+    def test_recording_is_removed_until_the_map_quotes_it(self):
+        conv = self.app.create_conversation('Zwroty')['id']
+        stamp = self.record(conv)
+        self.app.stop_recording(stamp)
+        ref = f'rec:{stamp}'
+        self.assertTrue(next(i for i in self.lib.listing()['items'] if i['ref'] == ref)['removable'])
+        out = self.lib.remove(ref)
+        self.assertEqual((out['undo'], out['threads']), (False, {}))
+        self.assertNotIn(ref, [i['ref'] for i in out['items']])
+        self.assertFalse(list((self.client / 'raw' / 'live').glob(f'{stamp}.*')))
+        self.assertTrue(list((self.client / 'raw' / 'library' / 'removed-recordings').rglob(f'{stamp}.*')))  # moved aside, not erased
+        stamp = self.record(conv)
+        self.app.stop_recording(stamp)
+        with Graph(workspace.graph_path(self.client)) as g:
+            g.add_node('Rozmowa o zwrotach', TYPES.SOURCE, {'kind': 'interview', 'consent': True, 'date': '2026-12-17',
+                                                            'provenance': f'raw/{stamp}.webm', 'body': 'Pełny zapis'})
+        self.refused('source_cited', self.lib.remove, f'rec:{stamp}')
+
     def test_recording_goes_to_a_known_thread_or_does_not_start(self):
         for scope in ('conv-gone', 'map', '', '../x'):
             with self.assertRaises(ApiError) as e:
@@ -197,7 +248,7 @@ class ListTests(Case):
         app.library.attach(conv, f'rec:{stamp}', False)
         self.assertEqual(self.app_class(self.client, 0).library.listing()['threads'], {})  # detached by the FDE stays detached
 
-    def test_nothing_on_the_screen_deletes_a_meeting(self):
+    def test_clearing_and_deleting_threads_keeps_a_meeting(self):
         self.serve()
         conv = self.app.create_conversation('Zwroty')['id']
         stamp = self.record(conv)
@@ -210,7 +261,6 @@ class ListTests(Case):
         self.assertIn('sto bochenków', self.lib.preview(f'rec:{stamp}')['text'])
         self.assertEqual(self.post(f'/api/conversations/{conv}/delete')[0], 200)
         self.assertEqual(self.post('/api/conversations/main/delete')[0], 200)
-        self.assertEqual(self.post('/api/library/remove', ref=f'rec:{stamp}')[0], 409)
         self.assertEqual([f.read_bytes() for f in kept], before)
         self.assertEqual(self.post('/api/transcript/clear', undo=True)[1]['stamp'], stamp)
 
@@ -235,9 +285,9 @@ class AddTests(Case):
         ref = self.lib.add_file('Rozmowa z piekarzem.m4a', b'audio', 'main')['ref']
         self.assertTrue((self.client / 'raw' / 'Rozmowa-z-piekarzem.m4a').is_file())
         item = next(i for i in self.lib.listing()['items'] if i['ref'] == ref)
-        self.assertEqual((item['kind'], item['status'], item['removable']), ('meeting', 'new', False))
+        self.assertEqual((item['kind'], item['status'], item['removable']), ('meeting', 'new', True))  # removable until the map quotes it
         self.assertEqual(self.lib.attached('main'), [ref])
-        self.refused('not_yours', self.lib.remove, ref)
+        self.assertNotIn(ref, [i['ref'] for i in self.lib.remove(ref)['items']])  # not in the map yet, so it can go
 
     def test_refused_material(self):
         for code, fn, *args in (('empty', self.lib.add_note, 'x', ' '), ('bad_link', self.lib.add_link, 'x', 'javascript:alert(1)'),

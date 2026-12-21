@@ -347,8 +347,8 @@ def make_gateway(auth_server, clients, origins, trust_proxy=False):
 
         def asset(self, name):
             f = live.STATIC / name
-            if name == 'logo.svg':
-                f = FRAMEWORK / 'assets' / 'toruai-logo.svg'
+            if name in ('logo.svg', 'logo-dark.svg'):
+                f = FRAMEWORK / 'assets' / 'logo' / ('offdesk-dark.svg' if 'dark' in name else 'offdesk-light.svg')
             elif not ASSET_RE.fullmatch(name):
                 return self.answer(404, {'error': 'not found'})
             if not f.is_file():

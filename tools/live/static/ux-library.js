@@ -165,7 +165,7 @@ export function lookAt(ref) {
 let comeBack = null; // the library item the FDE left for a thread
 function drawTags() {
   const t = T(), box = $('tags'), x = box.scrollLeft;
-  const html = `<button type="button" data-ux="library" data-a="">${t.attachSource}</button>${comeBack ? `<button type="button" data-ux="comeBack">${t.backToSource}</button>` : ''}${[...attached()].reverse().map((ref) => { const i = find(ref); return i ? `<button type="button" data-ux="look" data-a="${esc(ref)}" title="${esc(titleOf(i))}">${esc(titleOf(i))}</button>` : ''; }).join('')}`;
+  const html = `${comeBack ? `<button type="button" data-ux="comeBack">${t.backToSource}</button>` : ''}${[...attached()].reverse().map((ref) => { const i = find(ref); return i ? `<button type="button" data-ux="look" data-a="${esc(ref)}" title="${esc(titleOf(i))}">${esc(titleOf(i))}</button>` : ''; }).join('')}`;
   if (box.was !== html) { box.innerHTML = html; box.was = html; box.scrollLeft = x; }
 }
 
@@ -307,7 +307,7 @@ function drawPreview(fresh = false) {
   box.innerHTML = `<button type="button" class="lnk list-back" data-ux="list">${t.listBack}</button><div class="lib-row"><span class="muted">${esc([about(i), size(i.size)].filter(Boolean).join(' · '))}</span><button type="button" class="heart" id="libHeart" data-ux="heart" aria-label="${t.favourite}"><svg width="25" height="25" viewBox="0 0 24 24"><defs><clipPath id="inside"><path d="${HEART}"/></clipPath></defs><g clip-path="url(#inside)"><g class="liquid"><path class="wave" d="M-25 3q6-4 12 0t12 0t12 0t12 0t12 0t12 0v30h-72z" fill="currentColor"/></g></g><path d="${HEART}" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button></div>
     <h2>${esc(titleOf(i))}</h2><div class="ux-acts"><button type="button" class="btn small" id="libAttach" data-ux="attach"></button>${i.kind === 'meeting' && !live(i) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.openAnalysis}</button>` : ''}${i.kind !== 'meeting' && toDecide(i.source_id) ? `<button type="button" class="btn small" data-ux="analysis" data-a="${esc(i.ref)}">${t.decide(toDecide(i.source_id))}</button>` : ''}</div>
     ${i.file && i.origin === 'folder' ? `<p class="muted ux-path">${esc(i.file)}</p>` : ''}${i.kind === 'meeting' ? '' : '<div class="ux-body"></div>'}<h3>${t.relatedThreads}</h3><div id="relations"></div>${i.kind === 'meeting' ? `<h3>${t.fromTranscript}</h3><div class="ux-body"></div>` : ''}
-    ${i.removable ? `<p><button type="button" class="btn small" id="hold">${t.hold}</button></p>` : i.origin === 'library' ? `<p class="muted">${t.cited}</p>` : ''}`;
+    ${i.removable ? `<p><button type="button" class="btn small" id="hold">${t.hold}</button></p>` : i.origin === 'library' || i.cited ? `<p class="muted">${t.cited}</p>` : ''}`;
   fillBody(box.querySelector('.ux-body'), i.ref, () => open === i.ref && lib.open);
   syncRows();
   if (!fresh) animate(box, [{ opacity: 0.42 }, { opacity: 1 }], 110);
@@ -341,6 +341,7 @@ function startHold() {
     try {
       const d = await app.api('/api/library/remove', { ref });
       open = null; take(d); arrange(); lib.classList.remove('detail'); draw(); drawPreview(true);
+      if (d.undo === false) { toast(T().removedRec, 6000); return; } // a recording: moved aside on disk, no undo here
       toast(T().removed, 9000, T().undoLabel, async () => {
         try { const b = await app.api('/api/library/restore', { ref }); open = ref; take(b); arrange(); draw(); drawPreview(true); } catch (e) { toast(e.message); }
       });
@@ -403,10 +404,10 @@ async function submitAdd() {
 
 // ---------- events ----------
 const A = {
-  library: (a, x) => openLibrary(null, x.closest('#tags') ? 0 : null), look: lookAt, reload: () => { D.error = ''; draw(); load(); },
+  library: (a, x) => openLibrary(null, x.closest('#form') ? 0 : null), look: lookAt, reload: () => { D.error = ''; draw(); load(); },
   unlook: () => { P.look = null; drawPanel(); const l = $('srcPane').querySelector('.ux-list'); if (l) l.scrollTop = P.scroll; },
   analysis: (ref) => { const i = find(ref), go = () => openMeeting(i); if (lib.open) closeLibrary(go); else go(); },
-  add: (a, x) => openAdd(x), comeBack: () => { const ref = comeBack; comeBack = null; openLibrary(ref); drawTags(); },
+  add: (a, x) => openAdd(x.id === 'plusAttach' ? $('attachBtn') : x), // from the + by the message box: the same dialog, focus goes back to the + comeBack: () => { const ref = comeBack; comeBack = null; openLibrary(ref); drawTags(); },
   scope: (n) => { scope = Number(n); justOff.clear(); drawLib(); }, choose, list: listOnly,
   folder: () => { folderOpen = !folderOpen; drawLib(); if (folderOpen) openFolder().then(() => lib.querySelector('.lib-folder')?.scrollIntoView({ block: 'start', behavior: reduced.matches ? 'auto' : 'smooth' })); },
   showAll: () => { scope = 0; query = ''; kindOf = ''; $('findSource').value = ''; $('category').value = ''; drawLib(); },
