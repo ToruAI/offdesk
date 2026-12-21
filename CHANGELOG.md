@@ -4,6 +4,9 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Fixed
+- The logo and the animation in the README load on the PyPI project page too; they were linked by a path that only works on GitHub.
+
 ## [0.4.0] - 2026-12-21
 
 ### Changed

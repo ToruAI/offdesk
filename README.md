@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="assets/logo/offdesk-light.svg">
-    <img alt="offdesk" src="assets/logo/offdesk-dark.svg" width="290">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/logo/offdesk-light.svg">
+    <img alt="offdesk" src="https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/logo/offdesk-dark.svg" width="290">
   </picture>
 </p>
 
@@ -22,7 +22,7 @@
 
 You spend days interviewing people at a company. Everyone has a different idea of what is broken, few know what it costs, and what was said is gone by the next meeting. offdesk sits in the call with you, then turns what it heard into a map of the company where every problem has a price and a quote behind it.
 
-[![A client call on the offdesk live screen: both sides transcribed, a suggested question, an answer from the agent with a web check. Then the proposal beside its quote, the debrief, the problem with its cost on the company map, and a coding agent answering from the same map.](assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
+[![A client call on the offdesk live screen: both sides transcribed, a suggested question, an answer from the agent with a web check. Then the proposal beside its quote, the debrief, the problem with its cost on the company map, and a coding agent answering from the same map.](https://raw.githubusercontent.com/ToruAI/offdesk/main/assets/screenshots/bakery.gif)](https://www.youtube.com/watch?v=hBcfSjxa1Dg)
 
 *Northline Bakery is a fictional example. The call in the animation is staged on the real screen with prepared lines, and the terminal at the end is an illustration. Your new project starts empty.*
 
