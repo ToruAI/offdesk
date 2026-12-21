@@ -4,6 +4,8 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
 ### Changed
 - Live screen: when a recording ends, its meeting opens at once with the summary of the talk and two ways on: go through the analysis now, or let the agent do it automatically. The automatic way saves the talk (only with the consent noted at the start, and with everything that looks like personal data cut out), prepares proposals for the map, a debrief and questions, and approves nothing; the meeting waits on the list, marked as analysed automatically.
 - Live screen: the debrief also lists what was agreed (who does what, by when) and up to three observations on the sales side of the talk, each with its quote.
