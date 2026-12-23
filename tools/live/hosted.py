@@ -64,6 +64,7 @@ class HostedLive(live.Live):
     # Background web checks search only. WebFetch opens pages from this machine, and the CLI has no setting that
     # would stop a redirect or a DNS answer from leading it into the private network; searching runs at Anthropic.
     web_tools = ('WebSearch',)
+    transcripts_in_git = False  # the server holds no git credentials of the FDE
     follow_links = False  # a recording that is a link could be another client's
 
     def __init__(self, client, port):

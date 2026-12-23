@@ -88,6 +88,8 @@ def init_client(fw: Path, args: list[str]) -> None:
     p.add_argument('--name', default='', help='Display name of the company (defaults to folder name)')
     p.add_argument('--lang', choices=('en', 'pl'), default='en', help='Model & UI language (default: en)')
     p.add_argument('--fde', default='', help='FDE first name (optional)')
+    p.add_argument('--commit-transcripts', action='store_true',
+                   help='Commit and push conversation transcripts to the git repository of this folder (default: they stay on this computer)')
     opts = p.parse_args(args)
 
     target = Path(opts.directory)
@@ -104,6 +106,7 @@ def init_client(fw: Path, args: list[str]) -> None:
         'fde': opts.fde.strip(),
         'started': date.today().isoformat(),
         'framework_version': __version__,
+        **({'commit_transcripts': True} if opts.commit_transcripts else {}),
     }
     (target / 'fde.json').write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 

@@ -165,7 +165,16 @@ Rules kept by the code, not by the prompt:
 - The agent runs without built-in tools, with `tools.mcp --proposals`: it cannot set review or verification. Its links to reviewed nodes are stored with `review: proposed`. It needs `claude`; `agy` cannot be limited this way.
 - Problems, numbers, people and responsibility are decided one at a time. A decision never changes basis or verdict; correcting a confirmed number makes it unverified again.
 
-Files, all in `raw/analysis/` (not in git): `<recording>/response.json`, `draft.json`, `job.json`, `runs/<source>.json`, `decisions.jsonl`. A decision is written there with the state before it, in the same step as the change in the graph, and `proposals/undo` brings that state back.
+Files, all in `raw/analysis/` (not in git, except `response*.json` when `commit_transcripts` is on): `<recording>/response.json`, `draft.json`, `job.json`, `runs/<source>.json`, `decisions.jsonl`. A decision is written there with the state before it, in the same step as the change in the graph, and `proposals/undo` brings that state back.
+
+## Transcripts in git
+
+With `"commit_transcripts": true` in `fde.json`, `transcript_git.py` keeps these files in the client's repository: `raw/live/<stamp>.md` and `.jsonl`, `raw/*-TRANSKRYPCJA*.txt` and `raw/analysis/<recording>/response*.json` (the paid transcription). It runs when the screen starts, when a recording ends and every minute until everything is on the remote, so older talks and late lines are picked up too.
+
+- Saved means the same content is on the remote branch. Until then the screen shows a red notice with the reason from git.
+- Files are added by exact path; your staged and unsaved work is left alone. No pull, merge or force. When the remote is ahead, the transcripts go on top of the remote branch and your next `git pull` joins the two. When it is not, the current branch is pushed, with your own unpushed commits on it.
+- A recording removed on the screen is removed from the branch as well; git history keeps it.
+- Audio, chats and other working files are never added. On a shared server (`offdesk serve`) this is off.
 
 ## Settings (environment)
 

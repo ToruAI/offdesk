@@ -1,4 +1,4 @@
-# Raw data never goes to git
+# Raw data stays out of git. With "commit_transcripts": true in fde.json the live screen adds the transcripts itself.
 raw/
 *.m4a
 *.mp3
