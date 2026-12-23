@@ -46,6 +46,7 @@ from tools.live.copilot import Copilot  # noqa: E402  (goal, current questions, 
 from tools.live.analysis_api import AnalysisApi  # noqa: E402  (analysis mode after a conversation)
 from tools.live.analysis_common import ApiError, read_json, write_json  # noqa: E402
 from tools.live.library import Library  # noqa: E402  (client sources and which thread uses which)
+from tools.live.transcript_git import TranscriptGit  # noqa: E402  (transcripts kept in the client's repository)
 from tools.live import audio_chunks  # noqa: E402  (recorded audio over a connection that can break)
 
 UA = 'Mozilla/5.0 (compatible; fde-live/1.0)'
@@ -998,6 +999,14 @@ class Live:
             self._library = Library(self)
         return self._library
 
+    transcripts_in_git = True
+
+    @property
+    def transcripts(self):
+        if '_transcripts' not in self.__dict__:
+            self._transcripts = TranscriptGit(self)
+        return self._transcripts
+
     def start_recording(self, consent, who, scope='main'):
         """`scope` is the thread the recording is started from: the meeting will belong to it."""
         if not consent:
@@ -1050,6 +1059,7 @@ class Live:
                 self.append_jsonl(self.live / f'{stamp}.jsonl', {'type': 'stop', 'at': now_iso()})
                 self.recording = None
         self.library.attach_recording(stamp)
+        self.transcripts.soon()
         if not self.recording:  # the last piece of an older recording must not cut the one running now
             self.copilot.flush()
         threading.Thread(target=self.remux, args=(stamp,), daemon=True).start()
@@ -1745,7 +1755,8 @@ class Live:
                 'busy': 'main' in self.busy_scopes(), 'busy_scopes': self.busy_scopes(), 'analysing': self.analysing,
                 'claude': bool(self.claude), 'agy': bool(getattr(self, 'agy', None)),
                 'agent_backend': self.active_backend(), 'agent_backends': self.available_backends(),
-                'stt': bool(load_key()), 'map': (self.client / 'view' / 'index.html').exists(), 'setup': self.setup}
+                'stt': bool(load_key()), 'map': (self.client / 'view' / 'index.html').exists(), 'setup': self.setup,
+                'transcripts_git': self.transcripts.status}
 
 
 def tool_detail(block):
@@ -2199,6 +2210,7 @@ def main():
     if workspace.map_is_old(client) or view.stat().st_mtime < newest:
         app.render_map()
     threading.Thread(target=app.watch, daemon=True).start()
+    app.transcripts.start()
     url = f'http://localhost:{port}'
     info = app.live / 'server.json'
     info.write_text(json.dumps({'url': url, 'port': port, 'pid': os.getpid(), 'started': now_iso()}), encoding='utf-8')

@@ -115,6 +115,8 @@ Get consent before recording. Live transcription sends audio to ElevenLabs. Agen
 
 The local server listens on the loopback interface. Local keys entered in Settings are saved in `~/.claude/.env`. Keep client folders private. Recordings and chat logs under `raw/` are ignored by Git, but saved sources, quotes and generated maps can contain sensitive information. Back up the entire workspace separately.
 
+**Keep transcripts in the client's repository.** Set `"commit_transcripts": true` in `fde.json` (or run `offdesk init` with `--commit-transcripts`). The live screen then commits and pushes each transcript right after the conversation, and shows a red notice while one exists only on your computer. It is off by default: a transcript is raw and names people, so turn it on only for a private repository. Audio is not included; back it up yourself.
+
 When upgrading a hosted server, finish pending uploads first and reload browser tabs before recording. See the [hosting guide](docs/self-hosting.md) for upload recovery and authentication.
 
 **Without any key** you still get: the Relate graph, Cypher/Python queries, the MCP server, maps, problems, gaps, stage and POC readiness, the YAML export and the test suite.
@@ -190,7 +192,7 @@ Relate capabilities used, all visible in the code:
 - **Readable copy for git review:** [`examples/demo-en/graph.yaml`](examples/demo-en/graph.yaml) (written by `offdesk export`, never read back).
 - **Offline views:** [`examples/demo-en/view/index.html`](examples/demo-en/view/index.html) (open in any browser, no server).
 - **Public-domain evidence:** BTS flight data in [`examples/demo-en/evidence/samples/`](examples/demo-en/evidence/samples/) (1,284 + 48 rows).
-- **Your own client:** `offdesk init ./my-company` creates `./my-company/graph/`; raw recordings and chats stay in the git-ignored `raw/`.
+- **Your own client:** `offdesk init ./my-company` creates `./my-company/graph/`; raw recordings and chats stay in the git-ignored `raw/` unless you choose `--commit-transcripts`.
 
 ---
 

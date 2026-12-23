@@ -74,7 +74,7 @@ The framework is **terminal-first and zero-server by default**: every discovery,
 - **One thing, one node.** Before adding a person, system or problem, query for existing identities and aliases. Wrong identity breaks every number built on it.
 - **Unknown is its own value.** Write `null` or "unknown", never a guess and never zero.
 - **People: first name and role only.** No surnames, emails, phone numbers, including source bodies and provenance. Recordings only with consent, noted on the graph source (`consent: true` for interviews).
-- **Raw data stays out of git.** Exports, database copies and audio go to ignored `raw/` or the location in `CONTEXT.md`. Commit only sanitized evidence, aggregates and quotes.
+- **Raw data stays out of git.** Exports, database copies and audio go to ignored `raw/` or the location in `CONTEXT.md`. Commit only sanitized evidence, aggregates and quotes. One exception, chosen by the FDE for a private client repository: with `"commit_transcripts": true` in `fde.json` the transcripts under `raw/` are committed and pushed as soon as a conversation ends (`tools/live/transcript_git.py`). If there is a transcript that is not in git yet and no live screen is running, commit it by path with `git add -f`. Audio, exports and chats stay out.
 - **Nothing goes to the client without the FDE.** No emails, no messages, no sharing of views.
 - **Mind the FDE's limit.** Read only what the step needs. Heavy analysis goes to `requests/`, not to this session.
 

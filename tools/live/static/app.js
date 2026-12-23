@@ -60,6 +60,7 @@ const I18N = {
     setKeyHint: 'Saved locally to ~/.claude/.env (mode 600). Never printed or returned to the browser.',
     setFolder: 'Client workspace folder', saveSettings: 'Save settings', settingsSaved: 'Settings saved.',
     setupHeader: 'Before you start, check setup:',
+    unsaved: 'Transcripts are only on this computer.', unsavedRetry: 'Trying again every minute.', transcriptsSaved: 'Transcript saved in the repository.',
     sttReady: 'ready', sttNoKey: 'no ElevenLabs key',
     sttMap: { connecting: 'connecting…', reconnecting: 'reconnecting…', live: 'live', failed: 'unavailable', stopped: 'stopped' },
     stageMap: { start: () => 'start', 'before-visit': (s) => `before visit ${s.visit}`, 'after-visit': (s) => `after visit ${s.visit}`, poc: () => 'POC', questions: () => 'between visits' },
@@ -132,6 +133,7 @@ const I18N = {
     setKeyHint: 'Zapisywany lokalnie w ~/.claude/.env (chmod 600). Nigdy nie jest wypisywany ani zwracany do przeglądarki.',
     setFolder: 'Folder roboczy klienta', saveSettings: 'Zapisz ustawienia', settingsSaved: 'Zapisano ustawienia.',
     setupHeader: 'Zanim zaczniesz, popraw instalację:',
+    unsaved: 'Transkrypcje są tylko na tym komputerze.', unsavedRetry: 'Próbuję ponownie co minutę.', transcriptsSaved: 'Transkrypcja zapisana w repozytorium.',
     sttReady: 'gotowa', sttNoKey: 'brak klucza ElevenLabs',
     sttMap: { connecting: 'łączę…', reconnecting: 'łączę ponownie…', live: 'na żywo', failed: 'niedostępna', stopped: 'zatrzymana' },
     stageMap: { start: () => 'start', 'before-visit': (s) => `przed wizytą ${s.visit}`, 'after-visit': (s) => `po wizycie ${s.visit}`, poc: () => 'POC', questions: () => 'między wizytami' },
@@ -1599,6 +1601,15 @@ function renderSetup(all) {
   box.appendChild(ul);
 }
 
+function renderUnsaved(d) {
+  const box = $('unsaved'), bad = d?.state === 'error';
+  S.unsaved = d;
+  box.replaceChildren(); box.hidden = !bad;
+  if (!bad) return;
+  const b = document.createElement('strong'); b.textContent = T().unsaved;
+  box.append(b, ` ${T().unsavedRetry} ${d.error}`);
+}
+
 // ---------- bootstrap & SSE ----------
 async function load() {
   const st = await fetch('/api/state').then((r) => r.json());
@@ -1619,6 +1630,7 @@ async function load() {
   renderPrompts(S.prompts);
   renderLiveQuestions(S.suggestions);
   renderSetup(st.setup || []);
+  renderUnsaved(st.transcripts_git);
   const first = !S.loaded, place = first ? null : chatPlace(); // a lost connection that came back must not move the reader
   S.loaded = true;
   if (first && drafts[S.conv] && !$('msg').value) { $('msg').value = drafts[S.conv]; growMsg(); }
@@ -1721,7 +1733,8 @@ function connect(skipInitialLoad = false) {
     if (item && item.source !== 'manual' && item.question) toast(T().ansAutoToast(item.question.slice(0, 72)), 5000);
   });
   on('prompts', renderPrompts);
-  on('setup', renderSetup);
+  on('setup', (d) => { renderSetup(d); renderUnsaved(S.unsaved); });
+  on('transcripts_git', (d) => { renderUnsaved(d); if (d.sent) toast(T().transcriptsSaved, 5000); });
   on('transcript', (d) => { if (d.stamp !== S.transcriptStamp) { S.transcriptStamp = d.stamp; $('lines').innerHTML = ''; } addSpans(d.spans); });
   on('recording', (r) => { S.recording = r; setRecUi(); });
   on('analysis', (a) => { if (!a.running) { $('analyze').disabled = false; $('analyzeLbl').textContent = T().analyze; } });

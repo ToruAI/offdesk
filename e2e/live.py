@@ -1,6 +1,7 @@
 """Run with uv run --with playwright==1.66.0 python -m unittest e2e.live."""
 import json
 import secrets
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -13,6 +14,7 @@ from tools.live import hosted, hosted_auth, server
 from tools.ontology.graph import Graph
 from tools.ontology.enums import TYPES
 from tools import workspace
+from tools.live.transcript_git import TranscriptGit
 
 
 @contextmanager
@@ -208,6 +210,36 @@ class LiveBrowser(unittest.TestCase):
             self.assertEqual(uploads, [active, active])
             srv.shutdown()
             thread.join()
+
+    def test_transcript_only_on_this_computer_is_shown_until_it_is_saved(self):
+        p, client = self.page, self.app.client
+        remote = client.parent / 'remote.git'
+
+        def git(*args):
+            subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', *args], cwd=client, check=True, capture_output=True)
+
+        git('init', '-q', '-b', 'main')
+        git('config', 'user.name', 'Test')
+        git('config', 'user.email', 'test@example.com')
+        git('commit', '-qm', 'start', '--allow-empty')
+        git('remote', 'add', 'origin', str(remote))
+        self.app.cfg['commit_transcripts'] = True
+        keeper = self.app._transcripts = TranscriptGit(self.app)
+        stamp = self.app.start_recording(True, 'Mia')['stamp']
+        self.app.add_spans(stamp, [{'t0': 0, 't1': 900, 'text': 'Two hundred orders'}])
+        self.app.stop_recording(stamp)
+        notice = p.locator('#unsaved')
+        expect(notice).to_be_hidden()
+        self.assertFalse(keeper.check())  # there is no remote yet
+        expect(notice).to_contain_text('only on this computer')
+        p.set_viewport_size({'width': 390, 'height': 844})
+        p.reload()
+        expect(notice).to_be_visible()
+        self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(remote)], check=True)
+        self.assertTrue(keeper.check())
+        expect(notice).to_be_hidden()
+        expect(p.locator('#toast')).to_contain_text('Transcript saved')
 
     def test_map_and_mobile_theme(self):
         p = self.page

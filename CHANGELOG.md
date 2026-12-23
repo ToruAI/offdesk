@@ -4,6 +4,9 @@ All notable changes to this project. Format: Keep a Changelog; scheme: SemVer.
 
 ## [Unreleased]
 
+### Added
+- Transcripts can be kept in the client's git repository: with `"commit_transcripts": true` in `fde.json` (or `offdesk init --commit-transcripts`) the live screen commits and pushes each one right after the conversation, retries every minute and shows a red notice while a transcript exists only on this computer. Off by default; audio is never included.
+
 ### Fixed
 - The logo and the animation in the README load on the PyPI project page too; they were linked by a path that only works on GitHub.
 

@@ -1,6 +1,6 @@
 """Recordings of the analysis mode: paid transcription once, a free editable draft, then one graph source.
 
-Everything before the source lives in raw/analysis/<recording>/ (never in git):
+Everything before the source lives in raw/analysis/<recording>/ (not in git, unless transcript_git.py is on):
 response.json is what ElevenLabs returned (written before anything else, so later edits cost nothing),
 draft.json holds speakers, corrections, removed fragments and the saved source id, job.json the last run.
 """
